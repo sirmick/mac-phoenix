@@ -235,6 +235,13 @@ OSErr C__AE_hdlr_lookup(AE_hdlr_table_h , int32_t , GUEST<AE_hdlr_selector_t> *,
 OSErr C__AE_hdlr_install(AE_hdlr_table_h , int32_t , GUEST<AE_hdlr_selector_t> *, GUEST<AE_hdlr_t> *);PASCAL_SUBTRAP(_AE_hdlr_install, 0xA816, 0x0831, Pack8);
 
 
+// Private/undocumented entry point, the arguments of _AE_hdlr_install
+// (a table, 0, the key, the value): HyperCard 2.4.1 on 8.6 enters its
+// own table's entries with it and stops at any error. Taken as the
+// key's entry set, made if there is none.
+OSErr C__AE_hdlr_set(AE_hdlr_table_h , int32_t , GUEST<AE_hdlr_selector_t> *, GUEST<AE_hdlr_t> *);PASCAL_SUBTRAP(_AE_hdlr_set, 0xA816, 0x0830, Pack8);
+
+
 BEGIN_EXECUTOR_ONLY
 /* private */
 

@@ -272,6 +272,25 @@ OSErr Executor::C__AE_hdlr_install(AE_hdlr_table_h table, int32_t unknown_1,
     AE_RETURN_ERROR(noErr);
 }
 
+/* MacPhoenix: $0830, the key's entry set whatever its value (HyperCard's
+   own tables on 8.6) */
+OSErr Executor::C__AE_hdlr_set(AE_hdlr_table_h table, int32_t unknown_1,
+                               AE_hdlr_selector_t *selector,
+                               AE_hdlr_t *hdlr)
+{
+    AE_hdlr_table_elt_t *elt;
+    OSErr err;
+
+    gui_assert(unknown_1 == 0);
+
+    err = hdlr_table_elt(table, selector, nullptr, true, &elt);
+    if(err != noErr)
+        AE_RETURN_ERROR(err);
+
+    memcpy(&elt->hdlr, hdlr, value_size(table));
+    AE_RETURN_ERROR(noErr);
+}
+
 bool Executor::application_accepts_open_app_aevt_p;
 
 OSErr Executor::C_AEInstallEventHandler(AEEventClass event_class,

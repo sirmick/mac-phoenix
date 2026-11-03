@@ -653,6 +653,25 @@
 
 # ####
 
+- function:
+    name: _AE_hdlr_set
+    return: OSErr
+    args:
+      - type: AE_hdlr_table_h
+      - type: int32_t
+      - type: AE_hdlr_selector_t*
+      - type: AE_hdlr_t*
+    comment: |
+      Private/undocumented entry point, the arguments of _AE_hdlr_install
+      (a table, 0, the key, the value): HyperCard 2.4.1 on 8.6 enters its
+      own table's entries with it and stops at any error. Taken as the
+      key's entry set, made if there is none.
+    dispatcher: Pack8
+    selector: 0x0830
+    executor: C_
+
+# ####
+
 - only-for: Executor
   verbatim: |
     /* private */

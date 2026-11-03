@@ -75,3 +75,37 @@ TEST(AEHdlr, InstallHonoursReservedCapacity)
 
     DisposeHandle((Handle)(AE_hdlr_table_h)table);
 }
+
+/* $0830 (_AE_hdlr_set): the arguments of install; HyperCard 2.4.1 on 8.6
+   enters its own table's entries with it and stops at any error (it was
+   an unknown selector: the session stopped). The key's entry, made or
+   replaced, whatever value it had. */
+TEST(AEHdlr, SetMakesOrReplacesTheKeysEntry)
+{
+    GUEST<AE_hdlr_table_h> table = nullptr;
+    ASSERT_EQ(noErr, C__AE_hdlr_table_alloc(175, 0x80008, 0, 0, &table));
+    AE_hdlr_table_h t = table;
+    AE_hdlr_selector_t key = { 'abcd', 'efgh' };
+    Ptr fn1 = NewPtr(2), fn2 = NewPtr(2);
+    AE_hdlr_t v1, v2, got;
+    v1.fn = fn1;
+    v1.refcon = 1;
+    v2.fn = fn2;
+    v2.refcon = 2;
+
+    EXPECT_EQ(noErr, C__AE_hdlr_set(t, 0, &key, &v1));
+    ASSERT_EQ(noErr, C__AE_hdlr_lookup(t, 0, &key, &got));
+    EXPECT_EQ(1, got.refcon);
+    /* another value for the same key: replaced, still one entry */
+    EXPECT_EQ(noErr, C__AE_hdlr_set(t, 0, &key, &v2));
+    ASSERT_EQ(noErr, C__AE_hdlr_lookup(t, 0, &key, &got));
+    EXPECT_EQ(2, got.refcon);
+    EXPECT_EQ((void *)fn2, (void *)got.fn);
+    EXPECT_EQ(1, (int)AE_TABLE_N_ELTS(t));
+    EXPECT_EQ(noErr, C__AE_hdlr_delete(t, 0, &key));
+    EXPECT_EQ(errAEHandlerNotFound, C__AE_hdlr_lookup(t, 0, &key, &got));
+
+    DisposePtr(fn1);
+    DisposePtr(fn2);
+    DisposeHandle((Handle)t);
+}
