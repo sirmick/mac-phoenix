@@ -336,6 +336,11 @@ OSErr Executor::C_AESend(AppleEvent *evt, AppleEvent *reply,
     if(err != noErr)
         AE_RETURN_ERROR(err);
 
+    /* MacPhoenix: an event to be recorded only (MacPerl sends its typing
+       as 'setd' so): not executed, and no recording here */
+    if(send_mode & kAEDontExecute)
+        AE_RETURN_ERROR(noErr);
+
     if(target_type == keyProcessSerialNumber
        && target_size == sizeof *target_psn
        && target_psn->highLongOfPSN == 0 && target_psn->lowLongOfPSN == kCurrentProcess
@@ -673,6 +678,25 @@ static bool coerce_alias(AEDesc *desc, DescType result_type, AEDesc *desc_out)
     return false;
 }
 
+/* MacPhoenix: any descriptor but an aggregate to typeAEList, a list of
+   that one item (the Apple Event Manager's own coercions, Inside
+   Macintosh: Interapplication Communication). MacPerl's 'dosc' handler
+   asks its direct object (an object specifier) as a list. */
+static bool coerce_to_list(AEDesc *desc, DescType result_type, AEDesc *desc_out)
+{
+    DescType type = DESC_TYPE(desc);
+    if(result_type != typeAEList || type == typeAERecord || type == typeAppleEvent)
+        return false;
+    if(AECreateList(nullptr, 0, false, (GUEST<AEDescList> *)desc_out) != noErr)
+        return false;
+    if(AEPutDesc((GUEST<AEDescList> *)desc_out, 0, desc) != noErr)
+    {
+        AEDisposeDesc(desc_out);
+        return false;
+    }
+    return true;
+}
+
 OSErr Executor::C_AECoerceDesc(AEDesc *desc, DescType result_type,
                                AEDesc *desc_out)
 {
@@ -712,7 +736,8 @@ OSErr Executor::C_AECoerceDesc(AEDesc *desc, DescType result_type,
         if(err != noErr)
         {
             if(coerce_integer(desc, result_type, desc_out)
-               || coerce_alias(desc, result_type, desc_out))
+               || coerce_alias(desc, result_type, desc_out)
+               || coerce_to_list(desc, result_type, desc_out))
                 AE_RETURN_ERROR(noErr);
             goto fail;
         }
@@ -763,13 +788,6 @@ OSErr Executor::C_AEManagerInfo(AEKeyword keyWord, GUEST<LONGINT> *resultp)
     return paramErr;
 }
 
-/* stubs added by Cliff after reading documentation on Apple's web site;
-   MacPhoenix: the accessor table, AECallObjectAccessor, the callbacks and
-   AEDisposeToken are in AE_hdlr.cpp */
-
-OSErr Executor::C_AEResolve(AEDesc *objectSpecifier, INTEGER callbackFlags,
-                             AEDesc *theToken)
-{
-    traps::log_unimplemented("AEResolve");
-    return noErr;
-}
+/* MacPhoenix: the Object Support Library (the accessor table,
+   AECallObjectAccessor, the callbacks, AEDisposeToken, AEResolve) is in
+   AE_hdlr.cpp */

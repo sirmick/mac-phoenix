@@ -693,6 +693,148 @@ OSErr Executor::C_AESetObjectCallbacks(ProcPtr myCompareProc, ProcPtr myCountPro
     AE_RETURN_ERROR(noErr);
 }
 
+/* AEResolve (Inside Macintosh: Interapplication Communication, "Resolving
+   and Creating Object Specifier Records"): an object specifier ('obj ',
+   a record of desired class 'want', container 'from', key form 'form' and
+   key data 'seld') resolved from the outside in: the container first (a
+   null descriptor is the application: a typeNull token of class typeNull),
+   then the accessor for the desired class in a container of the container
+   token's type (AECallObjectAccessor's search), called with the key; the
+   container's token disposed of once used. A container token that is a
+   list (every window's ...) gets the accessor called for each of its items
+   and the tokens made a list. Not done: whose clauses resolved here
+   (formTest and formWhose, kAEIDoWhose: the key goes to the accessor as
+   it is, as for an application doing its own) and the marking callbacks. */
+static OSErr resolve(AEDesc *spec, INTEGER flags, AEDesc *token, DescType *token_class);
+
+static OSErr call_accessor(DescType want, AEDesc *container, DescType container_class,
+                           DescType form, AEDesc *seld, AEDesc *token)
+{
+    if(DESC_TYPE(container) != typeAEList)
+        return C_AECallObjectAccessor(want, container, container_class, form, seld, token);
+
+    GUEST<int32_t> n;
+    OSErr err = AECountItems((GUEST<AEDescList> *)container, &n);
+    if(err != noErr)
+        return err;
+    err = AECreateList(nullptr, 0, false, (GUEST<AEDescList> *)token);
+    if(err != noErr)
+        return err;
+    AEDesc *item = (AEDesc *)alloca(sizeof *item);
+    AEDesc *item_token = (AEDesc *)alloca(sizeof *item_token);
+    GUEST<AEKeyword> keyword;
+    for(int32_t i = 1; i <= n && err == noErr; i++)
+    {
+        err = AEGetNthDesc((GUEST<AEDescList> *)container, i, typeWildCard, &keyword, item);
+        if(err != noErr)
+            break;
+        err = C_AECallObjectAccessor(want, item, container_class, form, seld, item_token);
+        AEDisposeDesc(item);
+        if(err == noErr)
+        {
+            err = AEPutDesc((GUEST<AEDescList> *)token, 0, item_token);
+            AEDisposeDesc(item_token);
+        }
+    }
+    if(err != noErr)
+    {
+        AEDisposeDesc(token);
+        token->descriptorType = typeNull;
+        token->dataHandle = nullptr;
+    }
+    return err;
+}
+
+static OSErr resolve(AEDesc *spec, INTEGER flags, AEDesc *token, DescType *token_class)
+{
+    token->descriptorType = typeNull;
+    token->dataHandle = nullptr;
+    *token_class = typeNull;
+    if(DESC_TYPE(spec) == typeNull)
+        return noErr;
+    if(DESC_TYPE(spec) != typeObjectSpecifier)
+        return errAENotAnObjSpec;
+
+    /* its data is a record's (AECoerceDesc of a record to 'obj '): with
+       the record header (a list's 24 bytes, 'reco' at +12), or, a
+       specifier taken out of another one ('from'), as a record is kept
+       inside an aggregate: from the count on, the header's first 16 bytes
+       not there (MacPerl's, built by Apple's code): put back */
+    AERecord *rec = (AERecord *)alloca(sizeof *rec);
+    OSErr err = AEDuplicateDesc(spec, rec);
+    if(err != noErr)
+        return err;
+    rec->descriptorType = typeAERecord;
+    Handle h = DESC_DATA(rec);
+    Size n = h ? GetHandleSize(h) : 0;
+    if(n < 8)
+    {
+        AEDisposeDesc(rec);
+        return errAENotAnObjSpec;
+    }
+    if(n < 0x18 || ((GUEST<uint32_t> *)*h)[3] != typeAERecord)
+    {
+        SetHandleSize(h, n + 16);
+        if(LM(MemErr) != noErr)
+        {
+            AEDisposeDesc(rec);
+            return LM(MemErr);
+        }
+        memmove(*h + 16, *h, n);
+        GUEST<uint32_t> *words = (GUEST<uint32_t> *)*h;
+        words[0] = 0;
+        words[1] = 0;
+        words[2] = 0x18;
+        words[3] = typeAERecord;
+    }
+    GUEST<DescType> want, form, type;
+    GUEST<Size> size;
+    AEDesc *from = (AEDesc *)alloca(sizeof *from);
+    AEDesc *seld = (AEDesc *)alloca(sizeof *seld);
+    from->descriptorType = typeNull;
+    from->dataHandle = nullptr;
+    seld->descriptorType = typeNull;
+    seld->dataHandle = nullptr;
+    err = AEGetParamPtr(rec, keyAEDesiredClass, typeType, &type, &want, sizeof want, &size);
+    if(err == noErr)
+        err = AEGetParamPtr(rec, keyAEKeyForm, typeEnumerated, &type, &form, sizeof form, &size);
+    if(err == noErr)
+        err = AEGetParamDesc(rec, keyAEKeyData, typeWildCard, seld);
+    if(err == noErr && AEGetParamDesc(rec, keyAEContainer, typeWildCard, from) != noErr)
+    {
+        from->descriptorType = typeNull;      /* none: the application */
+        from->dataHandle = nullptr;
+    }
+    AEDisposeDesc(rec);
+    if(err != noErr)
+    {
+        AEDisposeDesc(seld);
+        return errAENotAnObjSpec;
+    }
+
+    AEDesc *container = (AEDesc *)alloca(sizeof *container);
+    DescType container_class;
+    err = resolve(from, flags, container, &container_class);
+    AEDisposeDesc(from);
+    if(err == noErr)
+    {
+        err = call_accessor(want, container, container_class, form, seld, token);
+        if(DESC_TYPE(container) != typeNull)
+            AEDisposeToken(container);
+    }
+    AEDisposeDesc(seld);
+    if(err == noErr)
+        *token_class = want;
+    return err;
+}
+
+OSErr Executor::C_AEResolve(AEDesc *objectSpecifier, INTEGER callbackFlags,
+                             AEDesc *theToken)
+{
+    DescType token_class;
+    AE_RETURN_ERROR(resolve(objectSpecifier, callbackFlags, theToken, &token_class));
+}
+
 /* The application's dispose callback if it set one, else AEDisposeDesc. */
 OSErr Executor::C_AEDisposeToken(AEDesc *theToken)
 {
