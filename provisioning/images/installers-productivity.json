@@ -24,6 +24,7 @@
   {"as": "Macromedia FreeHand 5.5 ƒ", "bakes": ["freehand-5.5"]},
   {"as": "Deneba Canvas 5.0.2 ƒ", "bakes": ["canvas-5"]},
   {"as": "Adobe Photoshop 3.0.5 ƒ", "bakes": ["photoshop-3.0.5"]},
-  {"as": "QuarkXPress 3.31 ƒ", "bakes": ["quarkxpress-3.32"]}
+  {"as": "QuarkXPress 3.31 ƒ", "bakes": ["quarkxpress-3.32"]},
+  {"as": "NIH Image 1.62 ƒ", "bakes": ["nih-image-1.62"]}
  ]
 }

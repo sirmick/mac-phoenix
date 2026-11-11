@@ -66,6 +66,7 @@
   {"as": "Pararena 2.06 ƒ", "bakes": ["pararena-2"]},
   {"as": "Monkey Island 2 ƒ", "bakes": ["monkey-island-2"]},
   {"as": "Wolfenstein 3D 1.0.2 ƒ", "bakes": ["wolfenstein-3d-1.0.2"]},
-  {"as": "Flashback 1.0 ƒ", "bakes": ["flashback-1.0"]}
+  {"as": "Flashback 1.0 ƒ", "bakes": ["flashback-1.0"]},
+  {"as": "Glypha III 1.0.2 ƒ", "bakes": ["glypha-iii-1.0.2"]}
  ]
 }

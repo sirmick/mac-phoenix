@@ -130,6 +130,20 @@ wrote about the owner's licence (registration data, preferences, installer logs:
 the images are private, and Photoshop 4.0 won't start without its Pipeline
 Preferences). Only what came from an archive's original owner is left out.
 
+## The showcase disk
+
+| Image | What | Boot with |
+|---|---|---|
+| `showcase.img` | Only software its makers released free: Corel WordPerfect 3.5e, NIH Image 1.62 (public domain), Glider PRO 1.1.2, Glypha III 1.0.2, Marathon 1.2, Hotline Connect Client 1.9.1 (PowerPC) | `7.6.1` / `8.6` / `9.0.4`; Executor on 8.6 with `--executor-ppc` (all six) |
+
+For showing Executor off (executor/SHOWCASE.md), so nothing on it needs a
+serial or a licence. NIH Image's archive is Compact Pro, which StuffIt
+Expander 4 can't open, so its bake is a `copy` from the host's expansion.
+Glypha III's zip holds its application as a bare resource fork
+(`XtraStuf.mac`, copied off a CD without its Mac side). A media item's `"fork"`
+(`{"type", "creator"}`) makes that into a Mac file. Glider PRO wants 256
+colours. The others run in any depth.
+
 ## The internet disk
 
 | Image | What | Boot with |

@@ -143,7 +143,9 @@
     {"name": "gestalt-appl-279.hqx", "dir": "downloads/apps", "size": 162900, "md5": "9bb524cb48bd40df536587ed33e04061", "infomac": "cfg/gestalt-appl-279.hqx"},
     {"name": "GameBox-classic-latest.hqx", "as": "GameBox-classic-1.2.0.hqx", "dir": "downloads/games", "size": 4496185, "md5": "05ee7b277dc8aba27e763a0862ea6731", "sha256": "a2f84a6f4608589c7e27209250e7f2fc1efa3ef90f9e5282eacd5daf97a63a59", "url": "http://files.mac-attic.com/downloads/manticoresw/gamebox/classic/GameBox-classic-latest.hqx", "title": "GameBox Classic 1.2.0", "year": 2026, "page": "https://manticore.nz/gamebox", "note": "Manticore Software's game-library manager for Mac OS 8-9.2.2 (PowerPC; a REALbasic application, its runtime in the data fork, no CarbonLib); free, registration optional. The author's own download host; 'latest' was 1.2.0 (vers 1) on 2026-11-03"},
     {"name": "quarkexpress332.sit", "dir": "downloads/apps", "size": 9826522, "md5": "2cfa0a8dbfd4d76b4298699457fb2bf5", "ia": "Macintosh_Garden_Apps_Q_2014/quarkexpress332.sit", "garden": "apps/quarkexpress332.sit"},
-    {"name": "Canvas-502-Mac-Win.zip", "dir": "downloads/apps", "size": 61401813, "md5": "e9f5cf8219296715007fb2bc09365b82", "ia": "Macintosh_Garden_Apps_C_2019/Canvas-502-Mac-Win.zip", "garden": "apps/Canvas-502-Mac-Win.zip"}
+    {"name": "Canvas-502-Mac-Win.zip", "dir": "downloads/apps", "size": 61401813, "md5": "e9f5cf8219296715007fb2bc09365b82", "ia": "Macintosh_Garden_Apps_C_2019/Canvas-502-Mac-Win.zip", "garden": "apps/Canvas-502-Mac-Win.zip"},
+    {"name": "nih-image162_fat.hqx", "dir": "downloads/apps", "size": 1070705, "md5": "dcca1c6e06aa57e58a1473146878ece3", "ia": "Macintosh_Garden_Apps_N_2014/nih-image162_fat.hqx", "garden": "apps/nih-image162_fat.hqx", "note": "NIH Image 1.62 (NIH, 1997), fat 68k/PowerPC: public domain (a US government work)"},
+    {"name": "Glypha_III_1-0-2.zip", "dir": "downloads/games", "size": 280004, "md5": "e4c850f1d05cc18ee5a144d9458739e9", "garden": "games/Glypha_III_1-0-2.zip", "note": "Glypha III 1.0.2 (John Calhoun): shareware, its source and data released by the author under the MIT licence (2016, github.com/softdorothy)"}
   ],
   "out": "."
 }
