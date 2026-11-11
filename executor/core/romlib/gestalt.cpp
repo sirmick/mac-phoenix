@@ -240,9 +240,13 @@ static gestaltentry_t gtable[] = {
  */
     { gestaltQuickdrawVersion, gestalt32BitQD13 },
 #endif
+    /* MacPhoenix: grayishTextOr too (qStdRgn.cpp draws it; 8.6 has bits
+       0-5): WordPerfect 3.5's menus dim disabled items with it when it is
+       there, by dithering when not */
     { gestaltQuickdrawFeatures, ((1 << gestaltHasColor)
                                  | (1 << gestaltHasDeepGWorlds)
-                                 | (1 << gestaltHasDirectPixMaps)) },
+                                 | (1 << gestaltHasDirectPixMaps)
+                                 | (1 << gestaltHasGrayishTextOr)) },
 
     /* MacPhoenix: the extended Time Manager (InsXTime, which the 8.6
        Finder uses; time/time.cpp) */

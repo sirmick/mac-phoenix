@@ -709,6 +709,22 @@
 # ####
 
 - function:
+    name: SetMovieMasterTimeBase
+    args:
+      - name: theMovie
+        type: Movie
+      - name: tb
+        type: TimeBase
+      - name: slaveZero
+        type: const TimeRecord*
+    dispatcher: QuickTime
+    selector: 0x0167
+    library: QuickTimeLib
+    executor: C_
+
+# ####
+
+- function:
     name: GetMovieTimeScale
     return: TimeScale
     args:
@@ -2074,6 +2090,40 @@
         type: LONGINT
     dispatcher: QuickTime
     selector: 0x009E
+    library: QuickTimeLib
+    executor: C_
+
+# ####
+
+- function:
+    name: AddUserData
+    return: OSErr
+    args:
+      - name: theUserData
+        type: UserData
+      - name: data
+        type: Handle
+      - name: udType
+        type: OSType
+    dispatcher: QuickTime
+    selector: 0x009F
+    library: QuickTimeLib
+    executor: C_
+
+# ####
+
+- function:
+    name: RemoveUserData
+    return: OSErr
+    args:
+      - name: theUserData
+        type: UserData
+      - name: udType
+        type: OSType
+      - name: index
+        type: LONGINT
+    dispatcher: QuickTime
+    selector: 0x00A0
     library: QuickTimeLib
     executor: C_
 

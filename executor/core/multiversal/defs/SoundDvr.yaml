@@ -211,6 +211,10 @@
     args:
       - name: volp
         type: INTEGER*
+    executor: C_
+    comment: |
+      Glue on 68k, InterfaceLib's on PowerPC (Glider PRO 1.1.2 imports
+      it): SdVolume's level, 0-7
 
 # ####
 
@@ -219,3 +223,4 @@
     args:
       - name: vol
         type: INTEGER
+    executor: C_

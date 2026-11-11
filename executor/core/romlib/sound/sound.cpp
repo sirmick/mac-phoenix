@@ -47,14 +47,19 @@ Boolean Executor::SoundDone()
     return true;
 }
 
-void Executor::GetSoundVol(INTEGER *volp)
+#endif
+
+/* MacPhoenix: the speaker's level in SdVolume's low three bits, as the
+   68k glue keeps it */
+void Executor::C_GetSoundVol(GUEST<INTEGER> *volp)
 {
+    *volp = LM(SdVolume) & 7;
 }
 
-void Executor::SetSoundVol(INTEGER vol)
+void Executor::C_SetSoundVol(INTEGER vol)
 {
+    LM(SdVolume) = (LM(SdVolume) & ~7) | (std::clamp<INTEGER>(vol, 0, 7) & 7);
 }
-#endif
 
 static inline bool
 qfull_p(SndChannelPtr chanp)

@@ -266,6 +266,77 @@ TEST(QuickDraw, BlackPattern32)
     EXPECT_EQ(0x00000000, world.data32(1,1));
 }
 
+// patBic with a grey pattern, as menu definitions dim disabled items: the
+// pattern's 1 bits become the background colour, its 0 bits leave the
+// destination alone (WordPerfect 3.5's MDEF over black text).
+static void patBicOverBlack()
+{
+    PenNormal();
+    PaintRect(&qd.thePort->portRect);
+    PenPat(&qd.gray);
+    PenMode(patBic);
+    PaintRect(&qd.thePort->portRect);
+    PenNormal();
+}
+
+TEST(QuickDraw, PatBicGray32)
+{
+    if(!hasDeepGWorlds())
+        return;
+    OffscreenWorld world(32);
+
+    patBicOverBlack();
+    EXPECT_EQ(0x00FFFFFF, world.data32(0,0));
+    EXPECT_EQ(0x00000000, world.data32(0,1));
+    EXPECT_EQ(0x00000000, world.data32(1,0));
+    EXPECT_EQ(0x00FFFFFF, world.data32(1,1));
+}
+
+// ... over a platinum menu's grey: the 0 bits keep the grey
+TEST(QuickDraw, PatBicGrayOverPlatinum32)
+{
+    if(!hasDeepGWorlds())
+        return;
+    OffscreenWorld world(32);
+
+    RGBColor platinum = { 0xDDDD, 0xDDDD, 0xDDDD };
+    RGBForeColor(&platinum);
+    PaintRect(&world.r);
+    RGBColor black = { 0, 0, 0 }, white = { 0xFFFF, 0xFFFF, 0xFFFF };
+    RGBForeColor(&black);
+    RGBBackColor(&white);
+    PenPat(&qd.gray);
+    PenMode(patBic);
+    PaintRect(&world.r);
+    PenNormal();
+    EXPECT_EQ(0x00FFFFFF, world.data32(0,0));
+    EXPECT_EQ(0x00DDDDDD, world.data32(0,1));
+    EXPECT_EQ(0x00DDDDDD, world.data32(1,0));
+    EXPECT_EQ(0x00FFFFFF, world.data32(1,1));
+}
+
+TEST(QuickDraw, PatBicGray8)
+{
+    if(!hasDeepGWorlds())
+        return;
+    OffscreenWorld world(8);
+
+    patBicOverBlack();
+    EXPECT_EQ(0x00, world.data(0,0));
+    EXPECT_EQ(0xFF, world.data(0,1));
+    EXPECT_EQ(0xFF, world.data(1,0));
+    EXPECT_EQ(0x00, world.data(1,1));
+}
+
+TEST(QuickDraw, PatBicGray1)
+{
+    OffscreenPort port;
+
+    patBicOverBlack();
+    EXPECT_EQ(0x40, port.data(0,0) & 0xC0);
+    EXPECT_EQ(0x80, port.data(1,0) & 0xC0);
+}
+
 TEST(QuickDraw, CopyBit8)
 {
     if(!hasDeepGWorlds())

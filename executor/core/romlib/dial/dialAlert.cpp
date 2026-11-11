@@ -122,7 +122,10 @@ INTEGER Executor::C_Alert(INTEGER id, ModalFilterUPP fp) /* IMI-418 */
     {
         /* An 'ictb' alone (Energy Saver's alerts) colours the items, not
            the window. */
-        if(alert_ctab_res_h)
+        /* ... and an empty 'actb' (ctSize -1: WordPerfect 3.5's) means the
+           default colours, as in NewColorDialog: not a table of none (the
+           text items and the window's background came out magenta) */
+        if(alert_ctab_res_h && CTAB_SIZE((CTabHandle)alert_ctab_res_h) != -1)
         {
             ThePortGuard portGuard;
             SetWinColor(DIALOG_WINDOW(dp),

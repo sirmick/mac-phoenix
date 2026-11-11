@@ -2621,6 +2621,18 @@ TimeBase Executor::C_GetMovieTimeBase(Movie theMovie)
     return m ? (TimeBase)m->tb.guest : nullptr;
 }
 
+/* A movie's time base slaved to another: not modelled; nil (Glider PRO
+   1.1.2's call, its movies on their own clock) is what they have. */
+void Executor::C_SetMovieMasterTimeBase(Movie theMovie, TimeBase tb, const TimeRecord *slaveZero)
+{
+    MovieS *m = movie_of(theMovie);
+    if(!m)
+        return;
+    if(tb && tb != (TimeBase)m->tb.guest)
+        warning_unimplemented("SetMovieMasterTimeBase: a master time base (not modelled)");
+    set_error(noErr);
+}
+
 TimeScale Executor::C_GetMovieTimeScale(Movie theMovie)
 {
     MovieS *m = movie_of(theMovie);
@@ -3720,6 +3732,32 @@ OSErr Executor::C_GetUserData(UserData theUserData, Handle data, OSType udType, 
         memcpy(*data, i->data.data(), i->data.size());
     }
     return set_error(noErr);
+}
+
+/* Glider PRO 1.1.2 imports these (weak: nil before, and called) */
+OSErr Executor::C_AddUserData(UserData theUserData, Handle data, OSType udType)
+{
+    UserDataS *u = lookup(reg.userdatas, theUserData);
+    if(!u || !data)
+        return set_error(paramErr);
+    const uint8_t *p = (const uint8_t *)*data;
+    u->items.push_back({ (uint32_t)udType, Bytes(p, p + GetHandleSize(data)) });
+    return set_error(noErr);
+}
+
+OSErr Executor::C_RemoveUserData(UserData theUserData, OSType udType, LONGINT index)
+{
+    UserDataS *u = lookup(reg.userdatas, theUserData);
+    if(!u)
+        return set_error(paramErr);
+    LONGINT k = 0;
+    for(auto it = u->items.begin(); it != u->items.end(); ++it)
+        if(it->type == (uint32_t)udType && ++k == index)
+        {
+            u->items.erase(it);
+            return set_error(noErr);
+        }
+    return set_error(userDataItemNotFound);
 }
 
 /* an item's data into a buffer of size bytes, which must hold it

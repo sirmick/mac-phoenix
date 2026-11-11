@@ -240,6 +240,10 @@ TimeBase C_GetMovieTimeBase(Movie theMovie);PASCAL_SUBTRAP(GetMovieTimeBase, 0xA
 LIBRARY_ALSO(QuickTimeLib, GetMovieTimeBase, InterfaceLib);
 
 
+void C_SetMovieMasterTimeBase(Movie theMovie, TimeBase tb, const TimeRecord *slaveZero);PASCAL_SUBTRAP(SetMovieMasterTimeBase, 0xAAAA, 0x0167, QuickTime);
+LIBRARY_ALSO(QuickTimeLib, SetMovieMasterTimeBase, InterfaceLib);
+
+
 TimeScale C_GetMovieTimeScale(Movie theMovie);PASCAL_SUBTRAP(GetMovieTimeScale, 0xAAAA, 0x0029, QuickTime);
 LIBRARY_ALSO(QuickTimeLib, GetMovieTimeScale, InterfaceLib);
 
@@ -590,6 +594,14 @@ LIBRARY_ALSO(QuickTimeLib, GetMovieUserData, InterfaceLib);
 
 OSErr C_GetUserData(UserData theUserData, Handle data, OSType udType, LONGINT index);PASCAL_SUBTRAP(GetUserData, 0xAAAA, 0x009E, QuickTime);
 LIBRARY_ALSO(QuickTimeLib, GetUserData, InterfaceLib);
+
+
+OSErr C_AddUserData(UserData theUserData, Handle data, OSType udType);PASCAL_SUBTRAP(AddUserData, 0xAAAA, 0x009F, QuickTime);
+LIBRARY_ALSO(QuickTimeLib, AddUserData, InterfaceLib);
+
+
+OSErr C_RemoveUserData(UserData theUserData, OSType udType, LONGINT index);PASCAL_SUBTRAP(RemoveUserData, 0xAAAA, 0x00A0, QuickTime);
+LIBRARY_ALSO(QuickTimeLib, RemoveUserData, InterfaceLib);
 
 
 OSErr C_GetUserDataItem(UserData theUserData, void *data, LONGINT size, OSType udType, LONGINT index);PASCAL_SUBTRAP(GetUserDataItem, 0xAAAA, 0x0126, QuickTime);

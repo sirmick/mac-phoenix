@@ -640,6 +640,20 @@ save(int16_t offset, Rect *rect)
     if(platinum_bar())
     {
         DrawThemeMenuBackground(rect, kThemeMenuTypePullDown);
+        /* ... but an application's own MDEF draws on white, as on the
+           G3's 9.0.4 (WordPerfect 3.5's: its items, disabled ones dimmed
+           with grayishTextOr, have no background of their own) */
+        MenuHandle mh = ((muelem *)((char *)*LM(MenuList) + offset))->muhandle;
+        Handle proc = mh ? (Handle)(*mh)->menuProc : nullptr;
+        OSErr res_err = LM(ResErr);
+        INTEGER home = proc ? HomeResFile(proc) : -1;
+        LM(ResErr) = res_err;
+        if(home > 0 && home != LM(SysMap))
+        {
+            RGBForeColor(&ROMlib_white_rgb_color);
+            PaintRect(rect);
+            RGBForeColor(&ROMlib_black_rgb_color);
+        }
         ClipRect(rect);
         return;
     }
