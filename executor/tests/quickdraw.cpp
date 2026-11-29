@@ -403,6 +403,74 @@ TEST(QuickDraw, CopyBit32)
     EXPECT_EQ(255, world2.data(1,7));
 }
 
+/* An old-style port current (black on white) colourises nothing: an
+   8-bit copy keeps its pixels. Glider PRO 1.1.2 copies its high-score
+   title with its 1-bit mask port current; black came out as pixel 1. */
+TEST(QuickDraw, CopyBit8OldPortCurrent)
+{
+    if(!hasDeepGWorlds())
+        return;
+    OffscreenWorld world1(8);
+
+    world1.data(0,0) = 2;
+    world1.data(0,1) = 255;
+    world1.data(1,0) = 0;
+    world1.data(1,1) = 35;
+    OffscreenWorld world2(8);
+    EraseRect(&world2.r);
+
+    OffscreenPort old;
+    CopyBits(
+        &GrafPtr(world1.world)->portBits,
+        &GrafPtr(world2.world)->portBits,
+        &world1.r, &world2.r, srcCopy, nullptr);
+
+    EXPECT_EQ(2, world2.data(0,0));
+    EXPECT_EQ(255, world2.data(0,1));
+    EXPECT_EQ(0, world2.data(1,0));
+    EXPECT_EQ(35, world2.data(1,1));
+}
+
+/* A source table's colours changed without a new seed are its colours at
+   the next copy: WordPerfect 3.5 plots a disabled tool's 'cicn' twice,
+   its colours white, then grey. */
+TEST(QuickDraw, CopyBit8SourceColorsChanged)
+{
+    if(!hasDeepGWorlds())
+        return;
+    GUEST<CGrafPtr> savedPort;
+    GUEST<GDHandle> savedGDevice;
+    GetGWorld(&savedPort, &savedGDevice);
+
+    CTabHandle ct = GetCTable(8);
+    ASSERT_TRUE(ct != nullptr);
+    (*ct)->ctSeed = GetCTSeed();
+    (*ct)->ctTable[1].rgb.red = (*ct)->ctTable[1].rgb.green = (*ct)->ctTable[1].rgb.blue = 0;
+    Rect r;
+    SetRect(&r, 0, 0, 2, 2);
+    GWorldPtr src = nullptr;
+    ASSERT_EQ(noErr, NewGWorld(PTR(src), 8, &r, ct, nullptr, 0));
+    LockPixels(src->portPixMap);
+    Ptr base = (*src->portPixMap)->baseAddr;
+    uint8_t *bits = (uint8_t *)base;
+    bits[0] = 1;
+
+    OffscreenWorld dst(8);
+    EraseRect(&dst.r);
+    CopyBits(&GrafPtr(src)->portBits, &GrafPtr(dst.world)->portBits,
+             &r, &dst.r, srcCopy, nullptr);
+    EXPECT_EQ(255, dst.data(0,0));
+
+    CTabHandle t = (*src->portPixMap)->pmTable;
+    (*t)->ctTable[1].rgb.red = (*t)->ctTable[1].rgb.green = (*t)->ctTable[1].rgb.blue = 0xFFFF;
+    CopyBits(&GrafPtr(src)->portBits, &GrafPtr(dst.world)->portBits,
+             &r, &dst.r, srcCopy, nullptr);
+    EXPECT_EQ(0, dst.data(0,0));
+
+    SetGWorld(savedPort, savedGDevice);
+    DisposeGWorld(src);
+}
+
 TEST(QuickDraw, CopyMask8)
 {
     if(!hasDeepGWorlds())

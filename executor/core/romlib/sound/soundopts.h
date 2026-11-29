@@ -35,6 +35,10 @@ extern void clear_pending_sounds(void);
 
 extern GUEST<SndChannelPtr> allchans;
 
+/* MacPhoenix: a quitting process's channels out of allchans (records in
+   its partition, [lo, hi)) */
+extern void ROMlib_sound_process_exit(uint32_t lo, uint32_t hi);
+
 typedef uint64_t snd_time;
 
 #define SND_PROMOTE(x) (((snd_time)x) << (4 * sizeof(snd_time)))
