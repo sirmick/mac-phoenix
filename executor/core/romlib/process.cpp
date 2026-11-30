@@ -22,6 +22,7 @@
 #include <base/traps.h>
 #include <base/emustubs.h>
 #include <sound/soundopts.h>
+#include <rsys/ppc.h>
 #include <ScrapMgr.h>
 #include <FileMgr.h>
 #include <file/file.h>
@@ -1656,6 +1657,7 @@ static void release_range(uint32_t lo, uint32_t hi)
     ProcessSerialNumber none = {};
     ROMlib_movies_process_exit(lo, hi);
     ROMlib_sound_process_exit(lo, hi);
+    ROMlib_ppc_process_exit(lo, hi);
     ROMlib_components_process_exit(&none, lo, hi);
     ROMlib_ot_process_exit(lo, hi);
     ROMlib_cfm_process_exit(lo, hi);
@@ -1720,6 +1722,7 @@ static void exit_current()
     ROMlib_hle_forget(&me->serial_number);
     ROMlib_movies_process_exit(part_lo, part_hi);
     ROMlib_sound_process_exit(part_lo, part_hi);
+    ROMlib_ppc_process_exit(part_lo, part_hi);
     ROMlib_components_process_exit(&me->serial_number, part_lo, part_hi);
     ROMlib_ot_process_exit(part_lo, part_hi);
     ROMlib_cfm_process_exit(part_lo, part_hi);

@@ -53,6 +53,226 @@ void describeStruct(const PPCPortRec& x, std::ostream& os)
     os << "}";
 }
 
+void describeStruct(const PortInfoRec& x, std::ostream& os)
+{
+    os << "PortInfoRec{";
+    logging::logField(os, "filler1", x.filler1);
+    logging::logField(os, "authRequired", x.authRequired);
+    logging::logField(os, "name", x.name);
+    os << "}";
+}
+
+void describeStruct(const PPCOpenPBRec& x, std::ostream& os)
+{
+    os << "PPCOpenPBRec{";
+    logging::logField(os, "qLink", x.qLink);
+    logging::logField(os, "csCode", x.csCode);
+    logging::logField(os, "intUse", x.intUse);
+    logging::logField(os, "intUsePtr", x.intUsePtr);
+    logging::logField(os, "ioCompletion", x.ioCompletion);
+    logging::logField(os, "ioResult", x.ioResult);
+    logging::logField(os, "Reserved", x.Reserved);
+    logging::logField(os, "portRefNum", x.portRefNum);
+    logging::logField(os, "filler1", x.filler1);
+    logging::logField(os, "serviceType", x.serviceType);
+    logging::logField(os, "resFlag", x.resFlag);
+    logging::logField(os, "portName", x.portName);
+    logging::logField(os, "locationName", x.locationName);
+    logging::logField(os, "networkVisible", x.networkVisible);
+    logging::logField(os, "nbpRegistered", x.nbpRegistered);
+    os << "}";
+}
+
+void describeStruct(const PPCInformPBRec& x, std::ostream& os)
+{
+    os << "PPCInformPBRec{";
+    logging::logField(os, "qLink", x.qLink);
+    logging::logField(os, "csCode", x.csCode);
+    logging::logField(os, "intUse", x.intUse);
+    logging::logField(os, "intUsePtr", x.intUsePtr);
+    logging::logField(os, "ioCompletion", x.ioCompletion);
+    logging::logField(os, "ioResult", x.ioResult);
+    logging::logField(os, "Reserved", x.Reserved);
+    logging::logField(os, "portRefNum", x.portRefNum);
+    logging::logField(os, "sessRefNum", x.sessRefNum);
+    logging::logField(os, "serviceType", x.serviceType);
+    logging::logField(os, "autoAccept", x.autoAccept);
+    logging::logField(os, "portName", x.portName);
+    logging::logField(os, "locationName", x.locationName);
+    logging::logField(os, "userName", x.userName);
+    logging::logField(os, "userData", x.userData);
+    logging::logField(os, "requestType", x.requestType);
+    logging::logField(os, "filler", x.filler);
+    os << "}";
+}
+
+void describeStruct(const PPCStartPBRec& x, std::ostream& os)
+{
+    os << "PPCStartPBRec{";
+    logging::logField(os, "qLink", x.qLink);
+    logging::logField(os, "csCode", x.csCode);
+    logging::logField(os, "intUse", x.intUse);
+    logging::logField(os, "intUsePtr", x.intUsePtr);
+    logging::logField(os, "ioCompletion", x.ioCompletion);
+    logging::logField(os, "ioResult", x.ioResult);
+    logging::logField(os, "Reserved", x.Reserved);
+    logging::logField(os, "portRefNum", x.portRefNum);
+    logging::logField(os, "sessRefNum", x.sessRefNum);
+    logging::logField(os, "serviceType", x.serviceType);
+    logging::logField(os, "resFlag", x.resFlag);
+    logging::logField(os, "portName", x.portName);
+    logging::logField(os, "locationName", x.locationName);
+    logging::logField(os, "rejectInfo", x.rejectInfo);
+    logging::logField(os, "userData", x.userData);
+    logging::logField(os, "userRefNum", x.userRefNum);
+    os << "}";
+}
+
+void describeStruct(const PPCAcceptPBRec& x, std::ostream& os)
+{
+    os << "PPCAcceptPBRec{";
+    logging::logField(os, "qLink", x.qLink);
+    logging::logField(os, "csCode", x.csCode);
+    logging::logField(os, "intUse", x.intUse);
+    logging::logField(os, "intUsePtr", x.intUsePtr);
+    logging::logField(os, "ioCompletion", x.ioCompletion);
+    logging::logField(os, "ioResult", x.ioResult);
+    logging::logField(os, "Reserved", x.Reserved);
+    logging::logField(os, "filler1", x.filler1);
+    logging::logField(os, "sessRefNum", x.sessRefNum);
+    os << "}";
+}
+
+void describeStruct(const PPCRejectPBRec& x, std::ostream& os)
+{
+    os << "PPCRejectPBRec{";
+    logging::logField(os, "qLink", x.qLink);
+    logging::logField(os, "csCode", x.csCode);
+    logging::logField(os, "intUse", x.intUse);
+    logging::logField(os, "intUsePtr", x.intUsePtr);
+    logging::logField(os, "ioCompletion", x.ioCompletion);
+    logging::logField(os, "ioResult", x.ioResult);
+    logging::logField(os, "Reserved", x.Reserved);
+    logging::logField(os, "filler1", x.filler1);
+    logging::logField(os, "sessRefNum", x.sessRefNum);
+    logging::logField(os, "filler2", x.filler2);
+    logging::logField(os, "filler3", x.filler3);
+    logging::logField(os, "filler4", x.filler4);
+    logging::logField(os, "rejectInfo", x.rejectInfo);
+    os << "}";
+}
+
+void describeStruct(const PPCWritePBRec& x, std::ostream& os)
+{
+    os << "PPCWritePBRec{";
+    logging::logField(os, "qLink", x.qLink);
+    logging::logField(os, "csCode", x.csCode);
+    logging::logField(os, "intUse", x.intUse);
+    logging::logField(os, "intUsePtr", x.intUsePtr);
+    logging::logField(os, "ioCompletion", x.ioCompletion);
+    logging::logField(os, "ioResult", x.ioResult);
+    logging::logField(os, "Reserved", x.Reserved);
+    logging::logField(os, "filler1", x.filler1);
+    logging::logField(os, "sessRefNum", x.sessRefNum);
+    logging::logField(os, "bufferLength", x.bufferLength);
+    logging::logField(os, "actualLength", x.actualLength);
+    logging::logField(os, "bufferPtr", x.bufferPtr);
+    logging::logField(os, "more", x.more);
+    logging::logField(os, "filler2", x.filler2);
+    logging::logField(os, "userData", x.userData);
+    logging::logField(os, "blockCreator", x.blockCreator);
+    logging::logField(os, "blockType", x.blockType);
+    os << "}";
+}
+
+void describeStruct(const PPCReadPBRec& x, std::ostream& os)
+{
+    os << "PPCReadPBRec{";
+    logging::logField(os, "qLink", x.qLink);
+    logging::logField(os, "csCode", x.csCode);
+    logging::logField(os, "intUse", x.intUse);
+    logging::logField(os, "intUsePtr", x.intUsePtr);
+    logging::logField(os, "ioCompletion", x.ioCompletion);
+    logging::logField(os, "ioResult", x.ioResult);
+    logging::logField(os, "Reserved", x.Reserved);
+    logging::logField(os, "filler1", x.filler1);
+    logging::logField(os, "sessRefNum", x.sessRefNum);
+    logging::logField(os, "bufferLength", x.bufferLength);
+    logging::logField(os, "actualLength", x.actualLength);
+    logging::logField(os, "bufferPtr", x.bufferPtr);
+    logging::logField(os, "more", x.more);
+    logging::logField(os, "filler2", x.filler2);
+    logging::logField(os, "userData", x.userData);
+    logging::logField(os, "blockCreator", x.blockCreator);
+    logging::logField(os, "blockType", x.blockType);
+    os << "}";
+}
+
+void describeStruct(const PPCEndPBRec& x, std::ostream& os)
+{
+    os << "PPCEndPBRec{";
+    logging::logField(os, "qLink", x.qLink);
+    logging::logField(os, "csCode", x.csCode);
+    logging::logField(os, "intUse", x.intUse);
+    logging::logField(os, "intUsePtr", x.intUsePtr);
+    logging::logField(os, "ioCompletion", x.ioCompletion);
+    logging::logField(os, "ioResult", x.ioResult);
+    logging::logField(os, "Reserved", x.Reserved);
+    logging::logField(os, "filler1", x.filler1);
+    logging::logField(os, "sessRefNum", x.sessRefNum);
+    os << "}";
+}
+
+void describeStruct(const PPCClosePBRec& x, std::ostream& os)
+{
+    os << "PPCClosePBRec{";
+    logging::logField(os, "qLink", x.qLink);
+    logging::logField(os, "csCode", x.csCode);
+    logging::logField(os, "intUse", x.intUse);
+    logging::logField(os, "intUsePtr", x.intUsePtr);
+    logging::logField(os, "ioCompletion", x.ioCompletion);
+    logging::logField(os, "ioResult", x.ioResult);
+    logging::logField(os, "Reserved", x.Reserved);
+    logging::logField(os, "portRefNum", x.portRefNum);
+    os << "}";
+}
+
+void describeStruct(const IPCListPortsPBRec& x, std::ostream& os)
+{
+    os << "IPCListPortsPBRec{";
+    logging::logField(os, "qLink", x.qLink);
+    logging::logField(os, "csCode", x.csCode);
+    logging::logField(os, "intUse", x.intUse);
+    logging::logField(os, "intUsePtr", x.intUsePtr);
+    logging::logField(os, "ioCompletion", x.ioCompletion);
+    logging::logField(os, "ioResult", x.ioResult);
+    logging::logField(os, "Reserved", x.Reserved);
+    logging::logField(os, "filler1", x.filler1);
+    logging::logField(os, "startIndex", x.startIndex);
+    logging::logField(os, "requestCount", x.requestCount);
+    logging::logField(os, "actualCount", x.actualCount);
+    logging::logField(os, "portName", x.portName);
+    logging::logField(os, "locationName", x.locationName);
+    logging::logField(os, "bufferPtr", x.bufferPtr);
+    os << "}";
+}
+
+void describeStruct(const PPCParamBlockRec& x, std::ostream& os)
+{
+    os << "PPCParamBlockRec{";
+    logging::logField(os, "openParam", x.openParam);
+    logging::logField(os, "informParam", x.informParam);
+    logging::logField(os, "startParam", x.startParam);
+    logging::logField(os, "acceptParam", x.acceptParam);
+    logging::logField(os, "rejectParam", x.rejectParam);
+    logging::logField(os, "writeParam", x.writeParam);
+    logging::logField(os, "readParam", x.readParam);
+    logging::logField(os, "endParam", x.endParam);
+    logging::logField(os, "closeParam", x.closeParam);
+    logging::logField(os, "listPortsParam", x.listPortsParam);
+    os << "}";
+}
+
 } // namespace Executor
 
 namespace Executor { namespace structdump {
@@ -78,6 +298,54 @@ void dump_PPCPortRec(std::ostream& os, const void* p)
 {
     describeStruct(*(const PPCPortRec*)p, os);
 }
+void dump_PortInfoRec(std::ostream& os, const void* p)
+{
+    describeStruct(*(const PortInfoRec*)p, os);
+}
+void dump_PPCOpenPBRec(std::ostream& os, const void* p)
+{
+    describeStruct(*(const PPCOpenPBRec*)p, os);
+}
+void dump_PPCInformPBRec(std::ostream& os, const void* p)
+{
+    describeStruct(*(const PPCInformPBRec*)p, os);
+}
+void dump_PPCStartPBRec(std::ostream& os, const void* p)
+{
+    describeStruct(*(const PPCStartPBRec*)p, os);
+}
+void dump_PPCAcceptPBRec(std::ostream& os, const void* p)
+{
+    describeStruct(*(const PPCAcceptPBRec*)p, os);
+}
+void dump_PPCRejectPBRec(std::ostream& os, const void* p)
+{
+    describeStruct(*(const PPCRejectPBRec*)p, os);
+}
+void dump_PPCWritePBRec(std::ostream& os, const void* p)
+{
+    describeStruct(*(const PPCWritePBRec*)p, os);
+}
+void dump_PPCReadPBRec(std::ostream& os, const void* p)
+{
+    describeStruct(*(const PPCReadPBRec*)p, os);
+}
+void dump_PPCEndPBRec(std::ostream& os, const void* p)
+{
+    describeStruct(*(const PPCEndPBRec*)p, os);
+}
+void dump_PPCClosePBRec(std::ostream& os, const void* p)
+{
+    describeStruct(*(const PPCClosePBRec*)p, os);
+}
+void dump_IPCListPortsPBRec(std::ostream& os, const void* p)
+{
+    describeStruct(*(const IPCListPortsPBRec*)p, os);
+}
+void dump_PPCParamBlockRec(std::ostream& os, const void* p)
+{
+    describeStruct(*(const PPCParamBlockRec*)p, os);
+}
 }
 
 void registerStructDumps_PPC()
@@ -88,6 +356,18 @@ void registerStructDumps_PPC()
         { "PPCAddrRec", sizeof(PPCAddrRec), &dump_PPCAddrRec },
         { "LocationNameRec", sizeof(LocationNameRec), &dump_LocationNameRec },
         { "PPCPortRec", sizeof(PPCPortRec), &dump_PPCPortRec },
+        { "PortInfoRec", sizeof(PortInfoRec), &dump_PortInfoRec },
+        { "PPCOpenPBRec", sizeof(PPCOpenPBRec), &dump_PPCOpenPBRec },
+        { "PPCInformPBRec", sizeof(PPCInformPBRec), &dump_PPCInformPBRec },
+        { "PPCStartPBRec", sizeof(PPCStartPBRec), &dump_PPCStartPBRec },
+        { "PPCAcceptPBRec", sizeof(PPCAcceptPBRec), &dump_PPCAcceptPBRec },
+        { "PPCRejectPBRec", sizeof(PPCRejectPBRec), &dump_PPCRejectPBRec },
+        { "PPCWritePBRec", sizeof(PPCWritePBRec), &dump_PPCWritePBRec },
+        { "PPCReadPBRec", sizeof(PPCReadPBRec), &dump_PPCReadPBRec },
+        { "PPCEndPBRec", sizeof(PPCEndPBRec), &dump_PPCEndPBRec },
+        { "PPCClosePBRec", sizeof(PPCClosePBRec), &dump_PPCClosePBRec },
+        { "IPCListPortsPBRec", sizeof(IPCListPortsPBRec), &dump_IPCListPortsPBRec },
+        { "PPCParamBlockRec", sizeof(PPCParamBlockRec), &dump_PPCParamBlockRec },
     };
     registerTypes(types, sizeof(types) / sizeof(types[0]));
 }

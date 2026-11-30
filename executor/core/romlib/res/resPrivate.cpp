@@ -99,6 +99,18 @@ Boolean Executor::C_IsThisASystemResourceMap(Handle map)
     return ROMlib_system_resource_file_p((*(resmaphand)map)->resfn);
 }
 
+/* Selector -3 (PrivateInterfaceLib's name; 9.0.4's Finder calls it at
+   startup): false, ResErr noErr, the current resource file kept, for any
+   refNum the G3's 9.0.4 was asked (its own, 0, -1, one no file has, a new
+   empty file: tests/guest/difftest/resid.c). A file whose IDs do clash
+   isn't measured. */
+Boolean Executor::C_ResolveIDConflicts(INTEGER refNum)
+{
+    (void)refNum;
+    ROMlib_setreserr(noErr);
+    return false;
+}
+
 /* PrivateInterfaceLib's (8.x): the 8.6 Finder opens a classic control
    panel with them. The override attributes are the private bits. */
 SignedByte Executor::C_GetOverrideAttributes(Handle map)
