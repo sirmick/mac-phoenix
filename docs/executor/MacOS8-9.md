@@ -840,23 +840,26 @@ differential probe before it is written.
 | `ResolveIDConflicts` | ResourceDispatch -3, Boolean (short refNum) | done (2026-11-30): false, ResErr noErr, as the G3 (difftest `resid`) |
 | `PPCOpenSync`, `PPCInformAsync` (and the rest of the PPC Toolbox) | `_PPC` $A0DD | done (2026-11-30): local ports, informs left pending, no sessions (`ppc.cpp`; difftest `ppc`) |
 | OSDispatch $75 (14 argument bytes), HighLevelFSDispatch $15 (4), FSDispatch $50, ComponentDispatch $23 (4) | the 9.0.4 Finder's own PowerPC code, through Mixed Mode; no public header names them, and no library glue loads them | open: answered `paramErr`, nothing visible fails |
-| `DrawMBARString` | MenuDispatch $08FB, OSErr (StringPtr, short, short) | open (the QuickTime Settings panel) |
+| `DrawMBARString` | MenuDispatch $08FB, OSErr (StringPtr, short, short): Executor's `DrawMenuBarMessage` | done (2026-11-30): exported under that name |
 | `FragGetConnectionInfo` (7 items), `FragAddNotifyProc` (3) | CFM, private (PrivateInterfaceLib re-exports them) | open |
 | `BrianBits` | Sherlock 2 | open |
 
 **QuickTime 4 (2026-11-30).** Route B on 9.0.4: QuickTime's private
 selectors $2E2, $18 and $D1 are answered as the G3 does
-(tests/guest/difftest/qtpriv.c) and `QTNewGWorld` exists, so
-PictureViewer runs and QuickTime Player opens its window. The Player
-is not the G3's yet: on a fresh System the G3 shows QuickTime's
-"Connection Speed" alert first (no `'ccl '` preference); Executor
-answers `GetQuickTimePreference` (it asks for `'regi'`) paramErr and
-lacks `GetMaxLoadedTimeInMovie` ($2C0), `QTMovieNeedsTimeTable` ($2C3),
-`GetMovieNaturalBoundsRect` ($22C), `SetMovieProgressProc` ($19A),
-`AlignScreenRect`, private $273 and MenuDispatch $4; its window's title
-draws as a black box and its time display as a garbled strip. The
-QuickTime Settings panel stops at ComponentDispatch $36 (no size in the
-selector).
+(tests/guest/difftest/qtpriv.c); `QTNewGWorld`, `GetQuickTimePreference`
+(an empty atom container, as a fresh 9.0.4), the atom container reads,
+`GetMovieNaturalBoundsRect`, `QTMovieNeedsTimeTable`,
+`GetMaxLoadedTimeInMovie`, `SetMovieProgressProc` and the ICM's
+`AlignScreenRect` exist, measured with difftest qt4. PictureViewer runs;
+QuickTime Player opens its window with its title (antialiased through
+a picture drawn four times as large, CopyDeepMask through an 8-bit mask:
+difftest aamask) and time display as the G3's. Open: the G3 shows
+QuickTime's "Connection Speed" alert and the Pro nag at the Player's
+first launch (QuickTime's INIT, which route B doesn't run); private $273
+(answered paramErr); playing a movie in the Player is not tried yet (a
+movie opened from the Finder went to SimpleText, which drew an empty
+movie window); the QuickTime Settings panel stops at ComponentDispatch
+$36 (no size in the selector).
 
 **Smaller open items** (os904 round): General Controls draws a stray icon
 at about (285,190) (it draws in `initDev` while its window is still at

@@ -115,6 +115,14 @@ def run_target(probe, target, binary, keep, dump, start=None, timeout=400):
     if dump:
         (tmp / f"{probe}.dump").write_text("\r")
         extra += ["--host-file", str(tmp / f"{probe}.dump")]
+    # files a probe needs on Host: (PROBE.host.sh DIR writes them there)
+    host_sh = PROBES / f"{probe}.host.sh"
+    if host_sh.exists():
+        files = tmp / "host"
+        files.mkdir()
+        subprocess.run(["bash", str(host_sh), str(files)], check=True)
+        for f in sorted(files.iterdir()):
+            extra += ["--host-file", str(f)]
     if start and (keep / f"{probe}.txt").exists():
         shutil.copy(keep / f"{probe}.txt", tmp / f"{probe}.txt")
         extra += ["--host-file", str(tmp / f"{probe}.txt")]

@@ -374,6 +374,243 @@
 
 # ####
 
+# QuickTime 4: the movie's box without its matrix (its tracks at their natural
+# size); the G3's 9.0.4 (difftest qt4) answers the box for an unscaled movie.
+- function:
+    name: GetMovieNaturalBoundsRect
+    args:
+      - name: theMovie
+        type: Movie
+      - name: naturalBounds
+        type: Rect*
+    dispatcher: QuickTime
+    selector: 0x022C
+    library: QuickTimeLib
+    executor: C_
+
+# ####
+
+# QuickTime 4: whether the movie (streamed from a URL) needs a time table of what
+# has loaded; false for a movie in a file, noErr (the G3's 9.0.4).
+- function:
+    name: QTMovieNeedsTimeTable
+    return: OSErr
+    args:
+      - name: theMovie
+        type: Movie
+      - name: needsTimeTable
+        type: Boolean*
+    dispatcher: QuickTime
+    selector: 0x02C3
+    library: QuickTimeLib
+    executor: C_
+
+# ####
+
+# QuickTime 4: how far the movie has loaded; a movie in a file all of it, its
+# duration (the G3's 9.0.4).
+- function:
+    name: GetMaxLoadedTimeInMovie
+    return: OSErr
+    args:
+      - name: theMovie
+        type: Movie
+      - name: time
+        type: TimeValue*
+    dispatcher: QuickTime
+    selector: 0x02C0
+    library: QuickTimeLib
+    executor: C_
+
+# ####
+
+# The routine long operations on the movie report progress to (-1: QuickTime's
+# own dialog); Executor's are quick and report none. GetMoviesError noErr after.
+- function:
+    name: SetMovieProgressProc
+    args:
+      - name: theMovie
+        type: Movie
+      - name: p
+        type: ProcPtr
+      - name: refcon
+        type: LONGINT
+    dispatcher: QuickTime
+    selector: 0x019A
+    library: QuickTimeLib
+    executor: C_
+
+# ####
+
+# QuickTime 3: a preference as a new atom container. A fresh 9.0.4 on the G3
+# answers noErr and an empty container for any type ('regi', 'ccl ', made up):
+# QuickTime Player 4 then asks for the connection speed.
+- function:
+    name: GetQuickTimePreference
+    return: OSErr
+    args:
+      - name: preferenceType
+        type: OSType
+      - name: preferenceAtom
+        type: Handle*
+    dispatcher: QuickTime
+    selector: 0x02D4
+    library: QuickTimeLib
+    executor: C_
+
+# ####
+
+# QuickTime atom containers (QuickTime File Format, "QT atom containers";
+# movies.cpp reads them): a handle, a 12-byte header then the root atom
+# ('sean', ID 1). A QTAtom is an atom's byte offset in the handle; parent
+# 0 (kParentAtomIsContainer) is the root. Read calls only.
+
+# ####
+
+- function:
+    name: QTNewAtomContainer
+    return: OSErr
+    args:
+      - name: atomData
+        type: Handle*
+    dispatcher: QuickTime
+    selector: 0x020C
+    library: QuickTimeLib
+    executor: C_
+
+# ####
+
+- function:
+    name: QTDisposeAtomContainer
+    return: OSErr
+    args:
+      - name: atomData
+        type: Handle
+    dispatcher: QuickTime
+    selector: 0x020D
+    library: QuickTimeLib
+    executor: C_
+
+# ####
+
+- function:
+    name: QTGetNextChildType
+    return: OSType
+    args:
+      - name: container
+        type: Handle
+      - name: parentAtom
+        type: LONGINT
+      - name: currentChildType
+        type: OSType
+    dispatcher: QuickTime
+    selector: 0x020E
+    library: QuickTimeLib
+    executor: C_
+
+# ####
+
+- function:
+    name: QTCountChildrenOfType
+    return: INTEGER
+    args:
+      - name: container
+        type: Handle
+      - name: parentAtom
+        type: LONGINT
+      - name: childType
+        type: OSType
+    dispatcher: QuickTime
+    selector: 0x020F
+    library: QuickTimeLib
+    executor: C_
+
+# ####
+
+- function:
+    name: QTFindChildByIndex
+    return: LONGINT
+    args:
+      - name: container
+        type: Handle
+      - name: parentAtom
+        type: LONGINT
+      - name: atomType
+        type: OSType
+      - name: index
+        type: INTEGER
+      - name: id
+        type: LONGINT*
+    dispatcher: QuickTime
+    selector: 0x0210
+    library: QuickTimeLib
+    executor: C_
+
+# ####
+
+- function:
+    name: QTCopyAtomDataToPtr
+    return: OSErr
+    args:
+      - name: container
+        type: Handle
+      - name: atom
+        type: LONGINT
+      - name: sizeOrLessOK
+        type: Boolean
+      - name: size
+        type: LONGINT
+      - name: returnedData
+        type: Ptr
+      - name: sizeCopied
+        type: LONGINT*
+    dispatcher: QuickTime
+    selector: 0x0213
+    library: QuickTimeLib
+    executor: C_
+
+# ####
+
+- function:
+    name: QTGetAtomDataPtr
+    return: OSErr
+    args:
+      - name: container
+        type: Handle
+      - name: atom
+        type: LONGINT
+      - name: dataSize
+        type: LONGINT*
+      - name: atomData
+        type: Ptr*
+    dispatcher: QuickTime
+    selector: 0x0216
+    library: QuickTimeLib
+    executor: C_
+
+# ####
+
+- function:
+    name: QTFindChildByID
+    return: LONGINT
+    args:
+      - name: container
+        type: Handle
+      - name: parentAtom
+        type: LONGINT
+      - name: atomType
+        type: OSType
+      - name: id
+        type: LONGINT
+      - name: index
+        type: INTEGER*
+    dispatcher: QuickTime
+    selector: 0x021D
+    library: QuickTimeLib
+    executor: C_
+
+# ####
+
 - function:
     name: SetMovieBox
     args:

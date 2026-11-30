@@ -1774,6 +1774,32 @@ OSErr Executor::C_QTNewGWorld(GUEST<GWorldPtr> *offscreenGWorld, OSType pixelFor
     return NewGWorld(offscreenGWorld, depth, boundsRect, ctab, aGDevice, flags);
 }
 
+/* The rectangle moved left to the strictest alignment of the screens it
+   crosses, its size kept: 16 bytes of pixels (the G3's 9.0.4 at 32 bits
+   moves 13 to 12; its video offers no other depth to measure). */
+void Executor::C_AlignScreenRect(Rect *rp, Ptr alignmentProc)
+{
+    if(alignmentProc)
+        traps::log_unimplemented("AlignScreenRect with an alignment procedure: the screens' alignment");
+    if(!rp)
+        return;
+    int align = 1;
+    for(GDHandle gd = GetDeviceList(); gd; gd = GetNextDevice(gd))
+    {
+        Rect sect;
+        if(!TestDeviceAttribute(gd, screenDevice) || !SectRect(rp, &(*gd)->gdRect, &sect))
+            continue;
+        int depth = (*(*gd)->gdPMap)->pixelSize;
+        if(depth > 0)
+            align = std::max(align, 128 / depth);
+    }
+    int left = rp->left;
+    int moved = left - ((left % align) + align) % align;
+    int dx = moved - left;
+    rp->left = rp->left + dx;
+    rp->right = rp->right + dx;
+}
+
 /* Image descriptions */
 
 OSErr Executor::C_GetImageDescriptionCTable(ImageDescriptionHandle desc, GUEST<CTabHandle> *ctable)
@@ -2397,7 +2423,6 @@ const IcmSelector icm_selectors[] = {
     { 0x59, 8, 2, "(private $59: after a band)" },
     { 0x60, 6, 2, "(private $60: lock a color translation)" },
     { 0x4B, 8, 2, "GetCSequenceKeyFrameRate" },
-    { 0x4C, 8, 0, "AlignScreenRect" },
     { 0x4D, 14, 0, "AlignWindow" },
     { 0x4E, 20, 0, "DragAlignedWindow" },
     { 0x4F, 30, 4, "DragAlignedGrayRgn" },

@@ -1068,6 +1068,25 @@
 
 # ####
 
+# The rectangle moved left to the strictest alignment of the screens it
+# crosses (16 bytes of pixels: 4 at 32 bits, as the G3's 9.0.4 does,
+# difftest qt4), its size kept.
+- function:
+    name: AlignScreenRect
+    args:
+      - name: rp
+        type: Rect*
+      - name: alignmentProc
+        type: Ptr
+    trap: 0xAAA3
+    dispatcher: CodecDispatch
+    selector: 0x004C
+    library: QuickTimeLib
+    executor: C_
+    export: false
+
+# ####
+
 # A codec's word that it is done with the source or destination of a
 # decompression (flag: codecCompletionSource, codecCompletionDest): the
 # caller's completion routine is called, if it gave one.

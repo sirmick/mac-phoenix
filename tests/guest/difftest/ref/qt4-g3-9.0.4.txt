@@ -1,0 +1,84 @@
+# probe ea8b5ca4ffeec96a5f7d20598e6e799c7ea98282cf80bb5ac2e08a494f372081
+.qtim.major: 4
+.enter: 0
+== prefs
+prefs.pref.regi.err: 0
+prefs.pref.regi.handle: size 32
+prefs.pref.regi.data: 000000000000000000000000000000147365616e000000010000000000000000
+prefs.pref.ccl.err: 0
+prefs.pref.ccl.handle: size 32
+prefs.pref.ccl.data: 000000000000000000000000000000147365616e000000010000000000000000
+prefs.pref.none.err: 0
+prefs.pref.none.handle: size 32
+prefs.pref.none.data: 000000000000000000000000000000147365616e000000010000000000000000
+== atoms
+atoms.atoms.count.all: 3
+atoms.atoms.count.abcd: 2
+atoms.atoms.count.wxyz: 1
+atoms.atoms.count.none: 0
+atoms.atoms.next.0: 61626364
+atoms.atoms.next.abcd: 7778797a
+atoms.atoms.next.wxyz: 00000000
+atoms.atoms.byindex.2: 57 id 7 err 0
+atoms.atoms.byindex.3: 0 id -1 err 0
+atoms.atoms.byid.5: 32 index 1 err 0
+atoms.atoms.byid.9: 0 index -1 err 0
+atoms.atoms.byid.wxyz2: 101 index 1 err 0
+atoms.atoms.dataptr.5: err 0 size 5
+atoms.atoms.dataptr.5.data: 68656c6c6f
+atoms.atoms.dataptr.7: err -2102 size 0
+atoms.atoms.dataptr.bad: err -2102
+atoms.atoms.copy.exact: err 0 copied 5
+atoms.atoms.copy.lessok: err 0 copied 5
+atoms.atoms.copy.big.notok: err -50 copied 0
+atoms.atoms.copy.small: err -50 copied 0
+atoms.atoms.leaf: 77 id 1 err 0
+atoms.atoms.leaf.data: 01020304
+atoms.atoms.pref.byid: 0 index -1 err 0
+atoms.atoms.pref.count: 0
+atoms.atoms.pref.dispose: 0
+atoms.atoms.new: 0
+atoms.atoms.new.data: 000000000000000000000000000000147365616e000000010000000000000000
+== private
+private.p273.err: 0
+private.p273.value: 12192560
+== align
+align.align.depth: 32
+align.align.13.17: 17,12,137,172
+align.align.0.0: 0,0,120,160
+align.raw32.open: 0
+align.raw32.new: 0
+== raw32
+raw32.raw32.natural: 0,0,120,160
+raw32.raw32.natural.moviesError: 0
+raw32.raw32.box: 0,0,120,160
+raw32.raw32.needstimetable.err: 0
+raw32.raw32.needstimetable: 0
+raw32.raw32.maxloaded.err: 0
+raw32.raw32.maxloaded: 600
+raw32.raw32.progress.default: 0
+raw32.raw32.progress.none: 0
+raw32.av.open: 0
+raw32.av.new: 0
+== av
+av.av.natural: 0,0,60,80
+av.av.natural.moviesError: 0
+av.av.box: 0,0,60,80
+av.av.needstimetable.err: 0
+av.av.needstimetable: 0
+av.av.maxloaded.err: 0
+av.av.maxloaded: 1200
+av.av.progress.default: 0
+av.av.progress.none: 0
+av.tone16.open: 0
+av.tone16.new: 0
+== tone16
+tone16.tone16.natural: 0,0,0,0
+tone16.tone16.natural.moviesError: 0
+tone16.tone16.box: 0,0,0,0
+tone16.tone16.needstimetable.err: 0
+tone16.tone16.needstimetable: 0
+tone16.tone16.maxloaded.err: 0
+tone16.tone16.maxloaded: 1200
+tone16.tone16.progress.default: 0
+tone16.tone16.progress.none: 0

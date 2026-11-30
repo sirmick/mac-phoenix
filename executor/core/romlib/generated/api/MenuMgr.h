@@ -367,11 +367,15 @@ void C_InsertFontResMenu(MenuHandle mh, INTEGER after, INTEGER scriptFilter);PAS
 void C_InsertIntlResMenu(MenuHandle mh, ResType theType, INTEGER after, INTEGER scriptFilter);PASCAL_SUBTRAP(InsertIntlResMenu, 0xA825, 0x0601, MenuDispatch);
 
 
-// MenuDispatch -5 on 7.5.5 (name is a guess).  Calls the MBDF with
+// MenuDispatch -5 on 7.5.5 (Apple's name, from PrivateInterfaceLib's
+// glue in the G3 ROM: DrawMBARString, below).  Calls the MBDF with
 // message 15 (param1 = just << 8 | font byte, param2 = msg): the bar
 // is cleared and msg drawn across it in bold.  Sets $B20 bit 6 so the
 // next MenuSelect/MenuKey redraws the titles first.  Finder uses it.
 OSErr C_DrawMenuBarMessage(ConstStringPtr msg, int16_t font, int16_t just);PASCAL_SUBTRAP(DrawMenuBarMessage, 0xA825, 0x08FB, MenuDispatch);
+
+
+OSErr C_DrawMBARString(ConstStringPtr msg, int16_t font, int16_t just);LIBRARY_FUNCTION(PrivateInterfaceLib, DrawMBARString, C_DrawMBARString);
 
 
 // MenuDispatch -6 on 7.5.5 (name is a guess): *result is true when
@@ -487,10 +491,12 @@ OSStatus C_SetSubmenuParentChoosable(MenuRef menu, Boolean inChoosable);LIBRARY_
 OSErr C_GetMenuItemKeyGlyph(MenuRef inMenu, SInt16 inItem, GUEST<SInt16> *outGlyph);LIBRARY_FUNCTION(AppearanceLib, GetMenuItemKeyGlyph, C_GetMenuItemKeyGlyph);
 
 
-OSErr C_SetMenuItemModifiers(MenuRef inMenu, SInt16 inItem, UInt8 inModifiers);LIBRARY_FUNCTION(AppearanceLib, SetMenuItemModifiers, C_SetMenuItemModifiers);
+OSErr C_SetMenuItemModifiers(MenuRef inMenu, SInt16 inItem, UInt8 inModifiers);PASCAL_SUBTRAP(SetMenuItemModifiers, 0xA825, 0x0404, MenuDispatch);
+LIBRARY_ALSO(AppearanceLib, SetMenuItemModifiers, InterfaceLib);
 
 
-OSErr C_GetMenuItemModifiers(MenuRef inMenu, SInt16 inItem, UInt8 *outModifiers);LIBRARY_FUNCTION(AppearanceLib, GetMenuItemModifiers, C_GetMenuItemModifiers);
+OSErr C_GetMenuItemModifiers(MenuRef inMenu, SInt16 inItem, UInt8 *outModifiers);PASCAL_SUBTRAP(GetMenuItemModifiers, 0xA825, 0x0505, MenuDispatch);
+LIBRARY_ALSO(AppearanceLib, GetMenuItemModifiers, InterfaceLib);
 
 
 OSErr C_SetMenuItemHierarchicalID(MenuRef inMenu, SInt16 inItem, SInt16 inHierID);LIBRARY_FUNCTION(AppearanceLib, SetMenuItemHierarchicalID, C_SetMenuItemHierarchicalID);

@@ -97,6 +97,11 @@ OSErr Executor::C_DrawMenuBarMessage(ConstStringPtr msg, int16_t font,
     return noErr;
 }
 
+OSErr Executor::C_DrawMBARString(ConstStringPtr msg, int16_t font, int16_t just)
+{
+    return C_DrawMenuBarMessage(msg, font, just);
+}
+
 OSErr Executor::C_IsSystemMenu(INTEGER menuID, Boolean *result)
 {
     *result = menuID >= -20480 && menuID <= -16385;

@@ -262,6 +262,9 @@ OSErr C_GetImageDescriptionCTable(ImageDescriptionHandle desc, GUEST<CTabHandle>
 OSErr C_QTNewGWorld(GUEST<GWorldPtr> *offscreenGWorld, OSType pixelFormat, const Rect *boundsRect, CTabHandle cTable, GDHandle aGDevice, GWorldFlags flags);PASCAL_SUBTRAP_LIB(QTNewGWorld, 0xAAA3, 0x0080, CodecDispatch, QuickTimeLib);
 
 
+void C_AlignScreenRect(Rect *rp, Ptr alignmentProc);PASCAL_SUBTRAP_LIB(AlignScreenRect, 0xAAA3, 0x004C, CodecDispatch, QuickTimeLib);
+
+
 void C_ICMDecompressComplete(ImageSequence seqID, OSErr err, INTEGER flag, ICMCompletionProcRecordPtr completionRtn);PASCAL_SUBTRAP_LIB(ICMDecompressComplete, 0xAAA3, 0x0063, CodecDispatch, QuickTimeLib);
 
 
