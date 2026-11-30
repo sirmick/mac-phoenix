@@ -1105,6 +1105,11 @@ WindowPtr Executor::C_GetWindowLayer(WindowPtr w)
     return current_layer_record();
 }
 
+WindowPtr Executor::C_GetParent(WindowPtr w)
+{
+    return C_GetWindowLayer(w);
+}
+
 /* The layer with a visible window at pt, front first. */
 static Layer layer_with_window_at(Point pt)
 {
@@ -3386,6 +3391,11 @@ OSErr Executor::C_AddAppleMenuItem(StringPtr name, int16_t sortGroup, int16_t fl
 OSErr Executor::C_RemoveAppleMenuItems(int32_t key)
 {
     return ROMlib_apple_menu_remove(key) ? noErr : paramErr;
+}
+
+OSErr Executor::C_DeleteAppleMenuItem(int32_t key)
+{
+    return C_RemoveAppleMenuItems(key);
 }
 
 /* ── Thread Manager (Threads.h, ThreadMgr.yaml) ──

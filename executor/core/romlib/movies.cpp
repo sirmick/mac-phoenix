@@ -4797,6 +4797,70 @@ bool Executor::ROMlib_movies_unknown_selector(uint32_t sel, uint32_t *arg_bytes,
     return false;
 }
 
+/* Private selectors 9.0.4's QuickTime 4 applications call, their shapes
+   from the call sites and their answers measured on the G3's 9.0.4
+   (tests/guest/difftest/qtpriv.c). */
+bool Executor::ROMlib_movies_private_selector(uint32_t sel, uint32_t args, uint32_t *arg_bytes,
+                                              uint32_t *result_bytes, int32_t *result)
+{
+    switch(sel & 0xFFFF)
+    {
+        case 0x02E2:
+            /* PictureViewer's and QuickTime Player's after
+               CheckQuickTimeRegistration, a Boolean: false on the G3 (no
+               QuickTime Pro key) */
+            *arg_bytes = 0;
+            *result_bytes = 2;
+            *result = 0;
+            return true;
+        case 0x0018:
+        {
+            /* (refNum, FSSpec *): the file of a resource file's refNum
+               (QuickTime Settings opens itself again with it); rfNumErr
+               for 0 or a refNum no file has */
+            *arg_bytes = 6;
+            *result_bytes = 2;
+            uint32_t out = READUL(args);
+            INTEGER rn = (int16_t)READUW(args + 4);
+            FSSpec spec;
+            if(!rn || !out || !spec_of_refnum(rn, &spec))
+                *result = rfNumErr;
+            else
+            {
+                memcpy(SYN68K_TO_US(out), &spec, sizeof spec);
+                *result = noErr;
+            }
+            return true;
+        }
+        case 0x00D1:
+        {
+            /* (INTEGER *): QuickTime's own resource file opened, the
+               current resource file then, and its refNum (a new one each
+               call on the G3); here the QuickTime™ file whose components
+               Executor registered */
+            *arg_bytes = 4;
+            *result_bytes = 2;
+            uint32_t out = READUL(args);
+            INTEGER vref;
+            LONGINT dirid;
+            Str63 name;
+            INTEGER rn = -1;
+            if(ROMlib_quicktime_file(&vref, &dirid, name))
+                rn = HOpenResFile(vref, dirid, name, fsRdPerm);
+            if(rn == -1)
+                *result = fnfErr; /* not measured: the G3 always has one */
+            else
+            {
+                if(out)
+                    WRITEUW(out, (uint16_t)rn);
+                *result = noErr;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
 
 void Executor::ROMlib_movies_process_exit(uint32_t lo, uint32_t hi)
 {

@@ -1,0 +1,6 @@
+# qtpriv on Executor (9.0.4 System) against the G3 (9.0.4): known differences.
+# key-glob<TAB>reason. Remove a line when Executor matches (run.py lists those).
+
+# $D1's refNum: QuickTime™ opened again each call, numbered by the machine's
+# FCBs (is_curresfile and fcb say what it is).
+*.d1.value	a refNum, the machine's own number

@@ -14,6 +14,15 @@ bool ROMlib_movie_toolbox_present();
 /* A Movie Toolbox selector by its declaration in Movies.h (movies.cpp):
    its arguments' and result's bytes; false if none is declared. */
 bool ROMlib_movies_unknown_selector(uint32_t sel, uint32_t *arg_bytes, uint32_t *result_bytes, const char **name);
+/* A private Movie Toolbox selector (no header names it) Executor answers:
+   its arguments at guest address args (the last pushed first), their
+   bytes, the result's bytes and the result; false if Executor doesn't
+   answer it. */
+bool ROMlib_movies_private_selector(uint32_t sel, uint32_t args, uint32_t *arg_bytes,
+                                    uint32_t *result_bytes, int32_t *result);
+/* Where the QuickTime™ file whose components were registered is
+   (extensions.cpp); false if none was. */
+bool ROMlib_quicktime_file(INTEGER *vref, LONGINT *dirid, Str63 name);
 /* The movie controller, Executor's 'play' component (mc.cpp), registered
    before the System's components. */
 void ROMlib_install_movie_controller();

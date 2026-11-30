@@ -508,6 +508,9 @@ WindowPtr C_GetWindowLayer(WindowPtr window);PASCAL_SUBTRAP(GetWindowLayer, 0xA8
 LIBRARY_ALSO(PrivateInterfaceLib, GetWindowLayer, InterfaceLib);
 
 
+WindowPtr C_GetParent(WindowPtr window);LIBRARY_FUNCTION(PrivateInterfaceLib, GetParent, C_GetParent);
+
+
 // MacPhoenix (name is a guess). Selector 6: a layer's first child: the
 // root's front layer, a process layer's front window. Apple's Drag
 // Manager walks a layer's windows from it (nextWindow) to find the

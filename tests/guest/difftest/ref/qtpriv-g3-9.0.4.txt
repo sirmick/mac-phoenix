@@ -1,0 +1,29 @@
+# probe 9201b5771899bcc73916f5e8805fa3f932e4d6912cb39a6cfabdfb7d579a05f4
+.qtim.major: 4
+== before
+before.before.2e2: 0
+before.before.18.app.err: 0
+before.before.18.app.name: "MacPhoenixSuite" (15)
+before.before.18.app.same_as_fcb: 1
+before.before.18.system.err: -51
+before.before.18.bad.err: -51
+before.before.d1.err: 0
+before.before.d1.value: 322
+before.before.d1.is_count: 0
+before.before.d1.is_seed: 0
+before.before.d1.is_curresfile: 1
+before.before.d1.fcb: "QuickTime�" (10)
+== entered
+entered.enter: 0
+entered.entered.2e2: 0
+entered.entered.18.app.err: 0
+entered.entered.18.app.name: "QuickTime�" (10)
+entered.entered.18.app.same_as_fcb: 1
+entered.entered.18.system.err: -51
+entered.entered.18.bad.err: -51
+entered.entered.d1.err: 0
+entered.entered.d1.value: 446
+entered.entered.d1.is_count: 0
+entered.entered.d1.is_seed: 0
+entered.entered.d1.is_curresfile: 1
+entered.entered.d1.fcb: "QuickTime�" (10)

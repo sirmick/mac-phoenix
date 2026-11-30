@@ -505,6 +505,24 @@ static void register_component_files()
    RegisterComponentResourceFile would. The INIT stays off; Executor
    answers the calls around them. A file the policy lets run registers
    its own. */
+static struct
+{
+    bool found = false;
+    INTEGER vref = 0;
+    LONGINT dirid = 0;
+    Str63 name;
+} quicktime_file;
+
+bool Executor::ROMlib_quicktime_file(INTEGER *vref, LONGINT *dirid, Str63 name)
+{
+    if(!quicktime_file.found)
+        return false;
+    *vref = quicktime_file.vref;
+    *dirid = quicktime_file.dirid;
+    memcpy(name, quicktime_file.name, quicktime_file.name[0] + 1);
+    return true;
+}
+
 static void register_quicktime_files(const std::set<std::string> &allow)
 {
     GUEST<INTEGER> vref_g;
@@ -554,6 +572,10 @@ static void register_quicktime_files(const std::set<std::string> &allow)
                answers; EV Nova wants 3.0) */
             if(name == "QuickTime™" && n > 0)
             {
+                quicktime_file.found = true;
+                quicktime_file.vref = vref;
+                quicktime_file.dirid = dirid;
+                memcpy(quicktime_file.name, pname, pname[0] + 1);
                 INTEGER saved = CurResFile();
                 UseResFile(rn);
                 if(Handle v = Get1Resource("vers"_4, 1))
