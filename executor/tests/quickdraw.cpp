@@ -1475,3 +1475,59 @@ TEST(QuickDraw, PixBaseAddrOfHandlePixMap)
     DisposePixMap(pm);
 }
 #endif
+
+/* StdText scaled by numer/denom, as DrawPicture draws a picture's text in a
+   larger frame (QuickTime Player 4 draws its title's picture four times as
+   large to antialias it): the text twice as large, not nothing. */
+static int black_bits(const GrafPort &p, int height)
+{
+    int n = 0;
+    const uint8_t *b = (const uint8_t *)(Ptr)p.portBits.baseAddr;
+    for(int i = 0; i < p.portBits.rowBytes * height; i++)
+        n += __builtin_popcount(b[i]);
+    return n;
+}
+
+TEST(QuickDraw, StdTextScaled)
+{
+    OffscreenPort port(96, 48);
+    TextFont(0);
+    TextSize(12);
+    Point one = { 1, 1 }, two = { 2, 2 };
+    MoveTo(2, 14);
+    StdText(3, (Ptr) "abc", one, one);
+    int plain = black_bits(port.port, 48);
+    EXPECT_LT(0, plain);
+    EraseRect(&port.r);
+    MoveTo(2, 34);
+    StdText(3, (Ptr) "abc", two, one);
+    int scaled = black_bits(port.port, 48);
+    EXPECT_GT(scaled, plain * 2);
+}
+
+/* ... and a picture of text drawn twice as large (DrawPicture's text goes
+   through StdText with the frames' ratio). */
+TEST(QuickDraw, PictureTextScaled)
+{
+    OffscreenPort port(96, 48);
+    Rect frame;
+    SetRect(&frame, 0, 0, 40, 16);
+    PicHandle pic = OpenPicture(&frame);
+    TextFont(0);
+    TextSize(12);
+    MoveTo(2, 12);
+    DrawString((ConstStringPtr) "\003abc");
+    ClosePicture();
+    ASSERT_TRUE(pic != nullptr);
+    EraseRect(&port.r);
+    DrawPicture(pic, &frame);
+    int plain = black_bits(port.port, 48);
+    EXPECT_LT(0, plain);
+    EraseRect(&port.r);
+    Rect big;
+    SetRect(&big, 0, 0, 80, 32);
+    DrawPicture(pic, &big);
+    int scaled = black_bits(port.port, 48);
+    EXPECT_GT(scaled, plain * 2);
+    KillPicture(pic);
+}
