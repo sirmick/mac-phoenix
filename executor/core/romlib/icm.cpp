@@ -29,6 +29,7 @@
 #include <ToolboxUtil.h>
 #include <StdFilePkg.h>
 #include <base/functions.impl.h>
+#include <base/traps.h>
 #include <quickdraw/cquick.h>
 #include <rsys/component.h>
 #include <rsys/quicktime.h>
@@ -1742,6 +1743,37 @@ OSErr Executor::C_GetCSequenceFrameNumber(ImageSequence seqID, GUEST<LONGINT> *f
     return noErr;
 }
 
+/* A GWorld in a QuickTime pixel format (Inside Macintosh: QuickTime):
+   the classic depths as NewGWorld takes them, the indexed greys with the
+   grey table of that depth. */
+OSErr Executor::C_QTNewGWorld(GUEST<GWorldPtr> *offscreenGWorld, OSType pixelFormat,
+                              const Rect *boundsRect, CTabHandle cTable, GDHandle aGDevice,
+                              GWorldFlags flags)
+{
+    int16_t depth;
+    CTabHandle ctab = cTable;
+    switch(pixelFormat)
+    {
+        case 1: case 2: case 4: case 8: case 16: case 32:
+            depth = pixelFormat;
+            break;
+        case 0x21: case 0x22: case 0x24: case 0x28: /* k1..k8IndexedGrayPixelFormat */
+            depth = pixelFormat - 0x20;
+            if(!ctab)
+                ctab = GetCTable(pixelFormat);
+            break;
+        default:
+        {
+            char what[96];
+            snprintf(what, sizeof what, "QTNewGWorld pixel format $%08x: answered paramErr",
+                     (unsigned)pixelFormat);
+            traps::log_unimplemented(what);
+            return paramErr;
+        }
+    }
+    return NewGWorld(offscreenGWorld, depth, boundsRect, ctab, aGDevice, flags);
+}
+
 /* Image descriptions */
 
 OSErr Executor::C_GetImageDescriptionCTable(ImageDescriptionHandle desc, GUEST<CTabHandle> *ctable)
@@ -2412,7 +2444,6 @@ const IcmSelector icm_selectors[] = {
     { 0x7B, 8, 2, "CDSequenceSetSourceDataQueue" },
     { 0x7E, 12, 2, "ICMSequenceGetChainMember" },
     { 0x7F, 16, 2, "CDSequenceGetDataSource" },
-    { 0x80, 24, 2, "QTNewGWorld" },
     { 0x81, 24, 4, "QTUpdateGWorld" },
     { 0x83, 8, 2, "ICMGetPixelFormatInfo" },
     { 0x84, 12, 2, "GetGraphicsImporterForFileWithFlags" },

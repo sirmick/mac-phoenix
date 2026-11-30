@@ -1039,6 +1039,35 @@
 
 # ####
 
+# A GWorld in a QuickTime pixel format: the standard ones (1, 2, 4, 8, 16
+# and 32: NewGWorld's depths; $21-$28, k1IndexedGray..k8IndexedGray: those
+# depths with the grey table, clut 32 + depth), as NewGWorld otherwise.
+# QuickTime Player 4 asks for one as it starts.
+- function:
+    name: QTNewGWorld
+    return: OSErr
+    args:
+      - name: offscreenGWorld
+        type: GWorldPtr*
+      - name: pixelFormat
+        type: OSType
+      - name: boundsRect
+        type: const Rect*
+      - name: cTable
+        type: CTabHandle
+      - name: aGDevice
+        type: GDHandle
+      - name: flags
+        type: GWorldFlags
+    trap: 0xAAA3
+    dispatcher: CodecDispatch
+    selector: 0x0080
+    library: QuickTimeLib
+    executor: C_
+    export: false
+
+# ####
+
 # A codec's word that it is done with the source or destination of a
 # decompression (flag: codecCompletionSource, codecCompletionDest): the
 # caller's completion routine is called, if it gave one.

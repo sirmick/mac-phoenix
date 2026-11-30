@@ -11,7 +11,7 @@
  *     Components.h    Component                                             *
  *     QuickDraw.h     CTabHandle, PixMapHandle, RgnHandle, CGrafPtr,        *
  *                     RGBColor, PicHandle, PixMapPtr                        *
- *     CQuickDraw.h    GDHandle, GWorldPtr                                   *
+ *     CQuickDraw.h    GWorldPtr, GDHandle, GWorldFlags                      *
  *     StdFilePkg.h    FileFilterUPP, SFTypeList, DlgHookUPP, SFReply,       *
  *                     StandardFileReply, FileFilterYDUPP, DlgHookYDUPP,     *
  *                     ActivateYDUPP                                         *
@@ -257,6 +257,9 @@ OSErr C_CodecManagerVersion(GUEST<LONGINT> *version);PASCAL_SUBTRAP_LIB(CodecMan
 
 
 OSErr C_GetImageDescriptionCTable(ImageDescriptionHandle desc, GUEST<CTabHandle> *ctable);PASCAL_SUBTRAP_LIB(GetImageDescriptionCTable, 0xAAA3, 0x001E, CodecDispatch, QuickTimeLib);
+
+
+OSErr C_QTNewGWorld(GUEST<GWorldPtr> *offscreenGWorld, OSType pixelFormat, const Rect *boundsRect, CTabHandle cTable, GDHandle aGDevice, GWorldFlags flags);PASCAL_SUBTRAP_LIB(QTNewGWorld, 0xAAA3, 0x0080, CodecDispatch, QuickTimeLib);
 
 
 void C_ICMDecompressComplete(ImageSequence seqID, OSErr err, INTEGER flag, ICMCompletionProcRecordPtr completionRtn);PASCAL_SUBTRAP_LIB(ICMDecompressComplete, 0xAAA3, 0x0063, CodecDispatch, QuickTimeLib);
