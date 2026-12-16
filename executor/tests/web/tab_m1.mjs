@@ -2,7 +2,7 @@
 // a library disk opened on one of the site's systems, as tab_site.mjs
 // does, and then made to do its job, as a user would, through the keyboard
 // and mouse only: a document typed and saved, a script or a build run, a
-// game taken past its title screen. Each application gets a fresh load of
+// game start attempted (SMOKE, visual check needed). Each application gets a fresh load of
 // the page (the Finder again); one that crashes the tab gets a new tab.
 //
 //   node executor/tests/web/tab_m1.mjs DIR LIBRARY SYSTEM DISK
@@ -15,7 +15,7 @@
 // exactly their message): one that doesn't fails the cell, with what it
 // got to (M1.md keeps the table). M1_APPS=Name,Name: only those.
 // M1_QUERY: more of the page's query (debug=fslog, logtraps=NAME...).
-// M1_RESULTS=FILE: one JSON line per application appended. The canvas after
+// M1_RESULTS=FILE: append each result immediately (PASS, SMOKE, KNOWN or FAIL). The canvas after
 // each step goes to M1_SHOTS (default ~/storage/tmp/m1/shots) as
 // SYSTEM-NAME-STEP.png. M1_LOG=1: the Worker's console. M1_WINDOWS=1: the
 // window list (dialogs' text too) when a target fails. M1_DISKS=a.img,b.img:
@@ -41,13 +41,14 @@ const DOCUMENT = 'Hello from M1';
 // manual copy protection, EV Nova wants QuickTime 3 (M2), Ferazel's Wand
 // its CD.
 const KNOWN = {
-    'Pathways Into Darkness': /in the order they appear on the right side of page \d+ in your manual/,
+    'Pathways Into Darkness': /in the order they appear on the (?:left|right) side of page \d+ in your manual/,
     'EV Nova': /^Sorry, Nova requires Quicktime 3\.0 or newer\.$/,
     "Ferazel's Wand": /^Please insert the Ferazel's Wand CD and try again\.$/,
 };
 function game(name, app, system, start) {
     const known = KNOWN[name];
-    return { name, app, systems: [system], known, use: (t) => known ? t.stopsAt(known) : t.play(start) };
+    return { name, app, systems: [system], known, smoke: name !== 'SimTower',
+             use: (t) => known ? t.stopsAt(known) : t.play(start) };
 }
 // Photoshop (4.0, 5.5): File > New (its dialog, titled New: any other dialog
 // is the alert that stopped it), the paintbrush (B) drawn across the image,
@@ -258,7 +259,7 @@ const TARGETS = {
             // Untitled-1 opens at launch; the rectangle tool (the
             // toolbox's third row, left) dragged across the page, Save As.
             // The toolbox: 50x206 at the left, a drag bar, 24-pixel rows.
-            // Without QuickTime (the library's System has none) it says
+            // With a boot disk that lacks QuickTime it can say
             // "QuickTime extension is not installed. Tool will be disabled."
             // first, over its splash, in a window of its own (no dialog, no
             // title; its text isn't in the text feed): the front window,
@@ -477,10 +478,33 @@ const TARGETS = {
             await t.until(async () => (await t.windows()).some((w) => /^STR .*from M1 RE/.test(w.title)), 20000, 'no STR editor');
             await t.key('Meta+KeyS');
         } },
-        { name: 'BBEdit Lite 4.1', app: 'Development:Tools ƒ:BBEdit Lite 4.1 ƒ:BBEdit Lite 4.1', use: async (t) => {
-            await t.until(async () => (await t.windows()).some((w) => w.title === 'untitled'), 20000, 'no untitled window');
+        { name: 'BBEdit Lite 4.1', app: 'Development:Tools ƒ:BBEdit Lite 4.1 ƒ:BBEdit Lite 4.1', use: async (t, target) => {
+            const untitled = async () => (await t.windows()).some((w) => w.title === 'untitled');
+            await t.until(untitled, 20000, 'no untitled window');
             await t.type(DOCUMENT);
-            await t.saveAs('M1 BB');
+            const name = 'M1 BB';
+            await t.saveAs(name);
+            await t.key('Meta+KeyQ');
+            await t.until(async () => await t.app() === 'Finder', 20000, 'BBEdit did not quit');
+            // Let the server persist the Development disk overlay. Open in
+            // a new worker so the text feed cannot contain the first edit.
+            await t.pause(3000);
+            await page.reload();
+            await firstFrame(page, 120000);
+            await t.until(async () => await t.app() === 'Finder', 60000, 'no Finder after reload');
+            const err = await request('launch', target.app, 60000);
+            if (err !== 0 && err !== '0')
+                throw new Error(`BBEdit relaunch: ${err}`);
+            await t.until(untitled, 30000, 'no untitled window after reload');
+            await t.key('Meta+KeyO');
+            await t.until(async () => (await t.windows()).some((w) => w.kind === DIALOG_KIND),
+                          20000, 'no Open dialog');
+            await t.type(name);
+            await t.key('Enter');
+            await t.until(async () => (await t.windows()).some((w) => w.title === name),
+                          20000, 'saved BBEdit file did not reopen');
+            await t.until(async () => (await t.drawn()).includes(DOCUMENT),
+                          10000, 'reopened BBEdit file did not contain the typed text');
         } },
     ],
     'tools-8.img': [
@@ -504,7 +528,7 @@ const TARGETS = {
         ['A-Train', 'A-Train ƒ:A-Train'], ['Apeiron', 'Apeiron 1.0.2 ƒ:Apeiron', [[426, 46]]], ['Avara', 'Avara 1.0.2 ƒ:Avara'],
         ['Bolo 0.99.7', 'Bolo 0.99.7 ƒ:Bolo 0.99.7'], ['Civilization™', 'Civilization 1.0.6 ƒ:Civilization™', ['Enter']],
         ['Exile v2.0.1', 'Exile 2.0.1 ƒ:Exile v2.0.1'], ['Exile II v2.0.3', 'Exile II 2.0.3 ƒ:Exile II v2.0.3'],
-        ['Lemmings', 'Lemmings 1.5.2 ƒ:Lemmings', [[136, 354]]], ['Maelstrom', 'Maelstrom 1.4.2 ƒ:Maelstrom', ['KeyP']],
+        ['Lemmings', 'Lemmings 1.5.2 ƒ:Lemmings', [[136, 354], [300, 405]]], ['Maelstrom', 'Maelstrom 1.4.2 ƒ:Maelstrom', ['KeyP']],
         ['Master of Orion', 'Master of Orion ƒ:Master of Orion', [[396, 278]]],
         ['Pathways Into Darkness', 'Pathways into Darkness 1.1 ƒ:Pathways ƒ:Pathways Into Darkness'],
         ['MacPopulousII', 'Populous II ƒ:MacPopulousII:MacPopulousII', [[186, 240]]], ['Prince of Persia', 'Prince of Persia ƒ:Prince of Persia'],
@@ -561,6 +585,11 @@ const only = process.env.M1_APPS ? process.env.M1_APPS.split(',') : null;
 const targets = TARGETS[diskName].filter((a) => (a.systems || ['7.6.1', '8.6']).includes(system)
                                                 && (!only || only.includes(a.name)));
 
+if (!targets.length) {
+    console.error(`No M1 targets for ${system} ${diskName} (M1_APPS=${process.env.M1_APPS || ''})`);
+    process.exit(1);
+}
+
 // A request, or null after ms: answered at the application's next event
 // call, so an application stuck (or crashed) answers nothing.
 const request = (op, arg, ms = 15000) => Promise.race([
@@ -580,7 +609,7 @@ const sample = () => Promise.race([page.evaluate(async () => {
 }), new Promise((r) => setTimeout(() => r(null), 15000))]).catch(() => null);
 const changed = (a, b) => !a || !b ? 0 : a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 8), 0) / a.length;
 
-let page = null, crashed = false, current = '';
+let page = null, crashed = false, current = '', pageError = '';
 async function shot(step) {
     const png = await Promise.race([page.evaluate(async () => {
         const p = await executor.request('pixels');
@@ -745,6 +774,10 @@ const t = {
     // Standard File's Open: from the Desktop, each name typed (type-select)
     // and opened.
     async sfOpen(names) {
+        // THINK C can be in front before Standard File has built its controls.
+        await t.until(async () => (await t.windows(true)).some((w) =>
+            w.kind === DIALOG_KIND && w.items?.some((i) => i.title === 'Desktop')),
+            20000, 'no Desktop button in Open dialog');
         await t.clickButton('Desktop');
         await t.pause(1500);
         for (const n of names) {
@@ -841,12 +874,27 @@ const t = {
         }
         const menu = await sample();
         await shot('menu');
+        // A blank name exits SimCity with a custom window (kind 8),
+        // which the ordinary alert test cannot see. This is local to
+        // the test disk overlay.
+        const city = current === 'SimCity 2000® 1.2';
+        if (city && (await t.drawn()).includes('Owner Name:'))
+            await t.type('Executor QA');
         for (const k of start) {
             if (Array.isArray(k))
                 await t.click(...k);
             else
                 await t.key(k);
             await t.pause(3000);
+        }
+        if (city) {
+            await t.click(320, 240);
+            await t.until(async () => {
+                const text = await t.drawn();
+                if (text.some((s) => s.includes('Failure to Register')))
+                    throw new Error('SimCity exited at local personalization');
+                return text.includes('Start New City');
+            }, 30000, 'no Start New City option');
         }
         await t.pause(3000);
         const then = await sample();
@@ -861,6 +909,22 @@ const t = {
             throw new Error('still the title screen');
         if (start.length && changed(menu, then) < 0.05)
             throw new Error('the game never started');
+        if (current === 'SimTower') {
+            // New Tower has $2,000,000 (drawn in hundreds). Drag out
+            // a lobby on the ground floor and check the debit.
+            const funds = async () => (await t.drawn()).filter((s) => /^\$\d+$/.test(s)).at(-1);
+            const before = await funds();
+            if (before !== '$20000')
+                throw new Error(`unexpected initial funds: ${before}`);
+            await t.click(150, 248);
+            await t.pause(500);
+            await t.drag([[255, 421], [370, 421]], 350);
+            await t.until(async () => {
+                const after = await funds();
+                return (await t.drawn()).includes('Lobby - $5000') && after && +after.slice(1) < +before.slice(1);
+            }, 10000, 'building a lobby did not change funds');
+            await shot('lobby');
+        }
     },
 };
 
@@ -883,6 +947,7 @@ async function openTab(target) {
         page = context ? await context.newPage() : await newPage(browser, { log: !!process.env.M1_LOG });
         page.on('dialog', (d) => d.accept());
         page.on('crash', () => { crashed = true; });
+        page.on('pageerror', (e) => { pageError ||= e.message; });
         page.on('pageerror', (e) => console.log('[page error]', e.message));
         if (context && process.env.M1_LOG)
             page.on('worker', (w) => w.on('console', (m) => console.log('[worker]', m.text())));
@@ -894,10 +959,11 @@ async function openTab(target) {
 }
 
 let failed = 0;
-const table = [];
+let known = 0, smoke = 0;
 try {
     for (const target of targets) {
         current = target.name;
+        pageError = '';
         const t0 = Date.now();
         let ok = false, why = '';
         try {
@@ -915,32 +981,43 @@ try {
                              || (last === null && changed(desktop, await sample()) > 0.3), 90000, 500))
                 throw new Error(`not in front (${last})`);
             await shot('front');
-            await target.use(t);
+            await target.use(t, target);
+            if (crashed || pageError)
+                throw new Error(pageError || 'browser crash');
             ok = true;
         } catch (e) {
             why = crashed ? `the tab crashed (${e.message})` : e.message;
-            // what the page said of it (main.js: an Executor fatal, a trap)
-            const stopped = crashed ? null : await page.evaluate(() => window.executor.stopped).catch(() => null);
-            if (stopped)
-                why += ` (Executor stopped: ${stopped})`;
             if (!crashed && process.env.M1_WINDOWS)
                 for (const w of await t.windows(true).catch(() => []))
                     console.log(`  window "${w.title}" kind ${w.kind} [${w.rect}]${said(w) ? `: ${said(w).replace(/\s+/g, ' ')}` : ''}`);
         }
+        // A worker can abort while the browser still displays its last
+        // frame, even during a known save timeout. Check every outcome.
+        const stopped = crashed ? null : await page.evaluate(() => window.executor.stopped).catch(() => null);
         if (!crashed)
-            await shot(ok ? 'done' : 'failed');
+            await shot(ok && !stopped && !pageError ? 'done' : 'failed');
+        if (stopped || pageError || crashed) {
+            ok = false;
+            why = [...new Set([why, stopped, pageError, crashed && 'browser crash'].filter(Boolean))].join(' | ');
+        }
         failed += !ok;
         if (ok && target.known)
             why = `known exception (${target.known.source})`;
-        const line = `${ok ? 'PASS' : 'FAIL'} ${system} ${target.name}${why ? `: ${why}` : ''}`;
-        console.log(line);
-        table.push({ system, disk: diskName, app: target.name, ok, why, seconds: Math.round((Date.now() - t0) / 1000) });
+        const status = !ok ? 'FAIL' : target.known ? 'KNOWN' : target.smoke ? 'SMOKE' : 'PASS';
+        if (status === 'SMOKE')
+            smoke++;
+        if (status === 'KNOWN')
+            known++;
+        console.log(`${status} ${system} ${target.name}${why ? `: ${why}` : ''}`);
+        if (process.env.M1_RESULTS) {
+            const result = { system, disk: diskName, app: target.name, status, ok, why,
+                             seconds: Math.round((Date.now() - t0) / 1000) };
+            fs.appendFileSync(process.env.M1_RESULTS, JSON.stringify(result) + '\n');
+        }
     }
 } finally {
     await browser.close();
     server.stop();
 }
-if (process.env.M1_RESULTS)
-    fs.appendFileSync(process.env.M1_RESULTS, table.map((r) => JSON.stringify(r) + '\n').join(''));
-console.log(failed ? `${failed} of ${table.length} not used` : `all ${table.length} used`);
+console.log(`${targets.length - failed - known - smoke} passed, ${smoke} game smoke checks, ${known} known exceptions, ${failed} failed`);
 process.exit(failed ? 1 : 0);
