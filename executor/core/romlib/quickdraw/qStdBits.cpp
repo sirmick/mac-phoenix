@@ -609,18 +609,26 @@ ROMlib_real_copy_bits_helper(PixMap *src, PixMap *dst,
 
         /* the source rectangle at 32 bits */
         PixMap full;
-        Rect widened = *src_rect;
-        int sub = src->pixelSize < 8 ? 8 / src->pixelSize - 1 : 0;
-        widened.left = ((src_rect->left - src->bounds.left) & ~sub) + src->bounds.left;
-        widened.right = (((src_rect->right - src->bounds.left) + sub) & ~sub) + src->bounds.left;
-        int full_rb = RECT_WIDTH(&widened) * 4;
-        void *full_bits;
-        TEMP_ALLOC_ALLOCATE(full_bits, temp_shrink_full_bits, full_rb * sh);
-        full.rowBytes = PIXMAP_DEFAULT_ROW_BYTES | full_rb;
-        full.baseAddr = (Ptr)full_bits;
-        pixmap_set_pixel_fields(&full, 32);
-        full.pmTable = PIXMAP_TABLE(the_gd_pmap);
-        convert_pixmap(src, &full, &widened, nullptr);
+        /* Canvas 5 shrinks an already 32-bit GWorld. convert_pixmap
+           requires a change of depth or colour space. Sample Mac RGB
+           directly, preserving the GWorld's origin and padded rows. */
+        if(src->pixelSize == 32 && pixmap_rgb_spec(src)->seed_x == mac_32bpp_rgb_spec.seed_x)
+            full = *src;
+        else
+        {
+            Rect widened = *src_rect;
+            int sub = src->pixelSize < 8 ? 8 / src->pixelSize - 1 : 0;
+            widened.left = ((src_rect->left - src->bounds.left) & ~sub) + src->bounds.left;
+            widened.right = (((src_rect->right - src->bounds.left) + sub) & ~sub) + src->bounds.left;
+            int rb = RECT_WIDTH(&widened) * 4;
+            void *bits;
+            TEMP_ALLOC_ALLOCATE(bits, temp_shrink_full_bits, rb * sh);
+            full.rowBytes = PIXMAP_DEFAULT_ROW_BYTES | rb;
+            full.baseAddr = (Ptr)bits;
+            pixmap_set_pixel_fields(&full, 32);
+            full.pmTable = PIXMAP_TABLE(the_gd_pmap);
+            convert_pixmap(src, &full, &widened, nullptr);
+        }
 
         /* averaged: each destination pixel the mean of the source pixels
            its share of the source covers */
@@ -632,7 +640,8 @@ ROMlib_real_copy_bits_helper(PixMap *src, PixMap *dst,
         shrink_avg.baseAddr = (Ptr)avg_bits;
         SetRect(&shrink_avg_rect, 0, 0, dw, dh);
         shrink_avg.bounds = shrink_avg_rect;
-        const uint8_t *fb = (const uint8_t *)full_bits;
+        const uint8_t *fb = (const uint8_t *)(Ptr)full.baseAddr;
+        int full_rb = BITMAP_ROWBYTES(&full);
         uint8_t *ab = (uint8_t *)avg_bits;
         int x0 = src_rect->left - full.bounds.left, y0 = src_rect->top - full.bounds.top;
         for(int y = 0; y < dh; y++)

@@ -431,6 +431,32 @@ TEST(QuickDraw, CopyBit8OldPortCurrent)
     EXPECT_EQ(35, world2.data(1,1));
 }
 
+// Canvas 5 shrinks a 32-bit GWorld for its palette on a 256-colour Mac.
+// The source already has the format used for averaging. Read its actual
+// row stride and bounds, including a source rectangle offset from the left.
+TEST(QuickDraw, DitherShrink32To8)
+{
+    if(!hasDeepGWorlds())
+        return;
+    OffscreenWorld src(32);
+    for(int i = 0; i < 8; ++i)
+    {
+        src.data(0, i) = 255;
+        src.data(1, i) = i < 4 ? 255 : 0;
+    }
+    OffscreenWorld dst(8);
+    Rect from, to;
+    SetRect(&from, 1, 0, 2, 2);
+    SetRect(&to, 0, 0, 1, 1);
+    CopyBits(&GrafPtr(src.world)->portBits, &GrafPtr(dst.world)->portBits,
+             &from, &to, ditherCopy, nullptr);
+    RGBColor pixel;
+    GetCPixel(0, 0, &pixel);
+    EXPECT_NEAR(0x8080, pixel.red, 0x1111);
+    EXPECT_NEAR(0x8080, pixel.green, 0x1111);
+    EXPECT_NEAR(0x8080, pixel.blue, 0x1111);
+}
+
 /* A source table's colours changed without a new seed are its colours at
    the next copy: WordPerfect 3.5 plots a disabled tool's 'cicn' twice,
    its colours white, then grey. */
