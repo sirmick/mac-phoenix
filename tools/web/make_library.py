@@ -60,6 +60,9 @@ SYSTEMS = {"7.6.1": "boot-7.6.1.img", "8.6": "boot-8.6.img"}
 
 DISKS = [
     {"name": "boot-7.6.1.img", "boot": "7.6.1.img", "label": "Macintosh HD",
+     # Photoshop 4 saves its 256-colour previews with a QuickTime codec.
+     # Executor registers the components without running the INIT.
+     "keep": ["System Folder:Extensions:QuickTime™"],
      "title": "Mac OS 7.6.1",
      "tags": ["system", "68k"],
      "note": "Apple's System 7.6.1, cut for the tab (tools/web/make_boot_disk.py): the System Folder "
