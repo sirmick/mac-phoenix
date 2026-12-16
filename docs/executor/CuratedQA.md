@@ -1,0 +1,92 @@
+# Executor curated library audit, 16 December 2026
+
+Chromium on Linux, Release WASM with Skia, based on 97c822b8 with the
+QuickDraw, provisioning and test changes through 3accdcc20.
+The library contained 55 launch entries. The separate M1 suite exercised
+66 targets. Each row below counts application and System pairs.
+
+| System | Workflow passed | Game smoke only | Known limitation | Failed |
+| --- | ---: | ---: | ---: | ---: |
+| 7.6.1 | 20 | 23 | 2 | 1 |
+| 8.6 | 24 | 13 | 2 | 1 |
+| Total | 44 | 36 | 4 | 2 |
+
+The first CTest session was interrupted after 65 results. A fresh run
+in smaller groups covered all 86 pairs. Focused reruns replaced earlier
+results after fixes to the tests. Generic game checks were reclassified
+as SMOKE. The runner now writes each result to M1_RESULTS immediately.
+Use the status field for coverage. The legacy ok field includes expected
+stops. A worker failure overrides an expected stop or a changed frame.
+
+## Where to resume
+
+- **Avara, 7.6.1, FAIL.** The roster stays on screen after the worker
+  aborts on PPCDispatch ($A0DD) selector $0D. Capture the same interaction
+  on the Quadra and measure the arguments, result and side effects before
+  adding a selector. This is the Program-to-Program Communications Toolbox.
+- **Canvas 5, 8.6, FAIL.** The save path hits a WASM memory access out of
+  bounds in C_NewPixMap via C_NewGDevice and C_NewGWorld. The former
+  expected save timeout masked that exception. Trace the device and
+  current port at entry and compare with the native build.
+- **Canvas 5, 7.6.1, KNOWN.** Its palette draws again after fixing
+  ditherCopy shrinking a 32-bit GWorld. Save As remains open with
+  garbled filename text. Check the dialog against the Quadra.
+- **Other KNOWN stops.** Pathways into Darkness asks for the manual.
+  Ferazel's Wand asks for its CD. EV Nova requires QuickTime 3 or later.
+  The curated 8.6 boot disk still omits those components.
+
+The separate launch check ran all 78 entries across their declared
+Systems, including pairs outside the CTest site selection. 73 passed,
+including five previously expected failures. Four expected failures
+remained (CodeWarrior on 68k 7.6.1, Word 98 at Office First Run, EV Nova
+and Ferazel's Wand). MacBench stopped at its license agreement. The
+CodeWarrior workflow enables PowerPC on 7.6.1 and runs the compiled
+console program successfully. Hotline and TattleTech both display a
+one-item File menu. The old large sampling box missed that menu.
+
+## What the tests establish
+
+- BBEdit Lite 4.1 saves on the Development disk, quits, reloads the tab,
+  reopens the file and draws the original text on both Systems. A
+  deliberately incorrect text expectation failed with the file open.
+  Most other saves still only check the new window title.
+- Photoshop 4 on 7.6.1 stopped with noCodecErr (-8961) building its
+  preview. Restoring just QuickTime™ to a copy of that boot disk allowed
+  the save. The new library recipe reproduced the fix.
+- SimTower builds a lobby and checks the debit. SimCity 2000 reaches
+  Start New City after local personalization in the temporary overlay.
+  A blank name previously produced a failure window that passed the
+  pixel check. Lemmings reached the first playable level.
+- SMOKE means a screen change and basic liveness checks. A-Train and
+  Civilization II stopped at setup, Marathon Infinity showed credits
+  and SimEarth still displayed No Game in Progress. EV Override's ship
+  screen was monochrome. These need title-specific input and state checks.
+- All 84 focused native tests passed, including the new dither regression,
+  ROM and Executor QuickTime tests and the 9.0.4 differential probes.
+  Nine browser checks passed for disks, volume sync, persistence, stdio,
+  HiDPI, AppleWorks and library details. No hardware board was tested.
+
+## Reproduce
+
+Use a staging copy of the provisioned library. Set `LIBRARY` to its path.
+Rebuild the 7.6.1 disk in that copy with
+`tools/web/make_library.py "$LIBRARY" --only boot-7.6.1.img --force`.
+Existing images are cached by source image timestamp. Keep the old disk
+and any associated overlays together.
+
+With a configured WASM build, set NODE_PATH to the directory containing
+Playwright and CHROMIUM to the browser executable. Point the CMake
+setting EXECUTOR_WEB_LIBRARY at the staging directory for CTest. To
+reproduce the Avara failure alone, run the following command.
+
+```bash
+export M1_SHOTS="$(mktemp -d)"
+export M1_RESULTS="$M1_SHOTS/results.jsonl"
+M1_LOG=1 M1_APPS=Avara node executor/tests/web/tab_m1.mjs \
+  build-wasm/executor/frontends/wasm \
+  "$LIBRARY" 7.6.1 games-68k.img
+```
+
+For Canvas use `M1_APPS='Canvas™ 5'`, `8.6` and `creative.img`.
+The launch check uses tab_site.mjs and the disk record's launch list.
+The workflow check uses tab_m1.mjs and its own TARGETS.
