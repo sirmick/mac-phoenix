@@ -90,3 +90,29 @@ M1_LOG=1 M1_APPS=Avara node executor/tests/web/tab_m1.mjs \
 For Canvas use `M1_APPS='Canvas™ 5'`, `8.6` and `creative.img`.
 The launch check uses tab_site.mjs and the disk record's launch list.
 The workflow check uses tab_m1.mjs and its own TARGETS.
+
+## Closeout checks
+
+Both Release builds succeeded. The workflow matrix above was run
+separately from these standing suites. The initial CTest runs and the
+individual reruns gave the following results.
+
+| Suite | Passed initially | Failed initially | Skipped | Disabled | Rerun |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Native | 685 | 2 | 2 | 1 | Both passed |
+| WASM excluding M1 | 491 | 2 | 8 | 1 | Both passed |
+
+- The 7.6.1 G3 Open Transport test and the Chromium 8.6 input test
+  passed individually. Both have a history of intermittent failures.
+- Firefox 8.6 input timed out. The cached browser directory had a stale
+  lock symlink. It passed with PLAYWRIGHT_BROWSERS_PATH pointing to a
+  clean copy of the same browser revision without the lock files.
+- The Retro68 symbol check failed in isolation too. OTBind was present.
+  Under pipefail, grep -q exited after its match and nm sometimes
+  received SIGPIPE. The check now consumes the full list and passed five
+  consecutive runs after the fix.
+- All 28 client unit tests and the standalone Go server tests passed.
+
+The two confirmed M1 failures above remain open. Start with Avara's
+PPCDispatch call and keep the Canvas 8.6 worker error visible until
+its save path is fixed.
