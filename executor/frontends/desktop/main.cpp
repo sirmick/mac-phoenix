@@ -240,9 +240,9 @@ int main(int argc, char **argv)
         add(Disks::isCD(d) ? "--cdrom" : "--disk");
         add(d);
         bool additions = diskLibrary.additionsFor(d, system);
-        if(direct && (QFileInfo(d) == QFileInfo(system) || additions))
+        if(direct && QFileInfo(d) == QFileInfo(system))
         {
-            fprintf(stderr, "[desktop] duplicate boot image or unsupported System additions\n");
+            fprintf(stderr, "[desktop] duplicate boot image\n");
             return 2;
         }
         if(additions)
@@ -280,9 +280,9 @@ int main(int argc, char **argv)
     executor_host::Config &c = o.config;
 
     c.direct_system = direct;
-    if(direct && (!o.additions.empty() || !c.app.empty()))
+    if(direct && !c.app.empty())
     {
-        fprintf(stderr, "[desktop] direct startup requires Finder without System additions\n");
+        fprintf(stderr, "[desktop] direct startup requires Finder\n");
         return 2;
     }
 

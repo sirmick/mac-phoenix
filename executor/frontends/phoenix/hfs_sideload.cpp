@@ -521,6 +521,8 @@ std::string afterRestart(const std::vector<std::string>& path, const Entry&)
     return equalMac(path[0], "Fonts") ? path[0] : std::string();
 }
 
+} // namespace
+
 /* Startup code is not added (tools/web/make_disk.py leaves it off the disks
    too; those made before it did carry it): the System Folder's folders of
    startup items, and files of the types that run at startup or register
@@ -530,28 +532,30 @@ std::string afterRestart(const std::vector<std::string>& path, const Entry&)
    down. Kept by name: startup code an application can't do without that
    runs clean on Executor (allowed in res/extension-policy.txt), the
    Microsoft OLE Extension (Works 4.0b). */
-bool startupCode(const std::vector<std::string>& path, const Entry& e)
+bool executor_host::skip_addition(const std::vector<std::string>& path, bool folder, const uint8_t *type)
 {
+    const auto &name = path.back();
     static const char *folders[] = { "Control Panels", "Startup Items", "Shutdown Items",
                                      "Control Strip Modules", "Launcher Items", "Apple Menu Items",
                                      "Extensions (Disabled)", "Control Panels (Disabled)",
                                      "System Extensions (Disabled)", "Control Strip (Disabled)" };
     static const char *types[] = { "INIT", "cdev", "appe", "thng", "libr", "RDEV", "fext", "AINI",
                                    "dbgr", "scri", "ADBS" };
-    if(path.size() == 1 && e.folder)
+    if(path.size() == 1 && folder)
         for(const char *f : folders)
-            if(equalMac(e.name, f))
+            if(equalMac(name, f))
                 return true;
-    if(e.folder)
+    if(folder)
         return false;
-    if(equalMac(e.name, "Microsoft OLE Extension"))
+    if(equalMac(name, "Microsoft OLE Extension"))
         return false;
     for(const char *t : types)
-        if(!memcmp(e.finfo, t, 4))
+        if(!memcmp(type, t, 4))
             return true;
-    return equalMac(e.name, "CarbonLib");
+    return equalMac(name, "CarbonLib");
 }
 
+namespace {
 void addTree(Source& v, uint32_t dirID, const fs::path& folder, std::vector<std::string>& path,
              executor_host::Additions& done)
 {
@@ -559,7 +563,7 @@ void addTree(Source& v, uint32_t dirID, const fs::path& folder, std::vector<std:
     {
         fs::path to = findHost(folder, hostName(e.name));
         path.push_back(e.name);
-        if(startupCode(path, e))
+        if(executor_host::skip_addition(path, e.folder, e.finfo))
         {
             path.pop_back();
             continue;

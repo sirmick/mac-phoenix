@@ -129,6 +129,7 @@ struct Item
 {
     Str63 name;
     OSType type;
+    LONGINT catalogID;
 };
 
 /* The files of one folder, in the order the loader visits them. */
@@ -150,6 +151,7 @@ std::vector<Item> folder_files(INTEGER vref, LONGINT dirid)
         Item it;
         memcpy(it.name, name, name[0] + 1);  /* a host copy, for sorting */
         it.type = pb.hFileInfo.ioFlFndrInfo.fdType;
+        it.catalogID = pb.hFileInfo.ioDirID;
         out.push_back(it);
     }
     /* HFS keeps a directory sorted (case- and diacritical-insensitively);
@@ -479,7 +481,7 @@ static void sort_out_disabled(const std::set<std::string> &allow)
             continue;
         LONGINT disabled = sub_folder(vref, sysdir, p.disabled, false);
         for(const Item &it : folder_files(vref, active))
-            if(denied(allow, to_string(it.name))
+            if(inactive_extensions.count(it.catalogID) || denied(allow, to_string(it.name))
                || (!listed(allow, to_string(it.name)) && runs_at_startup(vref, active, it)))
             {
                 if(!disabled)
@@ -489,7 +491,7 @@ static void sort_out_disabled(const std::set<std::string> &allow)
             }
         if(disabled)
             for(const Item &it : folder_files(vref, disabled))
-                if(listed(allow, to_string(it.name)))
+                if(!inactive_extensions.count(it.catalogID) && listed(allow, to_string(it.name)))
                     move(vref, disabled, it, active, "enabled");
     }
 }
@@ -731,7 +733,7 @@ void Executor::ROMlib_load_extensions()
             if(it.type != "INIT"_4 && it.type != "cdev"_4 && it.type != "RDEV"_4
                && it.type != "fext"_4 && it.type != "APPC"_4 && it.type != "appe"_4)
                 continue;
-            if(listed(allow, to_string(it.name)))
+            if(!inactive_extensions.count(it.catalogID) && listed(allow, to_string(it.name)))
                 run_file(vref, dirid, it);
         }
     }

@@ -121,9 +121,8 @@ and `--data DIR`. Use a disposable raw HFS copy. The experiment isolates
 settings and XOVL files under `DIR/direct-system`. Omit the switch to return
 to sideload. Capture stderr for direct mode. It bypasses the asynchronous
 Qt Log view so startup failures reach the terminal before exit.
-Start Finder, then open applications inside the Mac. System
-Folder additions are out of scope for this experiment. Nothing has been
-migrated. The browser and MacPhoenix child still use the previous path.
+Start Finder, then open applications inside the Mac. See S2 below for
+System Folder additions on direct boot. Nothing has been migrated. The browser and MacPhoenix child still use the previous path.
 
 Run the [paired desktop check](../../executor/tests/desktop_storage.py)
 from the repository root. It retains the copies, screenshots and logs
@@ -249,13 +248,13 @@ on the software disks. Retain the existing resource policy.
    needed by *any* active package. Preserve the existing component-only
    QuickTime route, which also searches disabled folders.
 4. Track installed versions and ownership in a small machine-local
-   receipt, committed with the boot changes. Disable unneeded managed
+   receipt on the boot disk. Disable unneeded managed
    startup code at next boot. Never auto-delete. Retain passive support
    files and fonts by default. Seed preferences only if absent. Preserve
    user modifications and unmanaged files. Do not unload live code on
    eject. Allow safe live additions and mark the rest pending restart.
-5. Make an unchanged boot a no-op. Preflight free space, stage changes
-   and recover the last complete set on failure. Test interrupted
+5. Make an unchanged install a no-op. Preflight free space, stage each
+   file separately and retry missing files after interruption. Test interrupted
    installs, manual overrides, duplicate names, shared dependencies,
    disk removal, different mount orders, 68k/PPC switches, Photoshop
    support files, Works with OLE, and a restart with no new writes.
@@ -295,8 +294,8 @@ The planner checks the existing startup policy, accepts repeated
 Use `--json` for per-file owners, preserved paths and conflicts.
 Exit 1 indicates a conflict or space shortfall, 2 an invalid input.
 It reads a fresh raw HFS base, ignores overlays and uses Unicode case folding
-as an approximation of HFS name comparison. A runtime installer will need
-to check actual guest catalog identities, permissions and source hashes.
+as an approximation of HFS name comparison. The installer below uses
+the live catalogs and File Manager instead of loading the planner output.
 
 | All compatible December disks | 7.6.1 | 8.6 |
 | --- | ---: | ---: |
@@ -312,13 +311,68 @@ Reversing disk order yielded identical plans. Productivity alone needs
 19,433,472 bytes on the enlarged images. Productivity and Creative 8
 disagree on the Microsoft OLE Extension. No winner has been selected.
 
-**Runtime remains pending.** The planner makes no guest writes. File
-closes and the native overlay's 16 MiB threshold can commit intermediate
-state. Before installation, decide how to keep both forks, catalog changes
-and the ownership receipt in one recoverable commit. Holding the whole
-install in memory also incurs the current journal serialization buffer.
-Measure peak memory before adopting that approach on small boards.
-No runtime receipt, pre-resource hook or sorter changes have landed.
+### Native direct boot · Toolbox installation
+
+The [installer](../../executor/host/additions.cpp) runs once between
+InitUtil and InitResources. Supply the usual library records beside
+both boot and software images so the desktop knows which disks support
+the selected System. Use an enlarged boot image. For example, after
+the 8.6 provisioning commands above:
+
+```sh
+cp "$library/boot-8.6.img.json" "$work/boot.img.json"
+build/executor-desktop --data "$work/machine" --direct-system \
+    --system "$work/boot.img" --ppc --disk "$library/productivity.img"
+```
+
+The installer walks the mounted System Folder Additions folders and
+applies the same startup exclusions as sideload. For duplicate destinations
+it compares Finder type, creator, flags and both forks before copying.
+It checks free allocation blocks for missing files. Ordinary File Manager
+calls create the directories and stream the forks in 32 KiB chunks.
+Each copy gets its Finder metadata and dates before HRename gives it the
+final name. Existing files, including edited preferences, stay in place.
+The overlay format, commit behavior and browser code are unchanged.
+
+Only installed INITs need ownership tracking for automatic disable.
+Preferences:Executor Extension IDs contains their big-endian catalog IDs.
+At the next boot the existing sorter moves unneeded INITs to Extensions
+(Disabled) and restores them when required, subject to the allow list.
+The current curated disks supply one such INIT, Microsoft OLE Extension.
+An installed INIT whose forks differ from the requested version stops
+startup for review. Existing passive files are never upgraded automatically.
+
+**Recovery is per file.** A failed install can leave completed files.
+Fix the cause and boot again. The installer retries missing files and
+recognizes its own incomplete scratch file by type and creator. An
+interruption after writing metadata but before rename can leave a spare
+temporary file. This does not guarantee recovery from HFS corruption.
+The free-space check excludes directory and catalog growth.
+
+Run the [desktop lifecycle test](../../executor/tests/desktop_additions.py)
+with a private library containing the enlarged boot-7.6.1.img and
+boot-8.6.img, productivity.img, creative.img, creative-8.img and all
+five corresponding .img.json records.
+
+```sh
+python3 executor/tests/desktop_additions.py build/executor-desktop \
+    private/storage/s2 private/storage/s2
+```
+
+- Both systems installed 168 Productivity files, copied zero on repeat,
+  disabled OLE on removal and enabled it on return. Works 4.0b reached
+  its startup dialog. The existing 7.6.1 shutdown alert can cover it.
+- Creative installed 217 files. Photoshop 4 reached its workspace on
+  7.6.1. Independent checks on the resulting HFS copies matched both fork
+  hashes and Finder type/creator for all Productivity and Creative files.
+- A forced process exit after about 3.4 MB of overlay writes left four
+  completed files. Restart installed 164 more and all 168 verified.
+  The small 7.6.1 image returned disk-full before installation. Both mount
+  orders of Productivity and Creative 8 rejected conflicting OLE versions.
+
+This experiment covers boot-time installs only. Named profiles, live
+installation, built-in System image creation and the other front ends
+remain separate work. The S1 shutdown issues remain open.
 
 ## S3 · Make persistence independent of the image reader
 

@@ -67,11 +67,17 @@ is the server):
 ## Command line
 
 ```
-executor-desktop [--data DIR] [--system IMAGE] [--disk IMAGE]... [--ppc]
+executor-desktop [--data DIR] [--system IMAGE [--direct-system]] [--disk IMAGE]... [--ppc]
                  [--size WxH] [--scale N] [--ram MB] [--depth BPP]
                  [--screenshot PNG [--screenshot-delay S] [--quit]] [--timeout S]
                  [--request "OP ARG"]... [--console] [APP]
 ```
+
+Experimental `--direct-system` requires an explicit `--data` and `--system`.
+It runs Finder from the HFS disk and keeps overlays under `DIR/direct-system`.
+For software disks with System Folder additions use a boot disk with room
+for them and keep the library JSON records next to the images.
+See [native direct boot](../../../docs/executor/Storage.md#native-direct-boot--toolbox-installation).
 
 For this run only (settings.json keeps the dialog's). `--screenshot`: once
 the application (the Finder) is in its event loop, after the delay, the 1x

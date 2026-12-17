@@ -19,6 +19,7 @@
 
 #include <hfs/hfs.h>
 #include <res/boot_trace.h>
+#include <rsys/extensions.h>
 #include <SegmentLdr.h>
 #include <quickdraw/quick.h>
 
@@ -158,6 +159,11 @@ void prepare(Options &o, const Setup &setup, const Hooks &hooks)
     }
     if(o.ram_mb > 0)
         c.ram_mb = o.ram_mb;
+    if(c.direct_system)
+    {
+        install_system_additions = [images = o.additions] { install_additions(images); };
+        return;
+    }
     /* The disks' System Folder additions asked for */
     for(const std::string &disk : o.additions)
         if(std::filesystem::exists(c.data_dir + "/System Folder/System"))

@@ -26,6 +26,7 @@
 #include <time/vbl.h>
 #include <time/time.h>
 #include <rsys/segment.h>
+#include <rsys/extensions.h>
 #include <rsys/version.h>
 #include <base/m68kint.h>
 #include <quickdraw/rgbutil.h>
@@ -487,6 +488,8 @@ int executor_main_entry(int argc, char **argv)
 
             InitUtil();
 
+            if(install_system_additions)
+                install_system_additions();
             InitResources();
             
             ROMlib_set_system_version(system_version);

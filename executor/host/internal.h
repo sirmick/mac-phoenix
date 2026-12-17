@@ -15,6 +15,8 @@ const Hooks &hooks();
 Executor::OSErr mount_image(const std::string &path);
 Executor::OSErr eject_image(const std::string &path);
 void watch_images();
+Executor::INTEGER mounted_volume(const std::string &image);
+void install_additions(const std::vector<std::string> &images);
 
 /* session.cpp: the image's System Folder additions into Executor's System
    (LIVE: put in while Executor runs) */
