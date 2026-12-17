@@ -1,0 +1,37 @@
+MACPHOENIX SHOWCASE
+Private evaluation disk
+
+Click Apps or Games to switch shelves. Tab switches shelves too.
+Quit the current application to return to the desk. Use File > Quit
+if Command-Q does not work. Use the Disks panel to download a backup.
+
+The applications retain their original terms. Shareware is a trial.
+Read each program's About box and included documents before use.
+Do not sell this collection or assume permission to republish it.
+
+APPS
+BBEdit Lite 4.1 - Bare Bones Software. Freeware.
+  Try the HiDPI switch while editing this file.
+NIH Image 1.62 - Wayne Rasband, NIH. Public domain.
+  Use File > Open to explore Orbit.tif.
+MathPad 2.5.2 - Mark Widholm. Freeware. See README and Examples.
+SoundApp 2.4.3 - Norman Franke. Freeware. See SoundApp Read Me.
+  Choose File > Play, then Chimes.wav to hear a five-note chime.
+Disinfectant 3.7.1 - John Norstad and Northwestern University.
+  Historical utility only. Its signature data is decades old.
+Files - Executor's Browser. Double-click MacPhoenix to explore the disk.
+
+GAMES
+Scarab of RA 1.4 - Rick Holzgrafe. Shareware.
+Bolo 0.99.7 - Stuart Cheshire. Shareware. See README FIRST.
+  This browser demo has no network relay. Try single-player mode.
+Continuum 1.03 - Randall and Brian Wilson. Beerware.
+  The About box describes the 15-day evaluation.
+Moria 1.1.1 - Richard Knuckey's Mac port of Moria by R. A. Koeneke
+  and J. E. Wilson. Nonprofit copying terms in the program and manual.
+GnuChessMac 4.0 - GNU GPL. Choose Players > Human vs Mac.
+MacGnuGo 0.5 - GNU GPL. Choose File > New to start.
+  See Games for notices and port sources, Sources for both archives.
+
+The MacPhoenix desk and Note Pad run as a 68K application on Executor's
+own System. No Apple system software or ROM is required.

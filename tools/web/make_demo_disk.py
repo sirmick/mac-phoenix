@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a private, bootable Executor demo from three verified showcase archives."""
+"""Build a private, bootable Executor demo from verified showcase archives."""
 import argparse
 import hashlib
 import io
@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import wave
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "provisioning"))
@@ -29,6 +30,25 @@ PACKAGES = [
      "209d790cd7a930f35df2b856e34eb93df5167944ea1fdd8a50157cd74e9a0919"),
     ("gnu-go-05.hqx", "Games", "Go",
      "650bfddebb912ff746a3ce63f2fab33f962c858ced3daa0bfab1725b06c293af"),
+]
+
+SHOWCASE = [
+    ("bbedit_lite_4.1.sit", "Applications", "BBEdit",
+     "1ac9619126955a9f57cddbb8eb455a3054cbdf5428f2efdb68cd39094e70846a"),
+    ("MathPad_2.5.2.bin", "Applications", "MathPad",
+     "5267ef34ff650901aa1eca2c66d5974b07d7b2f3577a91c10c9aaab07b090367"),
+    ("SoundApp_Fat.sit_.hqx", "Applications", "SoundApp",
+     "304ffbb8aee19c07913bd4466b9eb73b68b55932fd7630617ec2a88bc52447f4"),
+    ("Disinfectant371.bin", "Applications", "Utilities",
+     "0f1f6ae3b7debe4dd4fb0484221ca1117da2e4ed1b0f49c7e65948752d276e5d"),
+    ("scarab_of_ra.sit", "Games", "Scarab",
+     "36795015faef9b07315fff5d4ad2c07e1008b1808dfa0d364d007d432ee8782e"),
+    ("bolo-0997.hqx", "Games", "Bolo",
+     "809e73afe53ba0600b54e42553d50bc830f88eb499186374cf1299dc47278d88"),
+    ("Moria.SIT", "Games", "Moria",
+     "6eeef9805750029be54c85a05db0ff3486d190092a15dcc4148caf2a411390a1"),
+    ("Continuum.sit", "Games", "Continuum",
+     "b0e548e67dc749da02872d9c06a961f23e3bc4a134c9aa1a1615f06711bdd333"),
 ]
 
 
@@ -57,15 +77,37 @@ def orbit():
     return data.getvalue()
 
 
+def chimes():
+    """A short original PCM sample for SoundApp, mono at 22.05 kHz."""
+    rate = 22050
+    notes = (523.25, 659.25, 783.99, 987.77, 1046.50)
+    samples = bytearray(4 * rate)
+    for i in range(len(samples)):
+        value = 0
+        for n, hz in enumerate(notes):
+            t = i / rate - n * 0.38
+            if t > 0:
+                value += math.sin(math.tau * hz * t) * min(1, t * 120) * math.exp(-3 * t)
+        samples[i] = 128 + round(70 * value)
+    data = io.BytesIO()
+    with wave.open(data, "wb") as sound:
+        sound.setparams((1, 1, rate, 0, "NONE", "not compressed"))
+        sound.writeframes(samples)
+    return data.getvalue()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
     parser.add_argument("--archives", type=Path, default=Path.home() / "storage/public/showcase")
     parser.add_argument("--sources", type=Path, help="game source archives (default: same as --archives)")
     parser.add_argument("--launcher", type=Path, help="use a prebuilt Browser.bin")
+    parser.add_argument("--showcase", action="store_true",
+                        help="also include the free and shareware collection for private evaluation")
     args = parser.parse_args()
+    packages = PACKAGES + SHOWCASE if args.showcase else PACKAGES
     sources = args.sources or args.archives
-    inputs = {args.archives / name: sha for name, _, _, sha in PACKAGES}
+    inputs = {args.archives / name: sha for name, _, _, sha in packages}
     inputs[args.archives / NIH] = NIH_HASH
     inputs.update({sources / name: sha for name, sha in SOURCES.items()})
     for path, sha in inputs.items():
@@ -81,7 +123,7 @@ def main():
         image = work / "demo.img"
         w = Writer(image)
         try:
-            w.format(16 << 20, "MacPhoenix")
+            w.format((32 if args.showcase else 16) << 20, "MacPhoenix")
             for folder in [b"System Folder", b"System Folder:Preferences", b"Applications", b"Applications:Image",
                            b"Games", b"Documents", b"Sources"]:
                 w.mkdir(folder)
@@ -115,20 +157,45 @@ def main():
                               ("desk.c", "executor/demo/desk.c")]:
                 data = (ROOT / src).read_bytes().replace(b"\n", b"\r")
                 w.put(b"Sources:" + name.encode(), build_macbinary(name.encode(), b"TEXT", b"????", data, b""), work)
+            if args.showcase:
+                guide = (ROOT / "executor/demo/Showcase.txt").read_text().replace("\n", "\r").encode("mac_roman")
+                w.put(b"Documents:Read Me", build_macbinary(b"Read Me", b"TEXT", b"R*ch", guide, b""), work)
             w.bless(b"System Folder")
         finally:
             w.close()
             shutil.rmtree(w.home)
         os.environ["HOME"] = str(work)  # isolate hfsutils' current volume
-        for archive, folder, prefix, _ in PACKAGES:
+        for archive, folder, prefix, _ in packages:
             if not handle_stuffit(str(args.archives / archive), str(image), folder, prefix):
                 raise RuntimeError(archive)
+        if args.showcase:
+            # SoundApp starts its Play dialog in the application folder.
+            w = Writer(image)
+            try:
+                w.run("hmount", str(image))
+                w.put(b"Applications:SoundApp:SoundApp Fat:Chimes.wav",
+                      build_macbinary(b"Chimes.wav", b"WAVE", b"SCPL", chimes(), b""), work)
+            finally:
+                w.close()
+                shutil.rmtree(w.home)
         v = HfsVolume(image)
         with v.f:
             files = {v.path_of(f["parent"], f["name"]).split(":", 1)[1]: (fid, f)
                      for fid, f in v.files.items()}
-            for name in ("System Folder:Browser", "System Folder:Files", "Applications:Image:NIH Image 1.62",
-                         "Games:Chess:GnuChessMac 4.0 ƒ:GnuChessMac 4.0", "Games:Go:GnuGo MacPack:MacGnuGo"):
+            required = ["System Folder:Browser", "System Folder:Files", "Applications:Image:NIH Image 1.62",
+                        "Games:Chess:GnuChessMac 4.0 ƒ:GnuChessMac 4.0", "Games:Go:GnuGo MacPack:MacGnuGo"]
+            if args.showcase:
+                required.extend([
+                    "Applications:BBEdit:BBEdit Lite 4.1:BBEdit Lite 4.1",
+                    "Applications:MathPad:MathPad 2.5:MathPad",
+                    "Applications:SoundApp:SoundApp Fat:SoundApp Fat",
+                    "Applications:Utilities:Disinfectant",
+                    "Games:Scarab:Scarab of RA 1.4:Scarab of RA 1.4",
+                    "Games:Bolo:Bolo:Bolo 0.99.7",
+                    "Games:Moria:Moria 1.1.1:Moria",
+                    "Games:Continuum:Continuum:Continuum",
+                ])
+            for name in required:
                 fid, rec = files[name]
                 if rec["type"] != b"APPL" or not v.resource_fork(rec, fid):
                     raise RuntimeError(f"missing application resource fork: {name}")
@@ -140,9 +207,20 @@ def main():
                          "Games:Go:GnuGo MacPack:README_code"):
                 if name not in files:
                     raise RuntimeError(f"missing notice: {name}")
+            if args.showcase:
+                for name in ("Applications:BBEdit:BBEdit Lite 4.1:About BBEdit Lite",
+                             "Applications:SoundApp:SoundApp Fat:SoundApp Read Me",
+                             "Applications:SoundApp:SoundApp Fat:Chimes.wav",
+                             "Applications:MathPad:MathPad 2.5:README", "Games:Moria:Moria 1.1.1:Read Me",
+                             "Games:Bolo:Bolo:README FIRST", "Documents:Read Me"):
+                    if name not in files:
+                        raise RuntimeError(f"missing showcase document: {name}")
         image.replace(args.out)
     record = dict(title="MacPhoenix Demo", system="Executor", systems=["Executor"], tags=["system", "68k"],
                   note="Executor System, Note Pad, NIH Image, GNU Chess and GNU Go. Private test build.")
+    if args.showcase:
+        record.update(title="MacPhoenix Showcase", note="Freeware and shareware for private evaluation. "
+                      "See Documents > Read Me for credits and registration terms.")
     record_path.write_text(json.dumps(record, indent=2) + "\n")
     print(f"Built {args.out} ({len(files)} files)")
 

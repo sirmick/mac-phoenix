@@ -1,7 +1,8 @@
 # MacPhoenix demo disk
 
-A 16 MiB writable HFS image for direct boot on Executor. This is a
-private test build. No Apple ROM, System, Finder, extensions or installer
+Two writable HFS images for direct boot on Executor. The default is a
+16 MiB disk. Add `--showcase` for a 32 MiB disk with freeware and shareware.
+Both are private evaluation builds. No Apple ROM, System, Finder, extensions or installer
 snapshots are required. The [launcher](desk.c) is an ordinary 68k
 application built with Retro68. It uses QuickDraw and TextEdit and starts
 the other apps through LaunchApplication. Keep the volume name MacPhoenix
@@ -21,13 +22,39 @@ Quit an application with File > Quit to return to the desk.
 - **Files** opens Executor's original Browser. Its initial godata.sav
   lives alongside it in the System Folder.
 
+## Expanded showcase
+
+The eight extra packages come from the [showcase table](../SHOWCASE.md#5-the-software).
+Place their original archives in the same directory as the basic collection.
+The builder includes the supporting files, original notices and a
+[guide](Showcase.txt) in Documents > Read Me. Use the Apps and Games buttons or
+Tab to switch. Note Pad and About remain accessible on both pages.
+
+| Apps | Archive | Try |
+| --- | --- | --- |
+| BBEdit Lite 4.1 | `bbedit_lite_4.1.sit` | Type some text and toggle HiDPI |
+| MathPad 2.5.2 | `MathPad_2.5.2.bin` | Explore the Examples folder |
+| SoundApp 2.4.3 | `SoundApp_Fat.sit_.hqx` | File > Play and select the generated Chimes.wav |
+| Disinfectant 3.7.1 | `Disinfectant371.bin` | Browse the historical manual |
+
+| Games | Archive | Try |
+| --- | --- | --- |
+| Scarab of RA 1.4 | `scarab_of_ra.sit` | Explore the pyramid |
+| Bolo 0.99.7 | `bolo-0997.hqx` | Choose Practice for single-player |
+| Continuum 1.03 | `Continuum.sit` | See the 15-day evaluation terms |
+| Moria 1.1.1 | `Moria.SIT` | File > New to create a character |
+
+These programs retain their original licensing and trial conditions.
+No paid abandonware or Apple System image is bundled. Do not infer
+permission for public hosting or commercial distribution from the fact
+that a program was available at no charge.
+
 ## Assemble privately
 
 Use Python 3.11+, Pillow, hfsutils, unar/lsar, CMake, Ruby and the Retro68
 68k toolchain with the Multiversal headers generated from this tree.
 Set RETRO68 to the toolchain prefix if it isn't
-`~/opt/retro68/build-ppc/toolchain`. The builder checks all five input
-SHA-256 digests and requires a fresh output path.
+`~/opt/retro68/build-ppc/toolchain`. The builder checks the SHA-256 digest of every input archive and requires a fresh output path.
 
 The [showcase table](../SHOWCASE.md#5-the-software) links to the original
 NIH Image 1.62, GnuChessMac 4.0 and GnuGo MacPack 0.5 packages. Put
@@ -39,7 +66,9 @@ MacGnuGo's port sources, patches and README_code stay in its original
 folder. The games retain their COPYING files. Review source completeness,
 toolchain terms and notices before any public distribution.
 
-From the repository root, with the archives and sources described above:
+From the repository root, with the archives and sources described above.
+Append `--showcase` to the disk builder command for the expanded edition.
+Both builds use the same launcher. It detects Documents > Read Me at startup.
 
 ```sh
 out=$(mktemp -d)
