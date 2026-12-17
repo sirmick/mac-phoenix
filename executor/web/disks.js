@@ -131,14 +131,19 @@ const Disks = (() => {
         const title = el('div', 'title', state.system.label);
         const file = el('div', 'file');
         file.append(el('span', 'badge system', 'Startup'),
-                    state.system.value ? 'Apple’s System and Finder from this disk' : 'Executor’s own System, no disk needed');
+                    state.system.value ? 'Apple’s System and Finder from this disk'
+                        : state.system.direct ? 'Select a System image to boot.' : 'Executor’s own System, no disk needed');
         const acts = el('div', 'acts');
         const reset = btn('Reset…', "Forget what was changed on Executor's disk for this System (preferences, installed files)",
                           () => on.reset && on.reset());
         reset.id = 'reset';
-        acts.append(reset);
+        if (!state.system.direct)
+            acts.append(reset);
         let explain = 'Your changes to the System Folder are kept for this System; Reset forgets them. '
             + 'Changing the System restarts the Mac.';
+        if (state.system.direct)
+            explain = 'Direct boot uses separate disk saves. Revert resets the whole startup disk. '
+                + 'Restart after changing disks to update extensions.';
         // The System's disk image: its own changes, as a mounted disk's.
         const disk = state.system.disk;
         if (disk) {

@@ -48,6 +48,7 @@
 const box = document.getElementById('screen-box');
 const status = document.getElementById('status');
 const params = new URLSearchParams(location.search);
+const direct = params.get('direct') === '1';
 addEventListener('pagehide', storeLast);      // before log.js's: the beacons' room is shared
 Log.start(Log.newId(), 'page');
 // The screen and the scale Executor draws at, from the settings at each start.
@@ -283,7 +284,9 @@ function forgetLibraryDisk(name) {
 async function fetchDisks() {
     await modeKnown;
     await Settings.ready;
-    loadLibrary();
+    const records = loadLibrary();
+    if (direct)
+        await records;  // select compatible additions before the first boot
     const urls = [...params.getAll('disk'), ...picked()];
     let failed = 0;
     for (const url of urls) {
@@ -304,8 +307,9 @@ async function fetchDisks() {
 // Disk images are writable through an overlay (overlay.js) kept by the
 // server, per exact version of the image (the Worker computes the same key).
 function imageKey(f) {
-    return imageIds[f.name] ? `${f.name}-${imageIds[f.name]}`.replace(/[^\w.-]/g, '_')
-                            : plainKey(f.name, f.size, f.lastModified);
+    const key = imageIds[f.name] ? `${f.name}-${imageIds[f.name]}`.replace(/[^\w.-]/g, '_')
+                                 : plainKey(f.name, f.size, f.lastModified);
+    return direct ? key + '.direct' : key;
 }
 let imageState = {};                // name -> { modified, changed, writable, onServer }, from the Worker
 
@@ -326,6 +330,8 @@ const isCD = (name) => /\.(iso|toast|cdr)$/i.test(name)
 // its version). An 8.6 disk's libraries in 7.6.1's System Folder, or a
 // disk or System not from the library: none.
 function additionsFor(name) {
+    if (direct && name === systemSelect.value)
+        return false;
     const rec = (n) => library.find((d) => fileName(d.url) === n);
     const sys = rec(systemSelect.value), disk = rec(name);
     const version = sys && (sys.systems || []).length === 1 && sys.systems[0];
@@ -446,7 +452,7 @@ function showDisks() {
         }
     const sel = systemSelect.selectedOptions[0];
     const sys = shownFiles.find((f) => f.name === systemSelect.value);
-    Disks.update({ system: { value: systemSelect.value, label: sel ? sel.textContent : "Executor's own",
+    Disks.update({ system: { direct, value: systemSelect.value, label: sel ? sel.textContent : "Executor's own",
                              disk: sys && { name: sys.name, kind: 'hd', state: imageState[sys.name] } },
                    mounted, library, mountedUrls: [...params.getAll('disk'), ...picked()] });
 }
@@ -518,6 +524,10 @@ async function uploadImage(file, { replace = false } = {}) {
 // application (into "executor:Uploads") restarts Executor, whose volume
 // doesn't see a file put there under it.
 async function addFiles(files) {
+    if (direct && files.some((f) => !IMAGE.test(f.name))) {
+        status.textContent = 'Direct boot accepts disk images only.';
+        return;
+    }
     const restart = !live() || files.some((f) => !IMAGE.test(f.name));
     if (restart) {
         generation++;               // restarting (once the files are stored)
@@ -726,6 +736,8 @@ setInterval(async () => {
 }, 3000);
 
 async function reset() {
+    if (direct)
+        return; // the startup disk has its own Revert action
     if (!confirm("Forget everything saved on Executor's disk for this System?"))
         return;
     if (worker)
@@ -820,7 +832,7 @@ function showSystems(files) {
     const want = Settings.get('machine.system');
     const title = (name) => (library.find((d) => fileName(d.url) === name) || {}).title;
     const offered = library.filter((d) => (d.tags || []).includes('system') && !files.some((f) => f.name === fileName(d.url)));
-    systemSelect.replaceChildren(new Option("Executor's own", ''),
+    systemSelect.replaceChildren(new Option(direct ? 'Choose a startup disk' : "Executor's own", ''),
         ...files.filter((f) => IMAGE.test(f.name) && !isCD(f.name)).map((f) => new Option(title(f.name) || f.name, f.name)),
         ...offered.map((d) => new Option(`${d.title} (from the library)`, d.url)));
     const opt = [...systemSelect.options].find((o) => o.value === want || (o.value.includes('/') && fileName(o.value) === want));
@@ -1054,7 +1066,7 @@ async function start() {
     const offscreen = canvas.transferControlToOffscreen();
     worker.postMessage({ type: 'start', canvas: offscreen, width, height, scale, files,
                          system: systemSelect.value, ppc: ppcBox.checked,
-                         volumeKey: volumeKey(files), relay: standalone,
+                         direct, volumeKey: direct ? null : volumeKey(files), relay: standalone,
                          standalone,
                          ids: imageIds, cds: files.map((f) => f.name).filter(isCD), log: Log.session,
                          additions: files.map((f) => f.name).filter(additionsFor),

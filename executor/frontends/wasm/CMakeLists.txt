@@ -409,6 +409,12 @@ if(NODE_COMMAND AND GO_COMMAND)
                 $<TARGET_FILE_DIR:executor-web> ${EXECUTOR_WEB_LIBRARY})
     set_tests_properties(executor.web.cpu PROPERTIES
         LABELS "executor;web" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "${EXECUTOR_WEB_ENV}")
+    # Opt-in HFS boot with its own overlays and no extracted System Folder.
+    add_test(NAME executor.web.direct
+        COMMAND ${NODE_COMMAND} ${PROJECT_SOURCE_DIR}/executor/tests/web/tab_direct.mjs
+                $<TARGET_FILE_DIR:executor-web> ${EXECUTOR_WEB_LIBRARY})
+    set_tests_properties(executor.web.direct PROPERTIES
+        LABELS "executor;web" TIMEOUT 300 SKIP_RETURN_CODE 77 ENVIRONMENT "${EXECUTOR_WEB_ENV}")
     # A file written across WaitNextEvent on 8.6 reaches the disk image
     # (executor/tests/web/tab_stdio.mjs; tests/guest/stdiowait).
     add_test(NAME executor.web.stdio

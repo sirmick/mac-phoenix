@@ -295,7 +295,8 @@ int main(int argc, char **argv)
     session::prepare(o, setup, hooks);
     /* "Host", as mac-phoenix names its first shared folder: files the page
        reads and writes (worker.js 'read', 'write'). */
-    c.shared_folders.push_back("/host");
+    if(!c.direct_system)
+        c.shared_folders.push_back("/host");
     c.open_transport = true;  /* answers with errors: no network yet */
     PhoenixVideoDriver::rectsHook = on_rects;
     c.on_cursor = [](const uint8_t data[32], const uint8_t mask[32], int hot_x, int hot_y, bool visible) {

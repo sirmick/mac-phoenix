@@ -275,10 +275,10 @@ std::optional<std::string> request(const std::string &op, const std::string &arg
         if(PBGetWDInfo(&wd, false) != noErr
            || FindFolder(-32768, kSystemFolderType, false, &vol, &dir) != noErr
            || vol != wd.ioWDVRefNum || dir != wd.ioWDDirID)
-            return "invalid System Folder";
+            return json_string("invalid System Folder");
         if(FindFolder(-32768, kPreferencesFolderType, false, &vol, &dir) != noErr
            || vol != wd.ioWDVRefNum || dir == wd.ioWDDirID)
-            return "invalid Preferences";
+            return json_string("invalid Preferences");
         reply = "folder=" + std::to_string(wd.ioWDDirID);
         for(auto selector : {"sysv"_4, "proc"_4, "cput"_4})
         {
@@ -286,6 +286,7 @@ std::optional<std::string> request(const std::string &op, const std::string &arg
             auto err = Gestalt(selector, &value);
             reply += " " + std::to_string(err ? (int)err : (int)value);
         }
+        reply = json_string(reply);
     }
     else if(op == "volumes")
     {

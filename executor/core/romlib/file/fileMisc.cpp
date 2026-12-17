@@ -16,6 +16,7 @@
 
 #include <hfs/hfs.h>
 #include <file/file.h>
+#include <error/error.h>
 #include <file/fsm.h>
 #include <hfs/futzwithdosdisks.h>
 #include <print/ini.h>
@@ -374,6 +375,8 @@ static void init_image_system(const std::string &image)
 {
     auto fail = [&](const char *reason) {
         fprintf(stderr, "Direct System %s: %s\n", image.c_str(), reason);
+        if(ROMlib_fatal_hook)
+            ROMlib_fatal_hook(reason);
         // Startup runs on the Toolbox thread. Do not tear down Qt on it.
         fflush(stderr);
         std::_Exit(1);

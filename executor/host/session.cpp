@@ -75,6 +75,8 @@ Options parse_args(int argc, char **argv)
             o.system_image = argv[++i];
         else if(a == "--additions" && i + 1 < argc)  /* a --disk's System Folder additions */
             o.additions.push_back(argv[++i]);
+        else if(a == "--direct-system")
+            c.direct_system = true;
         else if(a == "--ppc")
             c.prefer_ppc = true;  /* fat applications' PowerPC code too */
         else if(a == "--ram" && i + 1 < argc)

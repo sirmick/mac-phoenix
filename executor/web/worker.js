@@ -11,6 +11,9 @@
 // themselves are never written). Anything else uploaded (an application in
 // MacBinary) is copied into Executor's own volume, in "executor:Uploads".
 //
+// Direct boot uses only disk overlays with separate keys. /executor holds
+// scratch configuration and is never mounted, scanned or synced in this mode.
+//
 // The server (executor/server) keeps it all (sync.js: Store): a server
 // disk's overlay comes from it before Executor mounts the disk, and
 // Executor's volume is restored from it; both are saved there about every
@@ -148,8 +151,10 @@ importScripts('log.js', 'overlay.js', 'sync.js', 'net.js');
 // when the server said it (ids: name -> id), else its name, size and time
 // (main.js computes the same, for Revert).
 let ids = {};
+let direct = false;
 function imageKey(f) {
-    return (ids[f.name] ? `${f.name}-${ids[f.name]}` : `${f.name}-${f.size}-${f.lastModified}`).replace(/[^\w.-]/g, '_');
+    const key = (ids[f.name] ? `${f.name}-${ids[f.name]}` : `${f.name}-${f.size}-${f.lastModified}`).replace(/[^\w.-]/g, '_');
+    return direct ? key + '.direct' : key;
 }
 let overlays = [];
 
@@ -258,7 +263,7 @@ function memoryUse(ram) {
                 caches += c.byteLength;
         changes += o.data.bytes.byteLength;
     }
-    if (performance.now() - volumeAt > VOLUME_EVERY)
+    if (!direct && performance.now() - volumeAt > VOLUME_EVERY)
         scanVolume();
     const volume = volumeBytes;
     return { heap, ram, caches, changes, volume, total: heap + caches + changes + volume };
@@ -367,9 +372,9 @@ async function insert(id, { file, cd, ids: more, additions }) {
     OVERLAYFS.add(o);
     reportImages();
     // A CD locked as --cdrom's are (ROMlib_locked_images).
-    // (its System Folder additions copied in first when the page says they
-    // are for this System: main.js additionsFor)
-    Module.requests.push([id, cds.has(file.name) ? 'mount-cd' : additions ? 'mount-additions' : 'mount',
+    // Direct boot installs additions only during startup. Sideload can
+    // import them on insertion when main.js marks the disk compatible.
+    Module.requests.push([id, cds.has(file.name) ? 'mount-cd' : additions && !direct ? 'mount-additions' : 'mount',
                           `/uploads/${file.name}`]);
 }
 
@@ -417,6 +422,8 @@ async function saveVolume() {
 // The volume as it is now, to the server (sync.js: Store); the files
 // changed since the last round read and hashed.
 async function storeVolume() {
+    if (direct)
+        return;
     const now = scanVolume();
     const files = {}, bytes = new Map();
     for (const [path, f] of Object.entries(now.files)) {
@@ -503,14 +510,24 @@ async function start(m) {
     ctx = canvas.getContext('2d');
     const images = m.files.filter((f) => IMAGE.test(f.name));
     const others = m.files.filter((f) => !IMAGE.test(f.name));
+    direct = !!m.direct;
+    const system = images.find((f) => f.name === m.system);
+    if (direct && !system)
+        return stopped('Direct boot needs a mounted System image. Choose one in Disks.');
+    if (direct && !system.remote)
+        return stopped('Direct boot needs a startup disk served with byte ranges.');
+    if (direct && others.length)
+        return stopped('Direct boot accepts disk images only.');
     // CDs are mounted locked, as a Mac's are (their overlay stays empty).
     const args = ['--size', `${m.width}x${m.height}`,
                   ...images.flatMap((f) => [CD.test(f.name) || (m.cds || []).includes(f.name) ? '--cdrom' : '--disk',
                                             `/uploads/${f.name}`])];
     if (m.scale && m.scale !== 1)
         args.push('--scale', `${m.scale}`);
-    if (m.system && images.some((f) => f.name === m.system))
+    if (system)
         args.push('--system', `/uploads/${m.system}`);
+    if (direct)
+        args.push('--direct-system');
     if (m.ppc)
         args.push('--ppc');
     for (const name of m.additions || [])
@@ -538,7 +555,7 @@ async function start(m) {
     // drops (the server restarted under the download: "Content-Length ...
     // exceeds response Body") is tried again a few times; an HTTP error
     // is not.
-    const volumeDown = m.volumeKey && Store.enabled ? (async () => {
+    const volumeDown = !direct && m.volumeKey && Store.enabled ? (async () => {
         for (let attempt = 1; ; attempt++) {
             try {
                 return await Store.volumeDown(m.volumeKey, runtimeReady);
@@ -553,7 +570,7 @@ async function start(m) {
     volumeDown?.catch(() => {});           // (awaited below)
     await runtimeReady;
     let savedNote = Store.enabled ? '' : 'not kept: no server';
-    if (Store.enabled)
+    if (Store.enabled && !direct)
         progress('saved', { detail: "Executor's disk, from the server…" });
     session = m.log || '';
     if (Store.enabled)
@@ -576,11 +593,19 @@ async function start(m) {
         }
     }
     Store.restored = true;          // (saved from now on: Store.restored)
-    FS.mkdir('/host');              // Executor's "Host" volume
+    if (!direct)
+        FS.mkdir('/host');  // Executor's "Host" volume
     cds = new Set([...(m.cds || []), ...images.map((f) => f.name).filter((n) => CD.test(n))]);
     if (Store.enabled && images.some((f) => f.remote))
         progress('saved', { detail: 'your changes to the disks…' });
     overlays = await Promise.all(images.map(openImage));        // (their requests at once)
+    if (direct && Store.enabled) {
+        const failed = overlays.find((o) => o.file.remote && o.syncOff);
+        if (failed) {
+            overlays = [];
+            return stopped(`Could not restore ${failed.name}. Check the server and retry.`);
+        }
+    }
     progress('saved', { state: Store.volumeOff ? 'error' : 'done', detail: savedNote });
     // Mounted with none too: the Disks panel puts images in later.
     FS.mkdir('/uploads');
@@ -613,7 +638,7 @@ async function start(m) {
 self.onmessage = (e) => {
     const m = e.data;
     if (m.type === 'start') {
-        start(m);
+        start(m).catch((e) => stopped(e.message || String(e)));
     } else if (m.type === 'save') {
         // The page is going away, or restarting (it waits for the reply).
         saveVolume(true).then(() => postMessage({ type: 'saved' }));

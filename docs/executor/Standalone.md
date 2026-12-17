@@ -9,6 +9,10 @@ retired 2026-11-02: DIRECTION.md); its API is below. The first browser
 to open it has it until it stops; no other gets anything from it (Who
 uses it, below). Putting it on a host for others: WebSite.md.
 
+For experimental [direct HFS boot](Storage.md#browser-direct-boot-with-the-go-server),
+add `direct=1` to a library System's page query. It keeps separate disk
+saves and still uses this server.
+
 ## Building
 
 ```bash

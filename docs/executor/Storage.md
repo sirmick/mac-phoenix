@@ -122,7 +122,9 @@ settings and XOVL files under `DIR/direct-system`. Omit the switch to return
 to sideload. Capture stderr for direct mode. It bypasses the asynchronous
 Qt Log view so startup failures reach the terminal before exit.
 Start Finder, then open applications inside the Mac. See S2 below for
-System Folder additions on direct boot. Nothing has been migrated. The browser and MacPhoenix child still use the previous path.
+System Folder additions on direct boot. Nothing has been migrated.
+The browser also has an opt-in path below. The MacPhoenix child still
+uses sideload.
 
 Run the [paired desktop check](../../executor/tests/desktop_storage.py)
 from the repository root. It retains the copies, screenshots and logs
@@ -371,8 +373,47 @@ python3 executor/tests/desktop_additions.py build/executor-desktop \
   orders of Productivity and Creative 8 rejected conflicting OLE versions.
 
 This experiment covers boot-time installs only. Named profiles, live
-installation, built-in System image creation and the other front ends
+installation, built-in System image creation and MacPhoenix child startup
 remain separate work. The S1 shutdown issues remain open.
+
+### Browser direct boot with the Go server
+
+Build `executor-web-page` and serve its directory through
+[executor/server](Standalone.md). Append one of these queries to the page
+URL, using the names from the server's library.
+
+```text
+?direct=1&disk=disks/boot-7.6.1.img&system=boot-7.6.1.img
+?direct=1&disk=disks/boot-8.6.img&system=boot-8.6.img&ppc=1
+```
+
+Add `&disk=disks/productivity.img` for Works or
+`&disk=disks/creative.img` for Photoshop. Use the enlarged images with
+matching library records for these disks. A standard small cut can boot
+Finder but has insufficient space for the full additions. Restart after
+inserting or ejecting a disk to apply extension changes.
+
+The Worker passes the same direct boot flag to the shared session. It
+mounts no Host or executor volume. The /executor directory holds private
+scratch configuration only. Direct mode skips the extracted volume's
+restore, scan and upload. All disk overlay keys gain a `.direct` suffix,
+including application disks. The Disks panel offers Revert for the whole
+startup disk. Remove `direct=1` to return to the existing saves. There is
+no automatic migration. Settings and the library are still shared.
+
+This mode requires a range-served System image and the existing Go APIs.
+A failed overlay restore stops startup. Loose MacBinary uploads still need
+sideload. Static hosting and browser-local persistence remain S4. On 7.6.1
+the existing improper-shutdown alert may appear after reloading.
+
+Run `ctest --test-dir build-wasm -R '^executor.web.direct$'` with both
+curated boot images in EXECUTOR_WEB_LIBRARY. The Chromium test checks
+Finder, BootDrive, a preference marker across reload, no legacy volume,
+recovery after an HTTP 503 and isolation from sideload. For application
+workflows use `M1_QUERY=direct=1` with `executor/tests/web/tab_m1.mjs`.
+Works 4.0 and Photoshop 4 passed on 7.6.1 and 8.6 with enlarged images.
+BBEdit Lite 4.1 on 8.6 saved a document, quit, reloaded the tab and
+verified the original text after reopening the document.
 
 ## S3 · Make persistence independent of the image reader
 

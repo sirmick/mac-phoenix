@@ -7,6 +7,7 @@
 #include <MemoryMgr.h>
 #include <OSUtil.h>
 #include <file/file.h>
+#include <error/error.h>
 #include <rsys/extensions.h>
 #include <util/string.h>
 
@@ -40,6 +41,8 @@ void check(OSErr err, const std::string &what)
     if(err == noErr)
         return;
     fprintf(stderr, "[additions] %s (Mac error %d)\n", what.c_str(), err);
+    if(ROMlib_fatal_hook)
+        ROMlib_fatal_hook(what.c_str());
     fflush(stderr);
     std::_Exit(1);
 }

@@ -55,7 +55,7 @@ def boot(version, mode, restart=False):
     check("Finder is in its event loop" in text and "app Finder)" in text, log)
     volumes = '["Macintosh HD"]' if direct else '["executor","Macintosh HD"]'
     check("request volumes: " + volumes in text, log)
-    info = re.search(r"request boot-info: folder=(\d+) ([-\d ]+)", text)
+    info = re.search(r'request boot-info: "folder=(\d+) ([-\d ]+)"', text)
     check(info, log)
     if direct:
         check(not list((d / "data").rglob("System Folder")), "host System extraction")
