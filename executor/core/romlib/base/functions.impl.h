@@ -461,6 +461,11 @@ namespace callfromPPC
         template<typename T>
         inline constexpr bool isGuestStruct = IsGuestStruct<T>::value;
 
+        // Point has host-order fields and travels in one register as an
+        // argument, but like other structures is returned indirectly.
+        template<typename T>
+        inline constexpr bool hasResultPointer = isGuestStruct<T> || std::is_same_v<T, Point>;
+
         template<typename T>
         inline constexpr bool isFloatingParameter =
             std::is_same_v<T, float> || std::is_same_v<T, double>;
@@ -652,9 +657,8 @@ namespace callfromPPC
             // A structure goes where the caller's hidden pointer says (it
             // came in r3, ahead of the arguments: Mac OS Runtime
             // Architectures, "Routine Calling Conventions").
-            if constexpr(detail::isGuestStruct<Ret>)
-                std::memcpy(guestvalues::GuestTypeTraits<uint8_t*>::reg_to_host(resultp),
-                            &ret, sizeof ret);
+            if constexpr(detail::hasResultPointer<Ret>)
+                *ptr_from_longint<GUEST<Ret> *>(resultp) = ret;
             else
                 ParameterPasser{cpu,nullptr}.set(ret);
         }
@@ -681,7 +685,7 @@ namespace callfromPPC
         {
             std::tuple<Args...> args;
             // a structure result's hidden pointer takes the first word
-            constexpr int hidden = detail::isGuestStruct<Ret> ? 1 : 0;
+            constexpr int hidden = detail::hasResultPointer<Ret> ? 1 : 0;
             ParameterPasser argGetter{cpu, guestvalues::GuestTypeTraits<uint8_t*>::reg_to_host(cpu.r[1]+24+4*hidden),
                                       3 + hidden};
 

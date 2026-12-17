@@ -603,7 +603,7 @@ INTEGER Executor::C_TEGetOffset(Point pt, TEHandle te)
     return retval;
 }
 
-LONGINT Executor::C_TEGetPoint(INTEGER offset, TEHandle teh)
+Point Executor::C_TEGetPoint(INTEGER offset, TEHandle teh)
 {
     Point p;
     int ascent;
@@ -616,7 +616,7 @@ LONGINT Executor::C_TEGetPoint(INTEGER offset, TEHandle teh)
     lineno = TEP_CHAR_TO_LINENO(tep, offset);
     ascent = TEP_ASCENT_FOR_LINE(tep, lineno);
 
-    return ((int32_t)(p.v + ascent) << 16) + (int32_t)p.h;
+    return Point{int16_t(p.v + ascent), p.h};
 }
 
 /* MacPhoenix: TEDispatch $F, which 7.5.5's Drag Manager patch adds. The

@@ -5,6 +5,8 @@
 #include <PowerCore.h>
 #include <base/builtinlibs.h>
 #include <AppleEvents.h>
+#include <TextEdit.h>
+#include <WindowMgr.h>
 #include <appleevent/apple_events.h>
 
 #define ABSOLUTE_ADDR 0
@@ -479,4 +481,22 @@ TEST_F(CPU, timeBaseFE09)
     EXPECT_GE((uint32_t)tb, EM_D2);
     EXPECT_GE(tb, before * 25000);
     EXPECT_LE(tb, after * 25000);
+}
+
+/* MathPad asks for the baseline at offset zero on the first keypress.
+   InterfaceLib takes a pointer to the returned Point before the offset. */
+TEST_F(CPU, ppcTEGetPoint)
+{
+    Rect r = { 50, 50, 250, 450 };
+    WindowPtr w = NewWindow(nullptr, &r, (StringPtr)"", false, 0, (WindowPtr)-1, false, 0);
+    SetPort(w);
+    Rect box = { 7, -2, 107, 198 };
+    TEHandle te = TENew(&box, &box);
+    ASSERT_NE(nullptr, te);
+    auto result = ptr_from_longint<GUEST<Point> *>(BASE + 256);
+    ppcCall(*this, "TEGetPoint", { BASE + 256, 0, ptr_to_longint(te) });
+    EXPECT_EQ(-2, result->h);
+    EXPECT_EQ(7 + (*te)->fontAscent, result->v);
+    TEDispose(te);
+    DisposeWindow(w);
 }
