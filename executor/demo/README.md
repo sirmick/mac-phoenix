@@ -1,9 +1,12 @@
 # MacPhoenix demo disk
 
-Two writable HFS images for direct boot on Executor. The default is a
-16 MiB disk. Add `--showcase` for a 32 MiB disk with freeware and shareware.
-Both are private evaluation builds. No Apple ROM, System, Finder, extensions or installer
-snapshots are required. The [launcher](desk.c) is an ordinary 68k
+The private **Finder showcase** runs System 7.5.3. Double-click **Start Here**
+at the upper left to open the desk. Close the window or press Command-Q
+to return to Finder. SimpleText replaces Files on the Apps page.
+
+The two Apple-free builds use Executor's own System and Browser. The
+default is a 16 MiB disk. Add `--showcase` for a 32 MiB disk with the
+expanded collection. None of the builds requires an Apple ROM. The [launcher](desk.c) is an ordinary 68k
 application built with Retro68. It uses QuickDraw and TextEdit and starts
 the other apps through LaunchApplication. Keep the volume name MacPhoenix
 and the application folder names intact. The desk looks up absolute paths.
@@ -48,6 +51,21 @@ These programs retain their original licensing and trial conditions.
 No paid abandonware or Apple System image is bundled. Do not infer
 permission for public hosting or commercial distribution from the fact
 that a program was available at no charge.
+
+## Finder edition
+
+Pass `--finder /path/to/System7_5_3.img` to the same builder command below.
+This implies `--showcase`. It accepts the exact local image identified by
+SHA-256 in [the System notes](../SHOWCASE.md#1-a-system). The builder
+creates a new HFS volume, copies the selected System components and
+SimpleText, retargets the Control Panels alias and omits the extra HyperCard
+and Scriptable Text Editor folder. Use the new disk only for private testing.
+No Apple software is included in this repository.
+
+The 7.5.3 Finder can show its improper shutdown alert on a browser reload.
+Click OK. The test clicks the same button and logs when the alert occurs.
+Use BBEdit Lite's File > Open for Documents > Read Me. Opening a text file
+by double-clicking it in Finder can launch the editor without the document.
 
 ## Assemble privately
 

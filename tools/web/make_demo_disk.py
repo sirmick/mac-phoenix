@@ -8,6 +8,7 @@ import math
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -16,7 +17,8 @@ import wave
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "provisioning"))
 from populate_disk import build_macbinary, handle_stuffit, parse_appledouble
-from make_boot_disk import Writer
+from make_boot_disk import Writer, tidy
+from make_disk import revolume_alias
 from aliases import HfsVolume
 
 SOURCES = {
@@ -96,6 +98,22 @@ def chimes():
     return data.getvalue()
 
 
+def arrange_finder(image):
+    """Put the launcher at the upper left, away from disk icons."""
+    vol = tidy.disk_audit.Volume(str(image))
+    writer = tidy.CatalogWriter(vol)
+    try:
+        tidy.arrange(vol, writer, (640, 480))
+        for node in vol.nodes.values():
+            if node.name == "Start Here" and vol.nodes[node.parent].name == "Desktop Folder":
+                writer.write(node, tidy.FILE_FLAGS, struct.pack(">H", node.flags | tidy.INITED))
+                writer.write(node, tidy.FILE_LOCATION, struct.pack(">hh", 40, 40))
+    finally:
+        writer.close()
+        vol.hfs.f.close()
+        vol.f.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
@@ -104,11 +122,19 @@ def main():
     parser.add_argument("--launcher", type=Path, help="use a prebuilt Browser.bin")
     parser.add_argument("--showcase", action="store_true",
                         help="also include the free and shareware collection for private evaluation")
+    parser.add_argument("--finder", type=Path, metavar="SYSTEM7_5_3.img",
+                        help="use a local System 7.5.3 image for a private Finder showcase")
     args = parser.parse_args()
+    if args.finder:
+        args.showcase = True
     packages = PACKAGES + SHOWCASE if args.showcase else PACKAGES
     sources = args.sources or args.archives
     inputs = {args.archives / name: sha for name, _, _, sha in packages}
     inputs[args.archives / NIH] = NIH_HASH
+    if args.finder:
+        # Pin the known source layout. Only the System cut and SimpleText
+        # belong here. In particular the extra HyperCard package stays out.
+        inputs[args.finder] = "7a70976e590d464c3476c0b40500ae589f77604a26b1c8bd310cd4922233ec87"
     inputs.update({sources / name: sha for name, sha in SOURCES.items()})
     for path, sha in inputs.items():
         if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != sha:
@@ -123,20 +149,36 @@ def main():
         image = work / "demo.img"
         w = Writer(image)
         try:
-            w.format((32 if args.showcase else 16) << 20, "MacPhoenix")
-            for folder in [b"System Folder", b"System Folder:Preferences", b"Applications", b"Applications:Image",
-                           b"Games", b"Documents", b"Sources"]:
+            if args.finder:
+                subprocess.run([sys.executable, ROOT / "tools/web/make_boot_disk.py", args.finder, image,
+                                "--label", "MacPhoenix", "--reserve-mib", "32"], check=True)
+                w.run("hmount", str(image))
+                # The cut keeps the original Control Panels alias. Point it
+                # at the new volume label before the first desktop rebuild.
+                path = b"System Folder:Apple Menu Items:Control Panels"
+                alias = work / "panels.bin"
+                w.run("hcopy", "-m", b":" + path, str(alias))
+                updated = revolume_alias(alias.read_bytes(), b"System7_5_3", b"MacPhoenix")
+                if not updated:
+                    raise RuntimeError("unexpected Control Panels alias")
+                w.put(path, updated, work)
+                w.put(b"Desktop Folder:Start Here", desk, work)
+            else:
+                w.format((32 if args.showcase else 16) << 20, "MacPhoenix")
+                w.mkdir(b"System Folder")
+                w.mkdir(b"System Folder:Preferences")
+                res = ROOT / "executor/core/res"
+                for item, path in [("System", b"System Folder:System"), ("Printer", b"System Folder:Printer"),
+                                   ("Browser", b"System Folder:Files")]:
+                    fork, info = parse_appledouble((res / (item + ".ad")).read_bytes())
+                    w.put(path, build_macbinary(path.split(b":")[-1], info[:4], info[4:8], (res / item).read_bytes(),
+                                                fork, finder_flags=int.from_bytes(info[8:10], "big")), work)
+                w.put(b"System Folder:Browser", desk, work)
+                w.put(b"System Folder:godata.sav", build_macbinary(b"godata.sav", b"TEXT", b"GOGO",
+                      (res / "godata.sav").read_bytes(), b""), work)
+            for folder in [b"Applications", b"Applications:Image", b"Games", b"Documents", b"Sources"]:
                 w.mkdir(folder)
-            res = ROOT / "executor/core/res"
-            for item, path in [("System", b"System Folder:System"), ("Printer", b"System Folder:Printer"),
-                               ("Browser", b"System Folder:Files")]:
-                fork, info = parse_appledouble((res / (item + ".ad")).read_bytes())
-                w.put(path, build_macbinary(path.split(b":")[-1], info[:4], info[4:8], (res / item).read_bytes(),
-                                            fork, finder_flags=int.from_bytes(info[8:10], "big")), work)
-            w.put(b"System Folder:Browser", desk, work)
-            w.put(b"System Folder:godata.sav", build_macbinary(b"godata.sav", b"TEXT", b"GOGO",
-                  (res / "godata.sav").read_bytes(), b""), work)
-            w.put(b"Documents:My Note", build_macbinary(b"My Note", b"TEXT", b"GOGO",
+            w.put(b"Documents:My Note", build_macbinary(b"My Note", b"TEXT", b"ttxt" if args.finder else b"GOGO",
                   b"Welcome to MacPhoenix!\r\rTry typing here, then save and reload the tab.\r"
                   b"Your note lives on this disk in Documents.\r\r", b""), work)
 
@@ -158,7 +200,12 @@ def main():
                 data = (ROOT / src).read_bytes().replace(b"\n", b"\r")
                 w.put(b"Sources:" + name.encode(), build_macbinary(name.encode(), b"TEXT", b"????", data, b""), work)
             if args.showcase:
-                guide = (ROOT / "executor/demo/Showcase.txt").read_text().replace("\n", "\r").encode("mac_roman")
+                guide = (ROOT / "executor/demo/Showcase.txt").read_text()
+                if args.finder:
+                    guide = "Double-click Start Here to open MacPhoenix Desk.\n\n" + guide
+                    guide = guide.replace("Files - Executor's original Browser.", "SimpleText - Write a document.")
+                    guide = guide.split("The MacPhoenix desk")[0] + "This private disk uses Apple System 7.5.3 and Finder.\n"
+                guide = guide.replace("\n", "\r").encode("mac_roman")
                 w.put(b"Documents:Read Me", build_macbinary(b"Read Me", b"TEXT", b"R*ch", guide, b""), work)
             w.bless(b"System Folder")
         finally:
@@ -173,17 +220,28 @@ def main():
             w = Writer(image)
             try:
                 w.run("hmount", str(image))
+                if args.finder:
+                    # Host metadata from the original archives, visible in Finder.
+                    w.run("hdel", ":Games:Continuum:Continuum:.DS_Store", ":Games:Moria:Moria 1.1.1:.DS_Store")
                 w.put(b"Applications:SoundApp:SoundApp Fat:Chimes.wav",
                       build_macbinary(b"Chimes.wav", b"WAVE", b"SCPL", chimes(), b""), work)
             finally:
                 w.close()
                 shutil.rmtree(w.home)
+        if args.finder:
+            arrange_finder(image)
         v = HfsVolume(image)
         with v.f:
             files = {v.path_of(f["parent"], f["name"]).split(":", 1)[1]: (fid, f)
                      for fid, f in v.files.items()}
-            required = ["System Folder:Browser", "System Folder:Files", "Applications:Image:NIH Image 1.62",
-                        "Games:Chess:GnuChessMac 4.0 ƒ:GnuChessMac 4.0", "Games:Go:GnuGo MacPack:MacGnuGo"]
+            required = ["Applications:Image:NIH Image 1.62", "Games:Chess:GnuChessMac 4.0 ƒ:GnuChessMac 4.0",
+                        "Games:Go:GnuGo MacPack:MacGnuGo"]
+            if args.finder:
+                if files["System Folder:Finder"][1]["type"] != b"FNDR" or any("HyperCard" in p for p in files):
+                    raise RuntimeError("unexpected System 7.5.3 cut")
+                required.extend(["Desktop Folder:Start Here", "SimpleText"])
+            else:
+                required.extend(["System Folder:Browser", "System Folder:Files"])
             if args.showcase:
                 required.extend([
                     "Applications:BBEdit:BBEdit Lite 4.1:BBEdit Lite 4.1",
@@ -221,6 +279,9 @@ def main():
     if args.showcase:
         record.update(title="MacPhoenix Showcase", note="Freeware and shareware for private evaluation. "
                       "See Documents > Read Me for credits and registration terms.")
+    if args.finder:
+        record.update(title="MacPhoenix Showcase with Finder", system="7.5.3", systems=["7.5.3"],
+                      note="Private System 7.5.3 test disk. Double-click Start Here. See Read Me for trial terms.")
     record_path.write_text(json.dumps(record, indent=2) + "\n")
     print(f"Built {args.out} ({len(files)} files)")
 

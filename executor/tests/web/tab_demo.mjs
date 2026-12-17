@@ -8,7 +8,10 @@ import { startStatic } from './static.mjs';
 
 const [dir, image, shots] = process.argv.slice(2);
 const name = path.basename(image);
-const showcase = JSON.parse(fs.readFileSync(image + '.json')).title === 'MacPhoenix Showcase';
+const record = JSON.parse(fs.readFileSync(image + '.json'));
+const finder = record.system === '7.5.3';
+const showcase = finder || record.title === 'MacPhoenix Showcase';
+const launcher = finder ? 'Start Here' : 'Browser';
 const server = await startStatic(dir, { images: path.dirname(image), include: [name] });
 const browser = await launch();
 const page = await newPage(browser, { log: false });
@@ -40,7 +43,20 @@ async function windowTitle(title) {
 async function desk() {
     await page.waitForFunction(() => window.executor?.frames || window.executor?.stopped);
     assert.equal(await page.evaluate(() => executor.stopped), null);
-    await front('Browser');
+    if (finder) {
+        await front('Finder');
+        assert.match(await request(page, 'boot-info'), /^folder=\d+ 1875 /);
+        // Exercise the real dialog on a reload, leaving the guest's policy intact.
+        if ((await request(page, 'windows')).some((w) => w.title === "Please Don't Get this Often")) {
+            console.log('7.5.3 improper-shutdown alert on reload');
+            await click(475, 355);
+            await windowTitle('Desktop');
+        }
+        await shot('finder');
+        const b = await screen.boundingBox();
+        await page.mouse.dblclick(b.x + b.width * 56 / 640, b.y + b.height * 76 / 480, { delay: 60 });
+    }
+    await front(launcher);
     await windowTitle('MacPhoenix');
     assert.deepEqual(await request(page, 'volumes'), ['MacPhoenix']);
 }
@@ -62,12 +78,12 @@ try {
     console.log('PASS Note Pad saved, reloaded and reopened');
 
     for (const [app, x, y] of [['NIH Image 1.62', 320, 205], ['GnuChessMac 4.0', 166, 301],
-                                ['MacGnuGo', 320, 301], ['Files', 475, showcase ? 301 : 205]]) {
+                                ['MacGnuGo', 320, 301], [finder ? 'SimpleText' : 'Files', 475, showcase ? 301 : 205]]) {
         if (showcase && app === 'GnuChessMac 4.0') {
             await click(490, 120);
             await shot('games');
         }
-        if (showcase && app === 'Files')
+        if (showcase && (app === 'Files' || app === 'SimpleText'))
             await page.keyboard.press('Tab', { delay: 90 });
         await click(x, y);
         await front(app);
@@ -87,7 +103,7 @@ try {
         }
         await shot(app);
         await page.keyboard.press('Meta+KeyQ', { delay: 85 });
-        await front('Browser');
+        await front(launcher);
         console.log('PASS', app, 'opened and returned to desk');
     }
     if (showcase) {
@@ -128,6 +144,18 @@ try {
                 await windowTitle('Moria');
             }
             await shot(app);
+            if (finder && app === 'BBEdit Lite 4.1') {
+                // Return from an app with an icon to the desk with no icon suite.
+                await page.keyboard.press('Meta+KeyA', { delay: 90 });
+                await page.keyboard.press('Backspace', { delay: 90 });
+                await page.keyboard.press('Meta+KeyQ', { delay: 90 });
+                await page.waitForTimeout(500);
+                if (await request(page, 'app') === app)
+                    await page.keyboard.press('Meta+KeyD', { delay: 90 });
+                await front(launcher);
+                await page.keyboard.press('Meta+KeyQ', { delay: 90 });
+                await front('Finder');
+            }
             console.log('PASS', app, 'showcase');
         }
     }

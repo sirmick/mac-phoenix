@@ -8,6 +8,7 @@ static Rect bounds = {0, 0, 316, 480};
 static Rect paper = {52, 23, 252, 456};
 static TEHandle note;
 static short page, selected, shelf;
+static Boolean finder;
 enum
 {
     BASIC,
@@ -27,7 +28,7 @@ typedef struct
 {
     const char *name, *hint, *path;
 } Entry;
-static const Entry items[] = {
+static Entry items[] = {
     {"Note Pad", "Write a note", NULL},
     {"NIH Image", "File > Open Orbit.tif", "MacPhoenix:Applications:Image:NIH Image 1.62"},
     {"Files", "Browse the disk", "MacPhoenix:System Folder:Files"},
@@ -218,6 +219,12 @@ static void draw(void)
                 lines[1] = "See Documents > Read Me for freeware and trial terms.";
                 lines[3] = "In SoundApp, choose File > Play and select Chimes.wav.";
             }
+            if (finder)
+            {
+                lines[0] = "MacPhoenix Desk running on System 7.5.3 with Finder.";
+                lines[1] = "In BBEdit Lite, open Documents > Read Me for trial terms.";
+                lines[7] = "Close this window to return to the Finder.";
+            }
             for (int i = 0; i < 9; i++)
                 text(20, 63 + 22 * i, lines[i], 3, 12, 0);
         }
@@ -342,15 +349,23 @@ int main(void)
     FSSpec guide;
     if (FSMakeFSSpec(0, 0, "\pMacPhoenix:Documents:Read Me", &guide) == noErr)
         shelf = APPS;
+    finder = FSMakeFSSpec(0, 0, "\pMacPhoenix:System Folder:Finder", &guide) == noErr;
+    if (finder)
+        items[2] = (Entry){"SimpleText", "Write a document", "MacPhoenix:SimpleText"};
     MenuHandle menu = NewMenu(128, "\pDesk");
-    AppendMenu(menu, "\pNote Pad;NIH Image;Files;GnuChessMac;MacGnuGo;About");
+    if (finder)
+        AppendMenu(menu, "\pNote Pad;NIH Image;SimpleText;GnuChessMac;MacGnuGo;About");
+    else
+        AppendMenu(menu, "\pNote Pad;NIH Image;Files;GnuChessMac;MacGnuGo;About");
     if (shelf != BASIC)
         AppendMenu(menu, "\pBBEdit Lite;MathPad;SoundApp;Disinfectant;Scarab of RA;Bolo;Moria;Continuum");
+    if (finder)
+        AppendMenu(menu, "\pQuit/Q");
     InsertMenu(menu, 0);
     DrawMenuBar();
     Rect r = bounds;
     OffsetRect(&r, (qd.screenBits.bounds.right - 480) / 2, (qd.screenBits.bounds.bottom - 316) / 2 + 12);
-    win = NewCWindow(NULL, &r, "\pMacPhoenix", true, noGrowDocProc, (WindowPtr)-1, false, 0);
+    win = NewCWindow(NULL, &r, "\pMacPhoenix", true, noGrowDocProc, (WindowPtr)-1, finder, 0);
     if (!win)
         return 1;
     SetPort(win);
@@ -380,8 +395,17 @@ int main(void)
                     if (page != HOME)
                         openItem(0);
                     if (page == HOME)
+                    {
+                        if (finder && choice == CountMItems(menu))
+                            return 0;
                         openItem(choice - 1);
+                    }
                 }
+            }
+            else if (finder && part == inGoAway && w == win && TrackGoAway(win, e.where))
+            {
+                if (page != NOTES || save())
+                    return 0;
             }
             else if (part == inDrag && w == win)
                 DragWindow(win, e.where, &qd.screenBits.bounds);
@@ -435,6 +459,12 @@ int main(void)
         else if (e.what == keyDown || e.what == autoKey)
         {
             char c = e.message & 255;
+            if (finder && (e.modifiers & cmdKey) && c == 'q')
+            {
+                if (page != NOTES || save())
+                    return 0;
+                continue;
+            }
             if (page == HOME)
             {
                 if (c == 13)
