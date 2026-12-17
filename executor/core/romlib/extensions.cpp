@@ -12,6 +12,7 @@
  * exists. tools/macdecode/inits.yaml says which extensions need what.
  */
 #include <base/common.h>
+#include <base/trapglue.h>
 #include <FileMgr.h>
 #include <AliasMgr.h>
 #include <MemoryMgr.h>
@@ -38,6 +39,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -192,7 +194,26 @@ void call_init(Handle h, bool aini = false)
     if(aini)
         EM_D0 = 0;
     EM_A0 = ptr_to_longint(h);
+    // Attribute trap changes to the INIT/AINI logged just above this call.
+    // Compare guest pointers only within a run. Report stable trap numbers.
+    static const bool trace = std::getenv("EXECUTOR_BOOT_TRACE") != nullptr;
+    std::vector<TrapTableEntry> before;
+    if(trace)
+    {
+        before.reserve(NOSENTRIES + NTOOLENTRIES);
+        before.insert(before.end(), ostraptable, ostraptable + NOSENTRIES);
+        before.insert(before.end(), tooltraptable, tooltraptable + NTOOLENTRIES);
+    }
     execute68K(US_TO_SYN68K(*h));
+    if(trace)
+    {
+        for(int i = 0; i < NOSENTRIES; ++i)
+            if(before[i].raw != ostraptable[i].raw)
+                fprintf(stderr, "[boot] trap OS %02x\n", i);
+        for(int i = 0; i < NTOOLENTRIES; ++i)
+            if(before[NOSENTRIES + i].raw != tooltraptable[i].raw)
+                fprintf(stderr, "[boot] trap Toolbox %03x\n", i);
+    }
     for(int i = 0; i < 8; i++)
         EM_DREG(i) = d[i];
     for(int i = 0; i < 7; i++)

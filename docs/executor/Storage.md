@@ -166,11 +166,53 @@ on copies with committed overlay blocks applied found the blessing intact,
 matching bitmap and free-block counts, and readable catalogs and document
 data via hfsutils. These checks do not constitute a full filesystem audit.
 
-**Open before promotion.** Desktop quit flushes volumes. 7.6.1 showed
-the same improper-shutdown warning on restart in both modes. Test Finder's
-own Shut Down, a changed user preference and desktop state across restart.
-Check the remaining trap ownership and ROM probe comparisons with the
-differential harness. Keep sideload as the default.
+### S1 acceptance checks · 17 December 2026
+
+The paired test now records OS and Toolbox trap slots changed during
+each INIT and AINI. Both paths produced the same sequence by extension
+and ID, including repeated patches to the same slot. 7.6.1 had 66 changes
+across 56 slots, 8.6 had 29 across 25. This identifies the initializer
+during which each change occurred. It does not trace later runtime patches.
+
+**ROM comparison.** Used the committed [differential probes](DiffTest.md)
+and hash-matched ROM references. No live ROM run or expected-list changes.
+For each mode use fresh boot and probe images. Create a disposable 8 MiB
+HFS disk named Host with hfsutils, install the MacBinary with `hcopy -m`,
+mount with `--disk`, and launch with the desktop `--request "launch Host:NAME"`.
+This exercises HFS without exposing a host directory. After desktop flush,
+read the output from a copy with committed XOVL blocks applied. Verify
+`DONE 0` before comparing.
+
+- 7.6.1, `mman68k.bin` as `mman68k`. Both `mman.txt` outputs matched
+  the Quadra 650 7.6.1 reference exactly after line-ending normalization
+  and removal of the reference header.
+- 8.6 with PowerPC preferred, `sysPPC.bin` as `MacPhoenixSuite` (the
+  runner's name is observable in the process results). Compared `sys.txt`
+  with `sys-g3-8.6.txt` via `tools/difftest/run.py`'s compare function.
+  Direct had 367 reference lines, 59 expected differences, zero unexpected,
+  missing or extra. Sideload returned −43 for `folder.prnt` and lacked
+  its name. Direct resolved PrintMonitor Documents as on the G3.
+
+**Finder checks.** On 7.6.1, change the Macintosh HD window to View >
+by Name, then use Special > Shut Down. On 8.6, uncheck Edit > Preferences >
+Spring-loaded folders, close Preferences, and try Special > Shut Down.
+In separate paired runs drag the startup disk into the middle of the
+desktop, create a desktop folder named saves and repeat the exit sequence.
+Start a new process with the same image path and data directory.
+
+- Direct retained the list view on 7.6.1 and the unchecked preference on
+  8.6. Both modes on both systems restored the new folder and placed the
+  startup disk back at the right edge. Exact icon position did not persist.
+- 7.6.1 reached Quit All and ShutDwnPower with exit status 0. Finder still
+  warned about an improper shutdown on next boot in both modes.
+- 8.6 Finder returned −1708 on Shut Down in both modes. Dismiss the alert
+  and close the desktop window to flush. Successful persistence on 8.6
+  was verified through that path only.
+
+**Decision.** Keep direct boot experimental. No storage-specific regression
+was identified in these checks. Clean shutdown remains open before promotion.
+Investigate the shared Apple event and shutdown paths separately with approval.
+Keep the warnings visible and retain sideload as the default.
 
 ## S2 · Complete the volume model
 

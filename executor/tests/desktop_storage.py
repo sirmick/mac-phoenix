@@ -66,9 +66,10 @@ def boot(version, mode, restart=False):
             check(re.search(r"version [1-9]\d*, [1-9]\d* blocks", text), "empty overlay")
         check("request " + marker + ": 0" in text, log)
     lines = text.split("\n")
-    maps = [s for s in lines if s.startswith(("[boot] stage", "[boot] map", "[boot] packs",
+    maps = [s for s in lines if s.startswith(("[boot] stage", "[boot] map", "[boot] packs", "[boot] trap",
                                               "[Executor] extension ", "[Executor] components:"))]
     check(sum(s.startswith("[boot] stage") for s in maps) == 3, "missing startup stage")
+    check(any(s.startswith("[boot] trap ") for s in maps), "no extension trap changes traced")
     resources = {s for s in lines if s.startswith("[boot] system ")}
     check(any(" builtin " in s for s in resources), "no substitutions traced")
     return info[2], maps, resources
