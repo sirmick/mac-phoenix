@@ -4,6 +4,7 @@
 
 //#define DEBUG
 
+#include <res/boot_trace.h>
 #include <base/common.h>
 
 #include <QuickDraw.h>
@@ -85,6 +86,7 @@ void Executor::executor_main()
        They chain onto jGNEFilter, so its end is in place first. */
     LM(jGNEFilter) = (ProcPtr)&stub_GNEFilterEnd;
     ROMlib_load_extensions();
+    trace_boot_maps("extensions");
 
     /* ROMlib_WriteWhen(WriteInOSEvent); */
 

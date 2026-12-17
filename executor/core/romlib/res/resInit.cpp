@@ -4,6 +4,7 @@
 
 /* Forward declarations in ResourceMgr.h (DO NOT DELETE THIS LINE) */
 
+#include <res/boot_trace.h>
 #include <base/common.h>
 
 #include <ResourceMgr.h>
@@ -159,6 +160,7 @@ INTEGER Executor::C_InitResources()
     */
 
     ROMlib_set_appearance();
+    trace_boot_maps("resources");
 
     return LM(SysMap);
 }

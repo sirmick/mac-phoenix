@@ -33,6 +33,7 @@
  *   resize WxH       the Mac's screen at that size, live
  *   scale N          the Mac drawn at N times its size, live
  */
+#include <res/boot_trace.h>
 #include "internal.h"
 
 #include <rsys/displaymode.h>
@@ -264,6 +265,7 @@ std::optional<std::string> request(const std::string &op, const std::string &arg
         reply = std::to_string(launch(arg));
     else if(op == "volumes")
     {
+        trace_boot_maps("idle");
         reply = "[";
         for(HVCB *v = (HVCB *)LM(VCBQHdr).qHead; v; v = (HVCB *)v->qLink)
             reply += (reply.size() > 1 ? "," : "") + json_string(pstring((const unsigned char *)v->vcbVN));
