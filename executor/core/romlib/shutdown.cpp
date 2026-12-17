@@ -5,6 +5,9 @@
 
 #include <base/common.h>
 
+#include <base/cpu.h>
+#include <algorithm>
+#include <vector>
 #include <cstdio>
 #include <cstdlib>
 #include <unistd.h>
@@ -19,15 +22,31 @@
 
 using namespace Executor;
 
+// System 7.5 registers a driver-stage procedure to remove Shutdown Check.
+// Executor closes the drivers and volumes together in ROMlib_OurClose.
+// Only this stage is supported. Run it while the file system is available.
+static std::vector<ProcPtr> driver_procs;
+
+static void shutdown_drivers()
+{
+    while(!driver_procs.empty())
+    {
+        ProcPtr proc = driver_procs.back();
+        driver_procs.pop_back();
+        EM_D0 = sdOnDrivers;
+        execute68K(US_TO_SYN68K(proc));
+    }
+}
+
 /* MacPhoenix: power off ends the machine, every process with it (with
-   several processes, ExitToShell would only end the caller). Shutdown
-   procs are not run (ShutDwnInstall is unimplemented). Resource files are
+   several processes, ExitToShell would only end the caller). Resource files are
    closed (changed maps written) and every volume unmounted, as ExitToShell
    does: a DOS disk's file system writes back, HFS volumes are flushed.
    The other processes' resource files are written first, as their
    ending would. */
 void Executor::C_ShutDwnPower()
 {
+    shutdown_drivers();
     ROMlib_update_other_processes_resource_files();
     CloseResFile(0);
     ROMlib_OurClose();
@@ -46,6 +65,7 @@ void Executor::C_ShutDwnPower()
    it starts the child again, as a ROM machine reboots. */
 void Executor::C_ShutDwnStart()
 {
+    shutdown_drivers();
     ROMlib_update_other_processes_resource_files();
     CloseResFile(0);
     ROMlib_OurClose();
@@ -57,12 +77,14 @@ void Executor::C_ShutDwnStart()
 
 void Executor::C_ShutDwnInstall(ProcPtr shutdown_proc, int16_t flags)
 {
-    /* #warning "ShutDwnInstall unimplemented" */
-    warning_unimplemented("");
+    if(shutdown_proc && (flags & sdOnDrivers))
+        driver_procs.push_back(shutdown_proc);
+    if(flags & ~sdOnDrivers)
+        warning_unimplemented("");
 }
 
 void Executor::C_ShutDwnRemove(ProcPtr shutdown_proc)
 {
-    /* #warning "ShutDwnRemove unimplemented" */
-    warning_unimplemented("");
+    driver_procs.erase(std::remove(driver_procs.begin(), driver_procs.end(), shutdown_proc),
+                       driver_procs.end());
 }
