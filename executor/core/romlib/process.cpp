@@ -381,7 +381,19 @@ static void load_switch_list()
         if(!len)
             break;
         uint32_t addr = data[i + 2] << 24 | data[i + 3] << 16 | data[i + 4] << 8 | data[i + 5];
-        lm_ranges.push_back({ addr, len });
+        // The desk scrap lives in the system heap. Keep its ScrapStuff
+        // and filename ($960..$97F) shared when switching applications,
+        // including when loading the initial low memory for a new one.
+        uint32_t end = addr + len;
+        if(addr < 0x980 && end > 0x960)
+        {
+            if(addr < 0x960)
+                lm_ranges.push_back({ addr, uint16_t(0x960 - addr) });
+            if(end > 0x980)
+                lm_ranges.push_back({ 0x980, uint16_t(end - 0x980) });
+        }
+        else
+            lm_ranges.push_back({ addr, len });
     }
     lm_ranges.push_back({ 0x2AA, 4 }); /* ApplZone */
     lm_ranges.push_back({ 0x130, 4 }); /* ApplLimit */
