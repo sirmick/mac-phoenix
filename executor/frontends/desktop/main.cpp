@@ -1,7 +1,7 @@
 /*
  * main.cpp - Executor as a desktop application (README.md).
  *
- *   executor-desktop [--data DIR] [--system IMAGE] [--disk IMAGE]... [--ppc]
+ *   executor-desktop [--data DIR] [--system IMAGE [--direct-system]] [--disk IMAGE]... [--ppc]
  *                    [--size WxH] [--scale N] [--ram MB] [--depth BPP]
  *                    [--screenshot PNG [--screenshot-delay S] [--quit]]
  *                    [--timeout S] [--request "OP ARG"]... [APP]
@@ -105,7 +105,7 @@ int main(int argc, char **argv)
     /* the command line: ours, and this run's settings */
     QStringList args = app.arguments().mid(1);
     QString data, system;
-    bool systemSet = false;
+    bool systemSet = false, direct = false;
     QStringList disks;
     bool disksSet = false;
     Automation automation;
@@ -118,6 +118,8 @@ int main(int argc, char **argv)
         auto next = [&] { return i + 1 < args.size() ? args[++i] : QString(); };
         if(a == "--data")
             data = next();
+        else if(a == "--direct-system")
+            direct = true;
         else if(a == "--system")
             system = next(), systemSet = true;
         else if(a == "--disk" || a == "--cdrom")
@@ -154,7 +156,7 @@ int main(int argc, char **argv)
             crashTest = crashTestHeap = true;
         else if(a == "--help" || a == "-h")
         {
-            printf("executor-desktop [--data DIR] [--system IMAGE] [--disk IMAGE]... [--ppc] [--size WxH]\n"
+            printf("executor-desktop [--data DIR] [--system IMAGE [--direct-system]] [--disk IMAGE]... [--ppc] [--size WxH]\n"
                    "                 [--scale N] [--ram MB] [--depth BPP] [--screenshot PNG\n"
                    "                 [--screenshot-delay S] [--quit]] [--timeout S]\n"
                    "                 [--request \"OP ARG\"]... [--console] [APP]\n");
@@ -165,13 +167,31 @@ int main(int argc, char **argv)
         else
             passThrough << a;
     }
+    if(direct)
+    {
+        system = QFileInfo(system).absoluteFilePath();
+        if(data.isEmpty() || !systemSet || !QFileInfo(system).isFile() || Disks::isCD(system)
+           || system.contains(';')
+#ifndef _WIN32
+           || system.contains(':')
+#endif
+        )
+        {
+            fprintf(stderr, "[desktop] --direct-system requires --data DIR and --system HFS_IMAGE\n");
+            return 2;
+        }
+        data += "/direct-system"; // keep experimental overlays apart from normal sessions
+    }
     if(data.isEmpty())
         data = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     data = QFileInfo(data).absoluteFilePath();
     QDir().mkpath(data + "/logs");
 
     QString logFile = data + "/logs/executor-" + QDate::currentDate().toString("yyyy-MM-dd") + ".log";
-    LogCapture::instance().start(logFile);
+    // Direct boot is a CLI experiment. Keep diagnostics synchronous so a
+    // rejected boot image cannot lose its last line in the Log view pipe.
+    if(!direct)
+        LogCapture::instance().start(logFile);
     fprintf(stderr, "[desktop] Executor %s on %s (%s), started %s\n", EXECUTOR_VERSION,
             QSysInfo::prettyProductName().toLocal8Bit().constData(),
             QSysInfo::currentCpuArchitecture().toLocal8Bit().constData(),
@@ -219,7 +239,13 @@ int main(int argc, char **argv)
             continue;
         add(Disks::isCD(d) ? "--cdrom" : "--disk");
         add(d);
-        if(diskLibrary.additionsFor(d, system))
+        bool additions = diskLibrary.additionsFor(d, system);
+        if(direct && (QFileInfo(d) == QFileInfo(system) || additions))
+        {
+            fprintf(stderr, "[desktop] duplicate boot image or unsupported System additions\n");
+            return 2;
+        }
+        if(additions)
             add("--additions"), add(d);
         mountedNow << d;
     }
@@ -253,21 +279,38 @@ int main(int argc, char **argv)
     session::Options o = session::parse_args((int)sargv.size(), sargv.data());
     executor_host::Config &c = o.config;
 
+    c.direct_system = direct;
+    if(direct && (!o.additions.empty() || !c.app.empty()))
+    {
+        fprintf(stderr, "[desktop] direct startup requires Finder without System additions\n");
+        return 2;
+    }
+
     /* Disk images are writable, their changes in overlays (the opener:
        hfs/image_io.h, host/overlay.h), the images never written; the
-       System's image mounted too, locked, unless it's in the Mac as a
+       System's image mounted too, locked unless direct or present as a
        disk of its own; CDs locked, no overlay. */
     QDir().mkpath(data + "/overlays");
-    Executor::image_io::set_opener([data](const std::string &path, bool writable)
+    Executor::image_io::set_opener([data, direct](const std::string &path, bool writable)
                                        -> std::unique_ptr<Executor::image_io::File> {
         QString p = QString::fromStdString(path);
         QString overlay = Disks::overlayPath(data, p);
-        if(overlay.isEmpty() || !QFileInfo(p).isFile())
+        std::unique_ptr<executor_host::Overlay> o;
+        std::string err = "no overlay for this image";
+        if(!overlay.isEmpty() && QFileInfo(p).isFile())
+            o = executor_host::Overlay::open(path, overlay.toStdString(), writable, &err);
+        else if(!direct || !writable)
             return nullptr;
-        std::string err;
-        auto o = executor_host::Overlay::open(path, overlay.toStdString(), writable, &err);
         if(!o)
+        {
             fprintf(stderr, "[desktop] %s: %s\n", path.c_str(), err.c_str());
+            if(direct && writable)
+            {
+                // A null opener result falls back to writes on the original.
+                fflush(stderr);
+                std::_Exit(2);
+            }
+        }
         else
             fprintf(stderr, "[desktop] %s%s: changes in %s (version %u, %zu blocks)\n", path.c_str(),
                     writable ? "" : " (locked)", overlay.toLocal8Bit().constData(), o->version(), o->blocks());
@@ -275,7 +318,9 @@ int main(int argc, char **argv)
     });
     c.writable_images = true;
     Executor::ROMlib_ejectable_images = true;
-    if(!system.isEmpty() && !mountedNow.contains(system))
+    if(direct)
+        c.disks.push_back(o.system_image);
+    else if(!system.isEmpty() && !mountedNow.contains(system))
         c.locked_disks.push_back(system.toStdString());
     c.unimplemented_log = (data + "/unimplemented.log").toStdString();
     c.open_transport = true;

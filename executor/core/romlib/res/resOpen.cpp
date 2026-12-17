@@ -6,6 +6,8 @@
 
 #include <base/common.h>
 #include <ResourceMgr.h>
+#include <ToolboxEvent.h>
+#include <Package.h>
 #include <MemoryMgr.h>
 #include <FileMgr.h>
 
@@ -267,6 +269,12 @@ void Executor::trace_boot_maps(const char *stage)
     if(!tracing_boot())
         return;
     fprintf(stderr, "[boot] stage %s\n", stage);
+    unsigned packs = 0;
+    for(unsigned i = 0; i < std::size(LM(AppPacks)); ++i)
+        if(LM(AppPacks)[i])
+            packs |= 1u << i;
+    fprintf(stderr, "[boot] packs %02x patched GetResource=%d GetNextEvent=%d WaitNextEvent=%d\n",
+            packs, GetResource.isPatched(), GetNextEvent.isPatched(), WaitNextEvent.isPatched());
     for(auto m = (resmaphand)LM(TopMapHndl); m; m = (resmaphand)(*m)->nextmap)
     {
         OSErr err;

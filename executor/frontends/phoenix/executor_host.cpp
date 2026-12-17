@@ -52,6 +52,8 @@ int run(const Config& c)
     // setenv() would race getenv() on the host's IPC thread.
     auto& paths = ROMlib_path_overrides;
     paths.clear();
+    if(c.direct_system)
+        paths["DirectSystem"] = ROMlib_fixed_image;
     Executor::traps::unimplemented_log_path = c.unimplemented_log;
     if(!c.data_dir.empty())
     {
@@ -85,7 +87,7 @@ int run(const Config& c)
     // so the host root must never be one.
     ROMlib_local_volume_roots.clear();
     ROMlib_local_volume_names.clear();
-    if(!c.data_dir.empty())
+    if(!c.direct_system && !c.data_dir.empty())
         ROMlib_local_volume_roots.push_back(c.data_dir);
     for(const auto& f : c.shared_folders)
         ROMlib_local_volume_roots.push_back(f);

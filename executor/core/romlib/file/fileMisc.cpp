@@ -369,6 +369,57 @@ static void MountMacVolumes(std::string macVolumes)
     futzwithdosdisks();
 }
 
+// Match by image identity, even when an application disk was mounted first.
+static void init_image_system(const std::string &image)
+{
+    auto fail = [&](const char *reason) {
+        fprintf(stderr, "Direct System %s: %s\n", image.c_str(), reason);
+        // Startup runs on the Toolbox thread. Do not tear down Qt on it.
+        fflush(stderr);
+        std::_Exit(1);
+    };
+    HVCB *boot = nullptr;
+    for(auto d = (DrvQEl *)LM(DrvQHdr).qHead; d; d = (DrvQEl *)d->qLink)
+    {
+        auto extra = (DrvQExtra *)((char *)d - sizeof(LONGINT));
+        if(!extra->devicename || image != (const char *)extra->devicename)
+            continue;
+        for(auto v = (HVCB *)LM(VCBQHdr).qHead; v; v = (HVCB *)v->qLink)
+            if(v->vcbDrvNum == d->dQDrive && v->vcbFndrInfo[0])
+            {
+                if(boot)
+                    fail("multiple blessed volumes");
+                boot = v;
+            }
+    }
+    if(!boot)
+        fail("no mounted blessed volume");
+    if(boot->vcbAtrb & (VSOFTLOCKBIT | VHARDLOCKBIT))
+        fail("volume is locked");
+
+    auto require_file = [&](const char *name, bool finder)
+    {
+        CInfoPBRec pb{};
+        Str255 file;
+        str255_from_c_string(file, name);
+        pb.hFileInfo.ioNamePtr = file;
+        pb.hFileInfo.ioVRefNum = boot->vcbVRefNum;
+        pb.hFileInfo.ioDirID = boot->vcbFndrInfo[0];
+        if(PBGetCatInfo(&pb, false) != noErr || (pb.hFileInfo.ioFlAttrib & ATTRIB_ISADIR)
+           || (finder && pb.hFileInfo.ioFlFndrInfo.fdType != "FNDR"_4))
+            fail(finder ? "missing or invalid Finder" : "missing System");
+    };
+    require_file("System", false);
+    require_file("Finder", true);
+    WDPBRec wd{};
+    wd.ioVRefNum = boot->vcbVRefNum;
+    wd.ioWDProcID = "unix"_4;
+    wd.ioWDDirID = boot->vcbFndrInfo[0];
+    if(PBOpenWD(&wd, false) != noErr)
+        fail("cannot open blessed folder");
+    LM(BootDrive) = wd.ioVRefNum;
+}
+
 void Executor::InitSystemFolder(std::string systemFolder)
 {
     CInfoPBRec cpb;
@@ -458,12 +509,15 @@ void Executor::InitPaths()
         }
     };
 
-    fs::create_directories(systemFolder);
-    fs::create_directories(systemFolder / "Preferences");
-    ensureFile(systemFolder / "System");
-    ensureFile(systemFolder / "Browser");
-    ensureFile(systemFolder / "Printer");
-    ensureFile(systemFolder / "godata.sav");
+    if(!ROMlib_path_overrides.count("DirectSystem"))
+    {
+        fs::create_directories(systemFolder);
+        fs::create_directories(systemFolder / "Preferences");
+        ensureFile(systemFolder / "System");
+        ensureFile(systemFolder / "Browser");
+        ensureFile(systemFolder / "Printer");
+        ensureFile(systemFolder / "godata.sav");
+    }
     ensureFile(ROMlib_PrintDef);
     ensureFile(ROMlib_PrintersIni);
     fs::create_directories(ROMlib_ConfigurationFolder);
@@ -524,11 +578,17 @@ void Executor::ROMlib_fileinit() /* INTERNAL */
 
     parse_offset_file();
     ROMlib_hfsinit();
-    MountLocalVolumes();
+    auto direct = ROMlib_path_overrides.find("DirectSystem");
+    // An empty LocalVolume list normally exports the entire host.
+    if(direct == ROMlib_path_overrides.end() || !ROMlib_local_volume_roots.empty())
+        MountLocalVolumes();
 
     MountMacVolumes(ROMlib_MacVolumes);
 
-    InitSystemFolder(ROMlib_SystemFolder);
+    if(direct != ROMlib_path_overrides.end())
+        init_image_system(direct->second);
+    else
+        InitSystemFolder(ROMlib_SystemFolder);
 }
 
 fcbrec *

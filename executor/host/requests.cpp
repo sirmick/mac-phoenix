@@ -22,10 +22,12 @@
  *   mount-cd PATH    the same, a CD: locked (ROMlib_locked_images, as --cdrom)
  *   eject PATH       a disk image's volumes unmounted through _UnmountVol
  *                    (fBsyErr: in use)
+ *   boot-info        verify BootDrive and FindFolder at Finder idle, report Gestalt values
  *   volumes          the volumes mounted: their names
  *   flush            every volume's changes written out (FlushVol), as
  *                    before a shutdown: a native front end about to quit
  *                    (frontends/desktop); the count flushed
+ *   verify-touch VOL:NAME  read back a touch request after restart, return its OSErr
  *   touch VOL:NAME   a small file written there (made if it isn't) and the
  *                    volume flushed: a write to a disk image the front
  *                    end can check (executor/tests/desktop_finder.sh); the
@@ -33,11 +35,12 @@
  *   resize WxH       the Mac's screen at that size, live
  *   scale N          the Mac drawn at N times its size, live
  */
-#include <res/boot_trace.h>
 #include "internal.h"
 
 #include <rsys/displaymode.h>
 
+#include <AliasMgr.h>
+#include <Gestalt.h>
 #include <ControlMgr.h>
 #include <DialogMgr.h>
 #include <FileMgr.h>
@@ -263,9 +266,29 @@ std::optional<std::string> request(const std::string &op, const std::string &arg
     }
     else if(op == "launch")
         reply = std::to_string(launch(arg));
+    else if(op == "boot-info")
+    {
+        WDPBRec wd{};
+        wd.ioVRefNum = LM(BootDrive);
+        GUEST<INTEGER> vol;
+        GUEST<LONGINT> dir;
+        if(PBGetWDInfo(&wd, false) != noErr
+           || FindFolder(-32768, kSystemFolderType, false, &vol, &dir) != noErr
+           || vol != wd.ioWDVRefNum || dir != wd.ioWDDirID)
+            return "invalid System Folder";
+        if(FindFolder(-32768, kPreferencesFolderType, false, &vol, &dir) != noErr
+           || vol != wd.ioWDVRefNum || dir == wd.ioWDDirID)
+            return "invalid Preferences";
+        reply = "folder=" + std::to_string(wd.ioWDDirID);
+        for(auto selector : {"sysv"_4, "proc"_4, "cput"_4})
+        {
+            GUEST<LONGINT> value;
+            auto err = Gestalt(selector, &value);
+            reply += " " + std::to_string(err ? (int)err : (int)value);
+        }
+    }
     else if(op == "volumes")
     {
-        trace_boot_maps("idle");
         reply = "[";
         for(HVCB *v = (HVCB *)LM(VCBQHdr).qHead; v; v = (HVCB *)v->qLink)
             reply += (reply.size() > 1 ? "," : "") + json_string(pstring((const unsigned char *)v->vcbVN));
@@ -275,6 +298,8 @@ std::optional<std::string> request(const std::string &op, const std::string &arg
         reply = std::to_string(mount_image(arg));
     else if(op == "mount-additions")
     {
+        if(ROMlib_path_overrides.count("DirectSystem"))
+            return std::to_string(paramErr);
         add_to_system(arg, true);
         reply = std::to_string(mount_image(arg));
     }
@@ -293,7 +318,7 @@ std::optional<std::string> request(const std::string &op, const std::string &arg
                 n++;
         reply = std::to_string(n);
     }
-    else if(op == "touch")
+    else if(op == "touch" || op == "verify-touch")
     {
         /* names and data in the system heap: guest-addressable */
         StringPtr name = (StringPtr)NewPtrSysClear(256);
@@ -307,22 +332,37 @@ std::optional<std::string> request(const std::string &op, const std::string &arg
         }
         name[0] = (uint8_t)std::min<size_t>(arg.size(), 255);
         memcpy(name + 1, arg.data(), name[0]);
-        memcpy(data, text, sizeof text - 1);
-        OSErr err = HCreate(0, 0, name, "ttxt"_4, "TEXT"_4);
+        bool verify = op == "verify-touch";
+        OSErr err = verify ? noErr : HCreate(0, 0, name, "ttxt"_4, "TEXT"_4);
         GUEST<INTEGER> ref;
         if(err == noErr || err == dupFNErr)
-            err = HOpenDF(0, 0, name, fsRdWrPerm, &ref);
+            err = HOpenDF(0, 0, name, verify ? fsRdPerm : fsRdWrPerm, &ref);
         if(err == noErr)
         {
             GUEST<LONGINT> count = sizeof text - 1;
-            err = FSWrite(ref, &count, data);
+            if(verify)
+            {
+                GUEST<LONGINT> length;
+                err = GetEOF(ref, &length);
+                if(err == noErr && length != count)
+                    err = ioErr;
+                if(err == noErr)
+                    err = FSRead(ref, &count, data);
+                if(err == noErr && (count != sizeof text - 1 || memcmp(data, text, sizeof text - 1)))
+                    err = ioErr;
+            }
+            else
+            {
+                memcpy(data, text, sizeof text - 1);
+                err = FSWrite(ref, &count, data);
+            }
             OSErr closed = FSClose(ref);
             if(err == noErr)
                 err = closed;
         }
         /* the volume: the name up to its first colon */
         size_t colon = arg.find(':');
-        if(err == noErr && colon != std::string::npos)
+        if(!verify && err == noErr && colon != std::string::npos)
         {
             name[0] = (uint8_t)(colon + 1);
             err = FlushVol(name, 0);

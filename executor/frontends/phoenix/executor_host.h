@@ -23,6 +23,7 @@ struct Config
 
     // Executor's own files (System Folder, Configuration, cnid map).
     std::string data_dir;
+    bool direct_system = false; // desktop experiment, boot from ROMlib_fixed_image
     // Selectors and functions a session called that Executor lacks: each
     // "[unimplemented]" log line is also appended here, with the date, so
     // the list grows across sessions. Empty: the log only.

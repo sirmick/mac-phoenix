@@ -94,7 +94,14 @@ void Executor::executor_main()
     memcpy(LM(FinderName) + 1, BROWSER_NAME, LM(FinderName)[0]);
 
     CountAppFiles(&mess, out(count));
-    if(count > 0)
+    if(!count && ROMlib_path_overrides.count("DirectSystem"))
+    {
+        str255_from_c_string(thefile.fName, "Finder");
+        str255assign(LM(FinderName), thefile.fName);
+        thefile.vRefNum = LM(BootDrive);
+        fName = thefile.fName;
+    }
+    else if(count > 0)
     {
         GetAppFiles(1, &thefile);
     

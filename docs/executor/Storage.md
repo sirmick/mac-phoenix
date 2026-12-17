@@ -114,6 +114,64 @@ throwaway writable raw HFS image, no compression and no new network code.
 material difference before changing persistence. If blocked, retain the
 reproducer and sideload path. Compression can be evaluated independently.
 
+### Native experiment · 17 December 2026
+
+The desktop accepts `--direct-system` with an explicit `--system IMAGE`
+and `--data DIR`. Use a disposable raw HFS copy. The experiment isolates
+settings and XOVL files under `DIR/direct-system`. Omit the switch to return
+to sideload. Capture stderr for direct mode. It bypasses the asynchronous
+Qt Log view so startup failures reach the terminal before exit.
+Start Finder, then open applications inside the Mac. System
+Folder additions are out of scope for this experiment. Nothing has been
+migrated. The browser and MacPhoenix child still use the previous path.
+
+Run the [paired desktop check](../../executor/tests/desktop_storage.py)
+from the repository root. It retains the copies, screenshots and logs
+under a new private directory on each run.
+
+```sh
+cmake --build build --target executor-desktop -j4
+python3 executor/tests/desktop_storage.py build/executor-desktop \
+    ~/storage/web-library private/storage
+```
+
+The test uses 128 MiB, 800×600 at 1×, 8-bit 7.6.1 on MAME 68k and
+32-bit 8.6 with PowerPC preferred. It prints SHA-256 for the build and
+fixtures. Set `EXECUTOR_BOOT_TRACE=1` and request `--request boot-info`
+for individual runs. The trace records System-map loads before dispatch
+(type in hex, signed ID, source, length and FNV-1a fingerprint).
+It compares map order, package occupancy, three trap patch flags, extension
+and component logs, and Gestalt sysv/proc/cput. Finder event timing varies.
+
+| Observed | 7.6.1 | 8.6 |
+| --- | --- | --- |
+| Shared System resource keys with matching source, size and fingerprint | 154 | 192 |
+| Additional loads | CDEF 0 in sideload | None |
+| Direct BootDrive folder and FindFolder System ID | 18 | 18 |
+| Direct mounted volumes | Macintosh HD | Macintosh HD |
+
+The 7.6.1 reference had a hidden executor window. Its extra builtin CDEF 0
+load occurred after extensions. The direct desktop lacks that volume.
+All other observed resource keys matched, including decompressor payloads.
+The test reads a marker in Preferences after restarting the process.
+Both base images remained byte-identical and no host System Folder appeared.
+A separate run mounted Utilities first and still selected the correct
+startup folder. The idle trace runs on Finder's own event call because
+Folder Actions can receive the first automation request on 8.6.
+
+Separately, SimpleText saved a document called `proof` with `hello mick`
+and reopened it via File > Open after a fresh desktop process on each OS.
+7.6.1 has SimpleText at the root, 8.6 in Applications. Independent checks
+on copies with committed overlay blocks applied found the blessing intact,
+matching bitmap and free-block counts, and readable catalogs and document
+data via hfsutils. These checks do not constitute a full filesystem audit.
+
+**Open before promotion.** Desktop quit flushes volumes. 7.6.1 showed
+the same improper-shutdown warning on restart in both modes. Test Finder's
+own Shut Down, a changed user preference and desktop state across restart.
+Check the remaining trap ownership and ROM probe comparisons with the
+differential harness. Keep sideload as the default.
+
 ## S2 · Complete the volume model
 
 - Generate a small blessed HFS image from Executor's built-in System and
