@@ -67,6 +67,7 @@ class HfsVolume:
                 fid = struct.unpack(">I", data[20:24])[0]
                 self.files[fid] = {"parent": parent, "name": name, "type": data[4:8], "creator": data[8:12],
                                    "flags": struct.unpack(">H", data[12:14])[0],
+                                   "data": (self._extents(data[74:86]), struct.unpack(">I", data[26:30])[0]),
                                    "rsrc": (self._extents(data[86:98]), struct.unpack(">I", data[36:40])[0])}
 
     def _find_volume(self):
@@ -141,6 +142,10 @@ class HfsVolume:
     def paths(self):
         out = {self.path_of(p, n) for p, n in self.dirs.values()}
         return out | {self.path_of(r["parent"], r["name"]) for r in self.files.values()}
+
+    def data_fork(self, rec, fid):
+        exts, size = rec["data"]
+        return self._fork(exts, size, fid, DATA)
 
     def resource_fork(self, rec, fid):
         exts, size = rec["rsrc"]

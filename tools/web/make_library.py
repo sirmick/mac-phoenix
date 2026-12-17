@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The site's library: boot disks and application disks for Executor's tab.
 
-    tools/web/make_library.py [OUT_DIR] [--images DIR] [--only NAME...] [--force]
+    tools/web/make_library.py [OUT_DIR] [--images DIR] [--only NAME...] [--force] [--manifests DIR]
 
 Makes every disk in DISKS below from the provisioned images (provisioning/
 build.py's, in ~/storage/images) into OUT_DIR (default ~/storage/web-library),
@@ -47,6 +47,7 @@ import tidy  # noqa: E402  (disk_audit.py's checks put right)
 sys.path.insert(0, str(HERE.parent / "macdecode"))
 from rsrc import Disk  # noqa: E402
 import disk_contents  # noqa: E402
+from additions_manifest import write_manifest  # noqa: E402
 CDS = HERE.parent.parent / "provisioning" / "cds.json"
 COVER_PX = 480
 
@@ -392,6 +393,7 @@ def main():
     ap.add_argument("--images", default="~/storage/images")
     ap.add_argument("--baked", default="~/storage/baked", help="the snapshots (provisioning/bake.py's)")
     ap.add_argument("--only", nargs="+", default=[])
+    ap.add_argument("--manifests", type=Path, help="also inventory final HFS additions in this directory")
     ap.add_argument("--force", action="store_true")
     args = ap.parse_args()
     out = Path(os.path.expanduser(args.out))
@@ -414,7 +416,10 @@ def main():
             make(d, images, out, baked)
         else:
             print(f"{img}: up to date")
-        new = json.dumps(record(d, out, img), indent=1, ensure_ascii=False) + "\n"
+        metadata = record(d, out, img)
+        if args.manifests and "boot" not in d:
+            write_manifest(img, metadata, args.manifests)
+        new = json.dumps(metadata, indent=1, ensure_ascii=False) + "\n"
         if not rec.exists() or rec.read_text() != new:
             rec.write_text(new)
 

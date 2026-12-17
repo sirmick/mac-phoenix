@@ -266,6 +266,60 @@ These include Claris XTND and Microsoft OLE. Only a subset is startup
 code. The first milestone needs a resolver and receipts. A graphical
 profile editor and interoperability with Apple's manager can come later.
 
+### S2 provisioning and read-only preflight · 17 December 2026
+
+Run `make_library.py` with `--manifests DIR` to inventory the final
+application images, including the effect of alias removal. For existing
+library images, the following example leaves the library unchanged.
+
+```sh
+work=$(mktemp -d)
+library="$HOME/storage/web-library"
+python3 tools/web/additions_manifest.py "$work" "$library"/*.img
+python3 tools/web/make_boot_disk.py "$HOME/storage/images/8.6.img" "$work/boot.img" \
+    --label 'Macintosh HD' --keep Applications:SimpleText --reserve-mib 80
+python3 tools/web/plan_additions.py "$work/boot.img" "$work/productivity.img.additions.json"
+python3 tests/test_system_additions.py
+```
+
+For the 7.6.1 cut use `--keep 'System Folder:Extensions:QuickTime™'`.
+The reserve is optional and defaults to zero. 80 MiB is a test setting.
+Both enlarged images passed the S1 paired boot and restart checks.
+
+Manifest v1 treats each disk stem as a package and each relative path as
+a destination. It records SHA-256 and length for each fork, type, creator,
+flags, activation and restart needs. Current packages use the disk's
+System list and have no extra CPU, preference or dependency constraints.
+The planner checks the existing startup policy, accepts repeated
+`--disable PACKAGE`, and separates `--cpu` from `--prefer` (68k or ppc).
+Use `--json` for per-file owners, preserved paths and conflicts.
+Exit 1 indicates a conflict or space shortfall, 2 an invalid input.
+It reads a fresh raw HFS base, ignores overlays and uses Unicode case folding
+as an approximation of HFS name comparison. A runtime installer will need
+to check actual guest catalog identities, permissions and source hashes.
+
+| All compatible December disks | 7.6.1 | 8.6 |
+| --- | ---: | ---: |
+| Resolved new files | 385 | 607 |
+| Existing files preserved | 2 | 1 |
+| Conflicting paths | 7 | 12 |
+| Resolved fork allocation in bytes | 37,410,816 | 53,770,240 |
+| Free bytes on enlarged boot disk | 86,530,048 | 89,143,296 |
+
+Space estimates round each fork to allocation blocks. They exclude
+unresolved versions, catalog growth, receipt storage and guest writes.
+Reversing disk order yielded identical plans. Productivity alone needs
+19,433,472 bytes on the enlarged images. Productivity and Creative 8
+disagree on the Microsoft OLE Extension. No winner has been selected.
+
+**Runtime remains pending.** The planner makes no guest writes. File
+closes and the native overlay's 16 MiB threshold can commit intermediate
+state. Before installation, decide how to keep both forks, catalog changes
+and the ownership receipt in one recoverable commit. Holding the whole
+install in memory also incurs the current journal serialization buffer.
+Measure peak memory before adopting that approach on small boards.
+No runtime receipt, pre-resource hook or sorter changes have landed.
+
 ## S3 · Make persistence independent of the image reader
 
 Reuse the XOVL journal and existing commits where possible. Key mutable
