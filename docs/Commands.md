@@ -58,8 +58,9 @@ make -C executor/server WASM_BUILD=$PWD/build-wasm   # -> executor/server/execut
 (cd executor/server && go test ./...)
 ```
 
-`executor-standalone` is the tab's only server. Its API is in
-[executor/Standalone.md](executor/Standalone.md), not here.
+See the [Go server API](executor/Standalone.md) for server-managed
+sessions or [static hosting](../executor/web/README.md#serve-static-files)
+for browser-local saves.
 
 ## Run
 

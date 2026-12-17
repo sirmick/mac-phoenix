@@ -12,6 +12,10 @@ MacPhoenix changed, its licence, and every document here. Running and
 building it (the desktop application, the tab and its server,
 `mac-phoenix --backend executor`): [executor/README.md](../../executor/README.md).
 
+Start with the [WebAssembly build](../../executor/web/README.md),
+[Go server](../../executor/server/README.md) or
+[Qt application](../../executor/frontends/desktop/README.md).
+
 ## Origin
 
 * **Upstream:** [autc04/executor](https://github.com/autc04/executor),

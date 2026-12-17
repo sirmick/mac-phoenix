@@ -1,5 +1,8 @@
 # The site: Executor in a tab, served by executor/server
 
+This guide covers server-managed saves. For a site with browser-local
+saves, see [static hosting](../../executor/web/README.md#serve-static-files).
+
 The site is `executor/server` (Standalone.md: the program, its API and
 who may use it) in front of three things this page says how to put in
 place: the tab (the wasm build, embedded in the program or `--site

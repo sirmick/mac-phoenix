@@ -1,13 +1,13 @@
 # The standalone server: one program, the tab inside
 
-`executor/server` is Executor's tab and what it needs from a server as
-one Go program per OS, with no other files: the page and the wasm module
-are embedded, the library is a directory of images, and the server keeps
-everything the tab changes (P1 in the plan: images only, no accounts).
-It is the tab's only server (the hosted Python one, with accounts, was
-retired 2026-11-02: DIRECTION.md); its API is below. The first browser
-to open it has it until it stops; no other gets anything from it (Who
-uses it, below). Putting it on a host for others: WebSite.md.
+[executor-standalone](../../executor/server/README.md) embeds the page
+and WebAssembly module in one Go executable. The browser runs Executor.
+The server supplies the disk library and keeps settings and disk changes.
+The first browser to connect holds the session until the server stops.
+See [who uses it](#who-uses-it) and [hosting on a network](WebSite.md).
+
+For static hosting with browser-local saves, follow the
+[WebAssembly guide](../../executor/web/README.md#serve-static-files).
 
 For experimental [direct HFS boot](Storage.md#browser-direct-boot-with-the-go-server),
 add `direct=1` to a library System's page query. It keeps separate disk
@@ -15,9 +15,13 @@ saves and still uses this server.
 
 ## Building
 
+[Build the tab](../../executor/web/README.md#build-the-tab) first.
+Run Make from the repository root. For a custom build directory pass
+an absolute path in `WASM_BUILD`.
+
 ```bash
-make -C executor/server WASM_BUILD=build-wasm        # site/ (make_site.sh), ./executor-standalone
-make -C executor/server dist WASM_BUILD=build-wasm   # dist/: a release (below)
+make -C executor/server       # embed the tab from the repository's build-wasm/
+make -C executor/server dist  # dist/: a release (below)
 make -C executor/server test                         # go test
 ```
 
