@@ -1,0 +1,268 @@
+# Executor storage roadmap
+
+Architecture decisions and implementation plan, 17 December 2026. Start with **S0 and S1 on native Executor**.
+The existing sideload path remains the default until the compatibility
+and recovery checks below pass.
+
+## When to pause and ask Mick
+
+Keep the first experiment narrow. Can native Executor run Finder directly
+from a disposable, writable 7.6.1 image while preserving the existing
+System resource behaviour?
+
+Pause the affected work and ask Mick **before** expanding scope if:
+
+- Direct boot appears to require rewriting the Resource Manager, changing
+  the resource selection policy, or bypassing normal extension startup.
+- The design starts to need a second writable filesystem, a runtime
+  union, per-application storage exceptions or a new synchronization service.
+- A workaround would mask a compatibility regression, weaken durability,
+  risk existing saves or make rollback uncertain.
+- Measurements undermine the design, or repeated fixes move the failure
+  around without narrowing its cause.
+
+These are examples. Escalate other material increases in complexity early.
+Keep the last working path and save the smallest reproducer. Tell Mick
+what failed, how it differs from the reference, the simplest fallback,
+the cost and risks of continuing, and which option you recommend. Wait
+for his decision before pursuing the larger change. Routine fixes and
+independent checks can continue.
+
+## Goal
+
+One writable Macintosh HD per machine, including the running System Folder.
+An application disk, a boot disk and a user's documents all use the same
+disk interface. The browser runs the same WASM in two modes.
+
+| Mode | Immutable images | Authority for saved changes |
+| --- | --- | --- |
+| Browser only | Static HTTP hosting with byte ranges, or imported local images | Browser storage, with explicit export and restore |
+| Go backed | The server's library | Go server, with acknowledged commits |
+| Native desktop | Local images | Local overlay files |
+
+Choose the mode explicitly. A server outage must never silently start a
+different local Mac. A static deployment must work without any Go APIs.
+Full offline operation requires the runtime and all needed disk bytes to
+be local. Guest TCP networking can remain an optional relay.
+
+## Architecture
+
+```text
+Mac applications and Finder
+  Executor Toolbox, Resource Manager, File Manager
+    HFS or HFS+
+      image_io::File
+        4 KiB copy-on-write overlay  -> persistent commit store
+          immutable raw or CHD reader
+            cached random-access bytes from file, browser or HTTP
+```
+
+Keep both [HFS and HFS+](HFSPlus.md). Implement compression once below
+them. Keep raw images importable and exportable. Use the existing
+[image I/O interface](../../executor/core/romlib/hfs/image_io.h) and
+[overlay format](../../executor/host/overlay.h) as starting points.
+Keep LocalVolume for explicit host shares. Host config, logs and printer
+settings remain private to the runtime. A scratch MEMFS is fine.
+
+**Preserve Executor's boot semantics.** It constructs the Mac environment
+and runs Finder. The storage change does not run Apple's ROM boot sequence.
+The [sideloader](../../executor/frontends/phoenix/hfs_sideload.cpp) copies
+selected files to AppleDouble today. Preserve the separate
+[resource policy](../../executor/core/res/resource-policy.txt), resource
+map order, code substitutions, decompression, heap placement, package
+installation, component registration and extension policy. Never patch
+the base System file to bake in Executor's replacement resources.
+
+## S0 · Record the reference
+
+- Use fresh copies of the same provisioned raw 7.6.1 and 8.6 boot images
+  for both paths. Record image hashes, build, CPU, RAM and display mode.
+- Capture startup at System resource initialization, after extensions,
+  and at Finder idle. Compare resource type, ID, origin, size and stable
+  payloads before relocation. Record resource map order, installed packages,
+  components, selected Gestalt responses and trap owners. Normalize volatile
+  addresses, volume references and times. Compare Finder screenshots and
+  probe results using the [existing differential harness](DiffTest.md).
+- Use the current Executor path as the regression reference. Resolve
+  discrepancies against the Quadra or G3 where applicable. Retain the
+  [curated application baseline](CuratedQA.md), including its failures.
+
+## S1 · Prove direct System selection
+
+First change only the native path behind an experimental switch. Use a
+throwaway writable raw HFS image, no compression and no new network code.
+
+1. Split host configuration from guest startup in
+   [session preparation](../../executor/host/session.cpp) and
+   [the host adapter](../../executor/frontends/phoenix/executor_host.cpp).
+   Skip System extraction and default System creation in direct mode.
+   Explicitly disable implicit host mounts. An empty root list in
+   [MountLocalVolumes](../../executor/core/romlib/file/localvolume/localvolume.cpp)
+   currently falls back to host drives or the host root.
+2. [File initialization](../../executor/core/romlib/file/fileMisc.cpp)
+   already mounts images before InitSystemFolder. Identify the selected
+   image's mounted volume and blessed folder ID, validate System and Finder,
+   open the working directory and set BootDrive. Launch Finder from the
+   guest volume. Keep the existing [Resource Manager entry](../../executor/core/romlib/res/resInit.cpp).
+   Report missing or ambiguous boot targets explicitly.
+3. Confirm exactly one startup disk, correct FindFolder results, no
+   executor disk, no host System copy and no unrequested Host share.
+   Save a SimpleText document and a preference, shut down, restart,
+   reopen and check content. Check HFS consistency and compare S0 traces.
+
+**Gate:** 7.6.1 on 68k first, then 8.6 with PowerPC. Explain every
+material difference before changing persistence. If blocked, retain the
+reproducer and sideload path. Compression can be evaluated independently.
+
+## S2 · Complete the volume model
+
+- Generate a small blessed HFS image from Executor's built-in System and
+  Browser for the no-Apple-software case. Keep embedded resources used by
+  the substitution policy available even when Apple's System is selected.
+- Size boot images for writable use, including space for additions and
+  normal guest writes. Compression does not increase guest free space.
+  Verify desktop, WASM and MacPhoenix child startup. Keep boot disks fixed.
+
+### Decision · disk-aware Extensions Manager
+
+Use ordinary HFS operations on the boot overlay. No runtime union filesystem
+and no prebuilt System for each combination of application disks. Provision
+a minimal tested System per version plus [System Folder additions](Disks.md#system-folder-additions)
+on the software disks. Retain the existing resource policy.
+
+1. Provisioning emits a versioned manifest per disk with stable package
+   and file identities, destination, both fork hashes, Finder metadata,
+   OS and machine compatibility, dependencies, activation class and
+   restart requirements. Identify the actual available CPU and execution
+   preference separately. A PowerPC machine can run 68k code.
+2. Default to Automatic. Combine base requirements, selected disks,
+   machine profile and user choices. Keep the existing compatibility
+   exclusions authoritative. Resolve shared requirements once. Select
+   versions by tested rules, never by mount order. Flag unresolved
+   conflicts before changing the active set. Store named sets as
+   configuration, not copies of a disk.
+3. Reconcile after the boot volume is available and before affected
+   resources, fonts or INITs load. Install missing managed files once.
+   Use the File Manager's catalog moves between active and disabled
+   folders. Extend [the existing sorter](../../executor/core/romlib/extensions.cpp)
+   so a later policy pass cannot undo profile decisions. Keep files
+   needed by *any* active package. Preserve the existing component-only
+   QuickTime route, which also searches disabled folders.
+4. Track installed versions and ownership in a small machine-local
+   receipt, committed with the boot changes. Disable unneeded managed
+   startup code at next boot. Never auto-delete. Retain passive support
+   files and fonts by default. Seed preferences only if absent. Preserve
+   user modifications and unmanaged files. Do not unload live code on
+   eject. Allow safe live additions and mark the rest pending restart.
+5. Make an unchanged boot a no-op. Preflight free space, stage changes
+   and recover the last complete set on failure. Test interrupted
+   installs, manual overrides, duplicate names, shared dependencies,
+   disk removal, different mount orders, 68k/PPC switches, Photoshop
+   support files, Works with OLE, and a restart with no new writes.
+
+The December catalog had 394 distinct addition paths on 7.6.1 and 620 on
+8.6, with 7 and 12 conflicting paths respectively by fork contents.
+These include Claris XTND and Microsoft OLE. Only a subset is startup
+code. The first milestone needs a resolver and receipts. A graphical
+profile editor and interoperability with Apple's manager can come later.
+
+## S3 · Make persistence independent of the image reader
+
+Reuse the XOVL journal and existing commits where possible. Key mutable
+state by machine, disk and logical base identity. Use a hash of the
+uncompressed bytes for base identity and a separate representation ID for
+the compressed file, byte cache and prefetch hints. Preserve existing
+keys through an explicit migration. Never apply an overlay to a different
+base or merge a user's writes into a shared CHD.
+
+- Browser only: prototype OPFS in the worker with one writer per machine.
+  Handle reload, a second tab, quota exhaustion, loss of persistent storage
+  and export. Separate disposable caches from user data.
+- Go backed: retain a single writer and versioned commits. Define when a
+  flush becomes durable. Show pending writes until acknowledged. A failed
+  upload or stale generation must leave recoverable data and a visible error.
+- Test partial writes, truncated journals, failed commits, interrupted
+  compaction and switching between raw and compressed versions of identical
+  bytes. Journal recovery alone does not guarantee guest filesystem consistency.
+
+## S4 · Run from a static host
+
+Remove the mandatory api/me startup gate for the explicitly selected local
+mode. Supply a static catalog, local settings, image import, overlay storage
+and reset/export. Bypass server claims, viewer sessions, uploads, remote
+logging and relay when absent. Serve the same build from Go. Test a clean
+browser and a warm restart in both modes. Assert zero backend API requests
+in static mode. Repeat BBEdit's save, quit, reload and content check.
+
+### Static hosting contract
+
+Serve the page, worker, JS, WASM, settings schema, catalog, optional
+prefetch manifests and immutable disk files over same-origin HTTPS.
+Use application/wasm for the module. Compress JS and WASM for transfer.
+Serve disk URLs byte-for-byte, without HTTP content encoding or automatic
+transformation. Verify single byte ranges return 206 and the right
+Content-Range through the deployed CDN. Publish sizes and identities in
+the catalog. No custom range compression endpoint or X-Image-Id header
+is required. Imports and writes stay local. Use origin-private storage
+in a dedicated worker, one writer per machine. Clearly report a lack
+of writable storage and provide export. A service worker is optional
+for offline use. Test in a fresh browser without server state.
+
+### Planning estimates, not acceptance results
+
+At 50 Mbit/s and 20 ms RTT, budget 4–7 s for a cold 8.6 Finder with
+a modest profile and 2–3 s warm on a desktop. The local WASM build is
+8.1 MB at gzip level 6, the entire 8.6 CHD probe 15.9 MB. Downloading
+both costs 3.84 s at line rate before processing. Assume 6–16 MB of
+disk traffic, overlapping compilation, effective prefetching and
+roughly 2 s for guest startup. Measure initial dependency installation
+separately from a cold cache with the profile already installed.
+Record bytes consumed by additions, requests, time to interactive
+Finder and first successful save. Do not require a warm speedup.
+
+## S5 · Optimize downloads, independently of S1–S4
+
+- Keep the fresh-volume provisioning process. An audit of 12 curated HFS
+  images found zero fragmented forks among 28,496 nonempty forks. Skip a
+  separate defragmenter.
+- Trace actual reads before speculative read-ahead. Generate optional
+  JSON hints with ordered physical byte ranges for mount, Finder and
+  application launches, keyed to the exact representation. Include the
+  CHD map. Coalesce nearby ranges, cap speculation and ignore stale hints.
+  Demand reads must work with no manifest.
+- Compare raw images and CHD v5 with Zstd, 512-byte units and 32/128 KiB
+  hunks, with hints on and off. A native probe reduced the 43.9 MB 8.6
+  boot disk to 15.9 MB and the 253 MB Productivity disk to 92.6 MB at
+  128 KiB. Plain independent Zstd chunks were within 0.3% by size.
+- Decide on CHD after measuring cold and warm time to interactive Finder
+  and first usable document, request count, transferred bytes, decode CPU,
+  peak memory and compressed WASM size. Test loopback and the network
+  profile in [the existing benchmarks](Standalone.md#start-up-costs).
+  Prefer an existing reader if competitive. No custom container yet.
+
+## S6 · Migrate and retire the old path
+
+Export and back up existing System volumes and overlays. Import to a new
+machine without modifying the source. Resolve conflicts between the
+extracted System Folder and the mounted boot disk, preserve user documents,
+forks and metadata, and check aliases. Verify rollback, reset semantics,
+disk export and the complete curated matrix on both modes. Keep the old
+reader until migration is verified. Only then remove the normal System
+sideload, MEMFS manifest sync, object store and associated recovery paths.
+
+### Retirement budget
+
+Rough gross production source lines at this checkpoint, including comments.
+Verify shared helpers and migration needs before removal.
+
+| Candidate | Approximate lines |
+| --- | ---: |
+| Go volume manifests, object storage, bundles, history and collection | 578 |
+| Go object and volume routes | 160 |
+| Worker-side object cache, bundles and volume sync in sync.js | 320 |
+| MEMFS scan, restore and save in worker.js | 110 |
+| Separate image traversal and host copying in hfs_sideload.cpp, if superseded | 400–600 |
+
+Keep the Go disk service, overlay persistence, claims and session ownership
+for server mode. Keep migration tooling separate from normal startup.
+The count excludes new code, vendored libraries and tests.
