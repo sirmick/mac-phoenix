@@ -8,14 +8,24 @@ IIci, Quadra 650 or Power Mac G3** from its ROM and use it in your browser.
 
 [Get started](#get-started) · [Software showcase](executor/SHOWCASE.md) · [Compatibility](#compatibility) · [Documentation](docs/README.md)
 
-## One Mac window, two ways to draw it
+## High DPI for Classic Mac!
 
-![BBEdit Lite 4.1 at the same size, with doubled pixels on the left and Executor’s high-resolution text and window controls on the right](executor/docs/showcase/compare-1x-2x.png)
+**That’s Apple’s Mac OS 8.6 Finder running in a browser tab, without a Mac ROM.**
+Executor runs the original Finder from your System Folder. Its C++ implementation
+of the Mac Toolbox draws the menus, window controls and icon labels at 2×.
 
-On the left, each Mac pixel fills four display pixels. On the right, **Executor**
-redraws BBEdit Lite’s text and window controls at 2×. The application still
-measures the same lines, sees the same pixels and responds to the same clicks.
-[How HiDPI QuickDraw works](docs/executor/HiDPI.md)
+[![Mac OS 8.6 Finder in Executor at 2×, showing the System Folder and the Finder application](executor/docs/showcase/finder-86-2x.png)](executor/docs/showcase/finder-86-2x.png)
+
+*Finder sees a 640 × 480 screen. Executor draws it at 1280 × 960.
+[Open the full-size screenshot](executor/docs/showcase/finder-86-2x.png) to see the lettering alongside the original bitmap icons.*
+
+Here’s the difference in BBEdit Lite. On the left, each Mac pixel fills four
+display pixels. On the right, Executor redraws the type from font outlines.
+Line breaks and click targets stay in the same place.
+
+![BBEdit Lite with doubled pixels on the left and Executor’s 2× drawing on the right](executor/docs/showcase/compare-1x-2x.png)
+
+[How HiDPI QuickDraw works](docs/executor/HiDPI.md) · [Try it with the software showcase](executor/SHOWCASE.md)
 
 ## Get started
 
