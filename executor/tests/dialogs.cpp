@@ -132,3 +132,13 @@ TEST(Windows, DesktopWindowLosesWhatAWindowInFrontCovers)
     PORT_VIS_REGION(desk) = own;
     DisposeWindow(desk);
 }
+
+TEST_F(Dialogs, NilItemTextClearsField)
+{
+    Handle field = NewHandle(0);
+    SetDialogItemText(field, (ConstStringPtr)"\3abc");
+    ASSERT_EQ(3, GetHandleSize(field));
+    SetDialogItemText(field, nullptr);
+    EXPECT_EQ(0, GetHandleSize(field));
+    DisposeHandle(field);
+}
