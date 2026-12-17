@@ -150,3 +150,26 @@ TEST(QuickDraw85, GetPixRowBytes)
     EXPECT_EQ(0, C_GetPixRowBytes(nullptr));
     DisposeGWorld(gw);
 }
+
+// BBEdit Lite's shortcut handler reads both lengths directly from MenuList.
+TEST(Menus85, HierarchicalMenuListHeader)
+{
+    auto submenuBytes = [] {
+        Ptr list = *LM(MenuList);
+        int mainBytes = *(GUEST<INTEGER> *)list;
+        return (int)*(GUEST<INTEGER> *)(list + 6 + mainBytes);
+    };
+    MenuHandle sub = NewMenu(251, (StringPtr)"\3New");
+    MenuHandle file = NewMenu(9301, (StringPtr)"\4File");
+    int initial = submenuBytes();
+    InsertMenu(sub, -1);
+    EXPECT_EQ(initial + 6, submenuBytes());
+    InsertMenu(file, 0);
+    EXPECT_EQ(initial + 6, submenuBytes());
+    EXPECT_EQ(sub, GetMenuHandle(251));
+    DeleteMenu(251);
+    EXPECT_EQ(initial, submenuBytes());
+    DeleteMenu(9301);
+    DisposeMenu(file);
+    DisposeMenu(sub);
+}

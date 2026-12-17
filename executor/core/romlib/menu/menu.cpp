@@ -169,11 +169,15 @@ void Executor::C_DrawMenuBar()
     }
 }
 
-#define HIEROFFX \
-    (*(GUEST<INTEGER> *)((char *)(*MENULIST) + (*MENULIST)->muoff + sizeof(muelem) + 4))
+// MenuList has two six-byte headers. The second begins with the byte
+// length of the hierarchical entries, followed by menuTitleSave. Custom
+// menu definitions (BBEdit Lite's Mercutio) read this count directly.
+static GUEST<INTEGER>& hier_bytes()
+{
+    return *(GUEST<INTEGER> *)(*LM(MenuList) + sizeof(muelem) + (*MENULIST)->muoff);
+}
 
-#define HIEROFF \
-    HIEROFFX
+#define HIEROFF ((*MENULIST)->muoff + sizeof(muelem) + hier_bytes())
 
 #define MINMENULISTSIZE ((Size)sizeof(INTEGER) * 4 + sizeof(GUEST<Handle>))
 
@@ -186,8 +190,7 @@ void Executor::C_ClearMenuBar()
     (*MENULIST)->muoff = 0; /* int 1 */
     (*MENULIST)->muright = MENULEFT; /* int 2 */
 
-    (&(*MENULIST)->mufu)[3] = sizeof(muelem); /* lastHMenu: int 6 */
-    (*(GUEST<Handle> *)&(&(*MENULIST)->mufu)[1]) = nullptr; /* menuTitleSave: int 4,5 */
+    memset(*LM(MenuList) + sizeof(muelem), 0, sizeof(muelem));
     if(LM(MBDFHndl))
         ROMlib_install_system_menus(); /* they survive ClearMenuBar */
 }
@@ -846,6 +849,7 @@ void Executor::C_InsertMenu(MenuHandle mh, INTEGER before)
             mpend = (*MENULIST)->mulist + HIEROFF / sizeof(muelem);
             mpend->muhandle = mh;
             mpend->muleft = 0;
+            hier_bytes() += sizeof(muelem);
         }
         else
         {
@@ -886,7 +890,6 @@ void Executor::C_InsertMenu(MenuHandle mh, INTEGER before)
             (*MENULIST)->muoff = (*MENULIST)->muoff + sizeof(muelem);
             MBDFCALL(mbCalc, 0, binoff);
         }
-        HIEROFFX = HIEROFF + sizeof(muelem);
     }
 }
 
@@ -922,8 +925,8 @@ void Executor::C_DeleteMenu(int16_t mid)
         Munger(LM(MenuList),
                (int32_t)((char *)mp - (char *)*LM(MenuList)),
                (Ptr)0, (int32_t)sizeof(muelem), (Ptr) "", (int32_t)0);
+        hier_bytes() -= sizeof(muelem);
     }
-    HIEROFFX = HIEROFF - sizeof(muelem);
 }
 
 typedef mbartype *mbarptr;
