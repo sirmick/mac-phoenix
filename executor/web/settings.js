@@ -28,6 +28,8 @@
 
 const Settings = (() => {
     const params = new URLSearchParams(location.search);
+    const local = params.get('local') === '1';
+    const localKey = 'executor-local-settings-v1';
     // ?param -> setting, and how to read it.
     const OVERRIDES = {
         size: ['machine.screen', String], scale: ['display.scale', Number], ppc: ['machine.ppc', () => true],
@@ -195,14 +197,25 @@ const Settings = (() => {
             console.error(`[web] settings.schema.json: ${e.message}`);
             schema = { type: 'object', properties: {}, 'x-version': 2 };
         }
-        try {
-            const res = await fetch('api/settings', { cache: 'no-store' });
-            if (res.ok && (res.headers.get('Content-Type') || '').includes('json')) {
-                fromServer(await res.json());
-                where = 'server';
+        if (local) {
+            where = 'browser';
+            try {
+                doc = fill(JSON.parse(localStorage.getItem(localKey) || '{}'));
+                check(doc);
+            } catch {
+                doc = defaults();
             }
-        } catch { }
-        if (where !== 'server') {
+            doc.version = schema['x-version'];
+        } else {
+            try {
+                const res = await fetch('api/settings', { cache: 'no-store' });
+                if (res.ok && (res.headers.get('Content-Type') || '').includes('json')) {
+                    fromServer(await res.json());
+                    where = 'server';
+                }
+            } catch { }
+        }
+        if (where === 'none') {
             doc = defaults();
             doc.version = schema['x-version'];
             scopes = ['page'];
@@ -222,7 +235,9 @@ const Settings = (() => {
                 throw new FieldError(v.path || '', v.error || `the server: ${res.status}`);
             fromServer(v);
         } else {
-            doc = next;             // for this visit
+            if (local)
+                localStorage.setItem(localKey, JSON.stringify(next));
+            doc = next;
         }
         const changed = [];
         for (const [cat, n] of Object.entries(schema.properties))
@@ -450,7 +465,7 @@ const Settings = (() => {
             current = cats.length ? cats[0][0] : null;
         dialog.querySelector('.settings-where').textContent = where === 'server'
             ? (serverFile ? `kept in ${serverFile}` : 'kept on the server')
-            : 'not kept: no server';
+            : local ? 'kept in this browser' : 'not kept: no server';
         const nav = dialog.querySelector('nav');
         nav.replaceChildren(...cats.map(([c, n]) => {
             const b = button(n.title, c === current ? 'active' : '', () => {

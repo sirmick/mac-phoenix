@@ -151,7 +151,7 @@ importScripts('log.js', 'overlay.js', 'sync.js', 'net.js');
 // when the server said it (ids: name -> id), else its name, size and time
 // (main.js computes the same, for Revert).
 let ids = {};
-let direct = false;
+let direct = false, local = false;
 function imageKey(f) {
     const key = (ids[f.name] ? `${f.name}-${ids[f.name]}` : `${f.name}-${f.size}-${f.lastModified}`).replace(/[^\w.-]/g, '_');
     return direct ? key + '.direct' : key;
@@ -336,11 +336,13 @@ function recoverDataForks() {
 // ('mount': its OSErr is the reply). CDs read-only (mounted locked).
 let cds = new Set();
 const ejecting = new Map();         // request id -> image name
-async function openImage(f) {
+async function openImage(f, reset = false) {
     const o = Overlay.open(f.name, f, imageKey(f));
     // (with this browser's cached chunks of it, the ones the last starts read)
     const preload = o.image instanceof RemoteImage ? o.image.preload() : null;
-    if (Store.enabled && o.file.remote)
+    if (local && !cds.has(f.name))
+        await LocalDisks.open(o, ids[f.name], reset);
+    else if (Store.enabled && o.file.remote)
         await Store.overlayDown(o);
     else
         o.syncOff = true;               // an upload: this visit's
@@ -388,6 +390,13 @@ async function ejected(name, always = false) {
             postMessage({ type: 'ejected', name });
         return;
     }
+    if (local) {
+        if (!saveLocal(o)) {
+            postMessage({ type: 'ejectFailed', name });
+            return; // keep the working copy accessible for Download
+        }
+        o.local?.file.close();
+    }
     overlays = overlays.filter((x) => x !== o);
     try {
         if (Store.enabled && !o.syncOff) {
@@ -407,11 +416,34 @@ async function ejected(name, always = false) {
 function reportImages() {
     postMessage({ type: 'images', images: overlays.map((o) => ({
         name: o.name, modified: o.modified, changed: o.map.size * OVERLAY_BLOCK, writable: !cds.has(o.name),
-        onServer: Store.enabled && !o.syncOff })) });
+        local, unsaved: !!o.saveError, onServer: Store.enabled && !o.syncOff })) });
+}
+
+// OPFS flushes in this worker. Keep pending blocks in memory if the disk
+// fills up, so Download and a later retry can still rescue the edit.
+function saveLocal(o) {
+    try {
+        LocalDisks.flush(o);
+        if (o.saveError) {
+            o.saveError = false;
+            notice(`${o.name} saved in this browser again`);
+        }
+        return true;
+    } catch (e) {
+        if (!o.saveError)
+            notice(`${o.name} NOT saved. Free space or download the disk before leaving. ${e.message}`);
+        o.saveError = true;
+        return false;
+    }
 }
 
 // The overlays and the volume, to the server.
 async function saveVolume() {
+    if (local) {
+        const ok = overlays.map(saveLocal).every(Boolean);
+        reportImages();
+        return ok;
+    }
     if (!Store.enabled)
         return;
     if (overlays.length)
@@ -504,7 +536,9 @@ async function start(m) {
         Log.onError = (text) => postMessage({ type: 'error', text });
     }
     progress('saved', { detail: 'the last session finishing its save…' });
-    await previousGone();
+    local = !!m.local;
+    if (!local)
+        await previousGone();
     progress('saved', { state: 'pending', detail: '' });
     canvas = m.canvas;
     ctx = canvas.getContext('2d');
@@ -512,9 +546,11 @@ async function start(m) {
     const others = m.files.filter((f) => !IMAGE.test(f.name));
     direct = !!m.direct;
     const system = images.find((f) => f.name === m.system);
+    if (local && !navigator.storage?.getDirectory)
+        return stopped('Browser storage unavailable. Use HTTPS or localhost with storage enabled.');
     if (direct && !system)
-        return stopped('Direct boot needs a mounted System image. Choose one in Disks.');
-    if (direct && !system.remote)
+        return stopped('Choose a startup disk in Disks or add a System image.');
+    if (direct && !local && !system.remote)
         return stopped('Direct boot needs a startup disk served with byte ranges.');
     if (direct && others.length)
         return stopped('Direct boot accepts disk images only.');
@@ -549,7 +585,11 @@ async function start(m) {
     if (m.ppcbreak)
         for (const spec of m.ppcbreak.split(';').filter(Boolean))
             args.push('--ppc-break', spec);
-    Store.enabled = !!m.standalone;
+    Store.enabled = !local && !!m.standalone;
+    if (local) {
+        importScripts('local.js');
+        await LocalDisks.acquire();
+    }
     // Executor's disk on its way while the module may still be loading
     // (its files written once it is: volumeDown's ready). A connection that
     // drops (the server restarted under the download: "Content-Length ...
@@ -569,7 +609,7 @@ async function start(m) {
     })() : null;
     volumeDown?.catch(() => {});           // (awaited below)
     await runtimeReady;
-    let savedNote = Store.enabled ? '' : 'not kept: no server';
+    let savedNote = local ? 'in this browser' : Store.enabled ? '' : 'not kept: no server';
     if (Store.enabled && !direct)
         progress('saved', { detail: "Executor's disk, from the server…" });
     session = m.log || '';
@@ -598,7 +638,7 @@ async function start(m) {
     cds = new Set([...(m.cds || []), ...images.map((f) => f.name).filter((n) => CD.test(n))]);
     if (Store.enabled && images.some((f) => f.remote))
         progress('saved', { detail: 'your changes to the disks…' });
-    overlays = await Promise.all(images.map(openImage));        // (their requests at once)
+    overlays = await Promise.all(images.map((f) => openImage(f, f.name === m.resetDisk)));        // (their requests at once)
     if (direct && Store.enabled) {
         const failed = overlays.find((o) => o.file.remote && o.syncOff);
         if (failed) {
@@ -620,6 +660,10 @@ async function start(m) {
                          new Uint8Array(reader.readAsArrayBuffer(f)));
     }
     progress('start', { detail: m.system ? `on ${m.system}` : "on Executor's own System" });
+    if (local) {
+        Overlay.onFlush = saveLocal;
+        setInterval(saveVolume, STORE_EVERY);
+    }
     Module.callMain(args);
     // Runs while Executor yields to the browser (about every frame).
     if (Store.enabled) {
@@ -641,7 +685,7 @@ self.onmessage = (e) => {
         start(m).catch((e) => stopped(e.message || String(e)));
     } else if (m.type === 'save') {
         // The page is going away, or restarting (it waits for the reply).
-        saveVolume(true).then(() => postMessage({ type: 'saved' }));
+        saveVolume().then((ok) => postMessage({ type: 'saved', failed: ok === false }));
     } else if (m.type === 'input') {
         Module.input.push(...m.events);
     } else if (m.type === 'request') {
@@ -662,7 +706,7 @@ self.onmessage = (e) => {
                 remoteRequests: remote.reduce((n, o) => n + o.image.requests, 0),
                 cachedChunks: remote.reduce((n, o) => n + o.image.preloaded, 0),    // (this browser's: ChunkCache)
                 // blocks not on the server yet (or on their way there)
-                unsynced: Store.enabled ? overlays.reduce((n, o) => n + o.pending.size, 0) + (Store.round ? 1 : 0) : 0 } });
+                unsynced: local || Store.enabled ? overlays.reduce((n, o) => n + o.pending.size, 0) + (Store.round ? 1 : 0) : 0 } });
         } else if (m.op === 'pixels') {
             // The canvas's own pixels (tests: comparing scales needs more
             // than a screenshot's possible browser-side resampling).

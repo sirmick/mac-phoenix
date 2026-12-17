@@ -353,6 +353,13 @@ endif()
 # the library.
 set(EXECUTOR_WEB_LIBRARY "$ENV{HOME}/storage/web-library" CACHE PATH
     "tools/web/make_library.py's output, for the executor.web.site cells")
+if(NODE_COMMAND)
+    add_test(NAME executor.web.local
+        COMMAND ${NODE_COMMAND} ${PROJECT_SOURCE_DIR}/executor/tests/web/tab_local.mjs
+                $<TARGET_FILE_DIR:executor-web> ${EXECUTOR_WEB_LIBRARY})
+    set_tests_properties(executor.web.local PROPERTIES
+        LABELS "executor;web" TIMEOUT 240 SKIP_RETURN_CODE 77 ENVIRONMENT "${EXECUTOR_WEB_ENV}")
+endif()
 # The top bar's screen size (main.js ScreenBar): a size and Fit to window
 # from the bar, live, in step with the Settings dialog both ways, the Mac's
 # real size shown (executor/tests/web/tab_resbar.mjs; Executor's own System).

@@ -403,7 +403,7 @@ no automatic migration. Settings and the library are still shared.
 
 This mode requires a range-served System image and the existing Go APIs.
 A failed overlay restore stops startup. Loose MacBinary uploads still need
-sideload. Static hosting and browser-local persistence remain S4. On 7.6.1
+sideload. For a static host, see [browser-local mode](#browser-local-mode). On 7.6.1
 the existing improper-shutdown alert may appear after reloading.
 
 Run `ctest --test-dir build-wasm -R '^executor.web.direct$'` with both
@@ -436,12 +436,70 @@ base or merge a user's writes into a shared CHD.
 
 ## S4 · Run from a static host
 
-Remove the mandatory api/me startup gate for the explicitly selected local
-mode. Supply a static catalog, local settings, image import, overlay storage
-and reset/export. Bypass server claims, viewer sessions, uploads, remote
-logging and relay when absent. Serve the same build from Go. Test a clean
-browser and a warm restart in both modes. Assert zero backend API requests
-in static mode. Repeat BBEdit's save, quit, reload and content check.
+### Browser-local mode
+
+Open `index.html?local=1` to choose a startup disk or import a raw HFS
+image. To boot straight from the catalog, use
+`index.html?local=1&system=boot-8.6.img&ppc=1`. This mode always uses
+direct HFS boot. The same WASM build still supports the default Go path
+and `?direct=1` with server persistence. Choosing local mode is explicit.
+A failed Go connection never changes the save location.
+
+Build a static directory from the repository root. Choose a **private**
+output directory. The second command copies the listed software images
+there. Only serve images you intend to make available to that audience.
+
+```sh
+site=private/executor-site
+lib=private/storage/s2
+bash tools/web/make_site.sh "$site" build-wasm
+python3 tools/web/static_library.py "$site" "$lib/boot-8.6.img" "$lib/development.img"
+```
+
+Supply the same .img.json records used by the Go library. The catalog
+builder writes library.json and immutable disks under their SHA-256.
+When regenerating, previous disk directories remain available for old
+bookmarks. Use a fresh directory to exclude previously offered images.
+Use the enlarged S2 boot disks for installations. A site with no bundled
+images can use an empty JSON array for library.json and import via Disks.
+
+Serve the directory over HTTPS or localhost. The browser loads the page,
+WASM, static catalog, settings schema and disk bytes. It skips the Go APIs,
+server sessions, uploads, log collection, remote screenshots and network
+relay. Screenshots download locally. A catalog entry with size and SHA-256
+allows lazy byte ranges. Keep these image URLs immutable because a lazy
+reader trusts the catalog digest. Uncataloged images and servers without
+range support require a full download and checksum on the client.
+
+**Save location.** One local Mac per origin. The worker holds a Web Lock
+and opens each writable disk's [OPFS journal](../../executor/web/local.js)
+by full base SHA-256. A second tab must wait for the first to close and
+retry. Imported bases live separately in OPFS. Settings use localStorage.
+IndexedDB stores disposable chunks. Changing host, port, browser profile
+or protocol can make this storage inaccessible. An image with a different
+digest gets a new overlay. Reusing identical bytes shares the same saves.
+
+The worker appends changed 4 KiB blocks, flushes them before the XOVL
+commit and flushes the commit. It ignores incomplete tails on reopen.
+It can compact a large journal at mount using a replacement stream.
+On a failed flush, keep the tab open. Free space to retry or download
+the merged disk. This protects committed blocks, with no guarantee that
+an interrupted guest filesystem operation is consistent.
+
+Use **Disks → Download** for an independent backup, then **Add disk image**
+to restore a copy. Revert clears the overlay. Eject keeps local data.
+Browser storage can be evicted or cleared. Export before clearing site
+data or changing origins. Static hosting alone does not provide offline
+startup. Full-image import, hashing and export can require significant RAM.
+The 7.6.1 guest may still report an improper shutdown after reload.
+
+**Checks.** Run `ctest --test-dir build-wasm -R '^executor.web.local$'`
+for the static range fixture, second writer, quota failure, torn commit,
+compaction, export, revert, reimport and zero backend requests. With
+`M1_QUERY=local=1`, the M1 harness also uses static HTTP. On Chromium,
+7.6.1 and 8.6 both restored a file after reload. On 8.6, Microsoft Works
+4.0 passed the document workflow and BBEdit Lite 4.1 verified the original
+text after saving, quitting, reloading and reopening.
 
 ### Static hosting contract
 

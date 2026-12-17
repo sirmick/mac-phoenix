@@ -25,6 +25,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { launch, newPage, firstFrame, request as ask, until } from './harness.mjs';
 import { startServer } from './server.mjs';
+import { startStatic } from './static.mjs';
 
 const [dir, library, system, diskName] = process.argv.slice(2);
 const SHOTS = process.env.M1_SHOTS || path.join(os.homedir(), 'storage/tmp/m1/shots');
@@ -929,7 +930,8 @@ const t = {
 };
 
 // ---- the run ----
-const server = await startServer(dir, { images: library, include: [boot, diskName, ...more] });
+const serve = new URLSearchParams(process.env.M1_QUERY).get('local') === '1' ? startStatic : startServer;
+const server = await serve(dir, { images: library, include: [boot, diskName, ...more] });
 if (!server) {
     console.log('SKIP: no go');
     process.exit(77);
@@ -1018,6 +1020,8 @@ try {
 } finally {
     await browser.close();
     server.stop();
+    if (server.api?.length)
+        throw new Error(`Unexpected local-mode API requests: ${server.api}`);
 }
 console.log(`${targets.length - failed - known - smoke} passed, ${smoke} game smoke checks, ${known} known exceptions, ${failed} failed`);
 process.exit(failed ? 1 : 0);

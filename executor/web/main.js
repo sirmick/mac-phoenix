@@ -2,6 +2,7 @@
 // canvas, send it input. The settings (settings.js: the Settings dialog,
 // kept by the server or in this browser) say how; the query string
 // overrides some of them for the visit:
+//   ?local=1         use OPFS in this browser and a static catalog, no Go APIs
 //   ?size=WxH        the screen (default 640x480)
 //   ?scale=N         render at N times the screen, text from outlines
 //                    (docs/executor/HiDPI.md; default: devicePixelRatio,
@@ -25,8 +26,8 @@
 // setting) and loaded like ?disk=. The Disks panel (disks.js; docs/executor/Disks.md)
 // shows the System, the disks in the Mac and the library, and puts disks in
 // and takes them out while Executor runs.
-// Served by executor/server (api/me's mode; served by anything else the
-// page says it needs it): the server is the only store: disks read by
+// Unless local mode was explicitly selected, executor/server is the
+// only store. Disks are read by
 // Range as needed, their changes and Executor's volume kept on the server
 // (sync.js: Store), the last of them in a beacon when the page goes.
 // Until Executor's first frame, loading.js shows the start's steps over the
@@ -48,9 +49,11 @@
 const box = document.getElementById('screen-box');
 const status = document.getElementById('status');
 const params = new URLSearchParams(location.search);
-const direct = params.get('direct') === '1';
+const local = params.get('local') === '1';
+const direct = local || params.get('direct') === '1';
 addEventListener('pagehide', storeLast);      // before log.js's: the beacons' room is shared
-Log.start(Log.newId(), 'page');
+if (!local)
+    Log.start(Log.newId(), 'page');
 // The screen and the scale Executor draws at, from the settings at each start.
 let width = 640, height = 480, scale = 1;
 function machine() {
@@ -188,10 +191,28 @@ const plainKey = (name, size, time) => `${name}-${size}-${time}`.replace(/[^\w.-
 // Each disk image fetched: the url it came from, by its file's name (a
 // library System disk put in and the panel's choice of it, by url).
 const fetchedFrom = new Map();
+async function sha256(file) {
+    const bytes = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    return Array.from(new Uint8Array(bytes), (n) => n.toString(16).padStart(2, '0')).join('');
+}
+
+async function importDir() {
+    return (await navigator.storage.getDirectory()).getDirectoryHandle('executor-imports', { create: true });
+}
+
 async function fetchDisk(url, { starting = false } = {}) {
     const absolute = new URL(url, location.href).href;
     const name = decodeURIComponent(new URL(absolute).pathname.split('/').pop());
     fetchedFrom.set(name, absolute);
+    const imported = local && /^imports\/([a-f0-9]{64})\//.exec(url);
+    if (imported) {
+        const handle = await (await importDir()).getFileHandle(imported[1]);
+        const file = await handle.getFile();
+        imageIds[name] = imported[1];
+        return new File([file], name);
+    }
+    const record = local && library.find((d) => href(d.url) === absolute);
+    const identified = record && /^[a-f0-9]{64}$/.test(record.sha256);
     const progress = (got, total) => {
         if (starting)
             return Loading.step('disks', { got, total });
@@ -203,7 +224,7 @@ async function fetchDisk(url, { starting = false } = {}) {
     // A Range request for its first byte: a 206 says the server (and any
     // proxy) gives ranges, and the size.
     const lazy = params.get('lazy');
-    if (lazy !== '0') {
+    if (lazy !== '0' && (!local || identified)) {
         const abort = new AbortController();
         let probe = null;
         try {
@@ -213,10 +234,14 @@ async function fetchDisk(url, { starting = false } = {}) {
         abort.abort();
         const size = range && Number(range[1]);
         if (size) {
-            if (probe.headers.get('X-Image-Id'))
+            if (local) {
+                if (size !== record.size)
+                    throw new Error('Image size differs from library.json');
+                imageIds[name] = record.sha256;
+            } else if (probe.headers.get('X-Image-Id'))
                 imageIds[name] = probe.headers.get('X-Image-Id');
             return { name, size, lastModified: Date.parse(probe.headers.get('Last-Modified')) || 0,
-                     remote: { url: absolute, etag: probe.headers.get('ETag'),
+                     remote: { url: absolute, digest: local ? record.sha256 : null, etag: probe.headers.get('ETag'),
                                gzip: /\bgzip\b/.test(probe.headers.get('X-Range-Encodings') || '') } };
         }
     }
@@ -238,7 +263,13 @@ async function fetchDisk(url, { starting = false } = {}) {
     }
     if (res.headers.get('X-Image-Id'))
         imageIds[name] = res.headers.get('X-Image-Id');
-    return new File(chunks, name);
+    const file = new File(chunks, name);
+    if (local) {
+        imageIds[name] = await sha256(file);
+        if (identified && imageIds[name] !== record.sha256)
+            throw new Error('Image checksum differs from library.json');
+    }
+    return file;
 }
 
 const IMAGE = /\.(img|image|dsk|hfs|iso|toast|cdr)$/i;
@@ -288,6 +319,11 @@ async function fetchDisks() {
     if (direct)
         await records;  // select compatible additions before the first boot
     const urls = [...params.getAll('disk'), ...picked()];
+    if (local) {
+        const system = library.find((d) => fileName(d.url) === Settings.get('machine.system'));
+        if (system && !urls.some((u) => fileName(u) === fileName(system.url)))
+            urls.unshift(system.url);
+    }
     let failed = 0;
     for (const url of urls) {
         try {
@@ -452,7 +488,7 @@ function showDisks() {
         }
     const sel = systemSelect.selectedOptions[0];
     const sys = shownFiles.find((f) => f.name === systemSelect.value);
-    Disks.update({ system: { direct, value: systemSelect.value, label: sel ? sel.textContent : "Executor's own",
+    Disks.update({ system: { direct, local, value: systemSelect.value, label: sel ? sel.textContent : "Executor's own",
                              disk: sys && { name: sys.name, kind: 'hd', state: imageState[sys.name] } },
                    mounted, library, mountedUrls: [...params.getAll('disk'), ...picked()] });
 }
@@ -474,6 +510,8 @@ async function download(name) {
 async function revert(f) {
     if (!confirm(`Forget all changes to ${f.name}? The disk goes back to how it came.`))
         return;
+    if (local)
+        return start(f.name); // clear only after acquiring the local writer lock
     if (live() && f.name !== systemSelect.value) {
         reverting.add(f.name);
         const r = await takeOut(f.name);
@@ -528,6 +566,27 @@ async function addFiles(files) {
         status.textContent = 'Direct boot accepts disk images only.';
         return;
     }
+    if (local) {
+        try {
+            const dir = await importDir();
+            const urls = [];
+            for (const file of files) {
+                if (shownFiles.some((f) => f.name === file.name))
+                    throw new Error(`Eject ${file.name} before importing it again`);
+                const digest = await sha256(file);
+                const handle = await dir.getFileHandle(digest, { create: true });
+                const out = await handle.createWritable();
+                await file.stream().pipeTo(out);
+                urls.push(`imports/${digest}/${encodeURIComponent(file.name)}`);
+            }
+            await Settings.set({ disks: { mounted: [...new Set([...picked(), ...urls])] } });
+            if (!live())
+                location.reload();
+        } catch (e) {
+            status.textContent = `Local import failed: ${e.message}`;
+        }
+        return;
+    }
     const restart = !live() || files.some((f) => !IMAGE.test(f.name));
     if (restart) {
         generation++;               // restarting (once the files are stored)
@@ -576,7 +635,7 @@ async function removeUpload(d) {
 Disks.init({
     add: addFiles,
     insert: (d) => addLibraryDisk(d.url),
-    removeUpload,
+    removeUpload: local ? null : removeUpload,
     eject,
     revert(name) {
         const f = shownFiles.find((x) => x.name === name);
@@ -609,6 +668,14 @@ function pngOf(p) {
 }
 
 async function postShot(png, note, tag = '') {
+    if (local) {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(png);
+        a.download = 'Executor' + tag + '.png';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        return 'downloaded';
+    }
     try {
         const res = await fetch(`/api/shot?session=${Log.session}&note=${encodeURIComponent(note)}${tag ? '&tag=' + tag : ''}`, {
             method: 'POST', body: png, credentials: 'same-origin', headers: { 'Content-Type': 'image/png' } });
@@ -640,6 +707,8 @@ const shotSent = (name) => {
     status.textContent = /^\d/.test(name) ? `Screenshot sent (${name})` : `Screenshot ${name}`;
 };
 async function askedShot() {
+    if (local)
+        return shotSent(await sendShots(''));
     const note = prompt('A note to go with the screenshot (optional):', '');
     if (note !== null)
         shotSent(await sendShots(note));
@@ -694,6 +763,8 @@ addEventListener('keyup', (e) => {
 
 let autoShots = 0, lastAutoShot = 0;
 function autoShot(why) {
+    if (local)
+        return;
     if (autoShots >= 8 || performance.now() - lastAutoShot < 20000)
         return;
     autoShots++;
@@ -787,8 +858,15 @@ async function pickSystem(value) {
 }
 systemSelect.addEventListener('change', async () => {
     generation++;
-    await saveAndStop();            // (not live: the disk waits for the start)
-    const d = await pickSystem(systemSelect.value).catch(() => null);
+    if (!await saveAndStop())
+        return;
+    let d;
+    try {
+        d = await pickSystem(systemSelect.value);
+    } catch (e) {
+        if (local)
+            return executorStopped(`Cannot save startup disk selection: ${e.message}`);
+    }
     if (d) {
         try {
             const file = await fetchDisk(d.url);
@@ -844,6 +922,10 @@ function showSystems(files) {
 // ---- the server: executor/server (api/me's mode), the tab's store ----
 let standalone = false;
 const modeKnown = (async () => {
+    if (local) {
+        document.getElementById('shot').title = 'Download a screenshot';
+        return;
+    }
     let me = null, code = 0;
     try {
         const res = await fetch('api/me', { cache: 'no-store' });
@@ -981,44 +1063,51 @@ function storeLast() {
 // a few seconds).
 async function saveAndStop() {
     if (!worker)
-        return;
+        return true;
     const w = worker;               // answers requests until it stops
-    await new Promise((resolve) => {
-        const timer = setTimeout(resolve, 3000);
+    const saved = await new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(!local), 3000);
         w.addEventListener('message', (e) => {
             if (e.data.type === 'saved') {
                 clearTimeout(timer);
-                resolve();
+                resolve(!e.data.failed);
             }
         });
         w.postMessage({ type: 'save' });
     });
+    if (!saved && local) {
+        status.textContent = 'Cannot save. Download your disk before restarting.';
+        return false;
+    }
     w.terminate();
     if (worker === w)
         worker = null;
+    return true;
 }
 
 // The Settings dialog's "Restart Executor": what changed, saved, and the
 // page again (the library's disks too).
 Settings.restart = async () => {
     generation++;
-    await saveAndStop();
-    location.reload();
+    if (await saveAndStop())
+        location.reload();
 };
 
-async function start() {
+async function start(resetDisk = null) {
     await Settings.ready;
     machine();
     ScreenBar.show();
     HiDpiBar.show();
     await modeKnown;
-    if (!standalone)
+    if (!local && !standalone)
         return;                     // (modeKnown said why)
-    if (!control)
+    if (!local && !control)
         return watching || watch();
     const mine = ++generation;
-    window.executor.frames = 0;     // "running" means the new Worker's frames
-    await saveAndStop();
+    if (!local)
+        window.executor.frames = 0;     // "running" means the new Worker's frames
+    if (!await saveAndStop())
+        return;
     if (mine !== generation)
         return;                     // another restart began meanwhile
     for (const resolve of pending.values())
@@ -1035,6 +1124,17 @@ async function start() {
     Loading.begin();
     box.replaceChildren(Loading.el);
 
+    if (local && !Settings.get('machine.system')) {
+        await disksFetched;
+        if (mine !== generation)
+            return;
+        showFiles(await storedFiles());
+        Loading.end();
+        status.textContent = 'Choose a startup disk or add a System image.';
+        Disks.open();
+        return;
+    }
+
     // The Worker loads the module while the disks still download; it
     // says how far it has got from the start ('progress': loading.js).
     worker = new Worker('worker.js');
@@ -1047,6 +1147,8 @@ async function start() {
         autoShot(e.message);
     });
     await disksFetched;
+    if (mine !== generation)
+        return;
     const files = await storedFiles();
     showFiles(files);
 
@@ -1066,9 +1168,9 @@ async function start() {
     const offscreen = canvas.transferControlToOffscreen();
     worker.postMessage({ type: 'start', canvas: offscreen, width, height, scale, files,
                          system: systemSelect.value, ppc: ppcBox.checked,
-                         direct, volumeKey: direct ? null : volumeKey(files), relay: standalone,
+                         local, resetDisk, direct, volumeKey: direct ? null : volumeKey(files), relay: standalone,
                          standalone,
-                         ids: imageIds, cds: files.map((f) => f.name).filter(isCD), log: Log.session,
+                         ids: imageIds, cds: files.map((f) => f.name).filter(isCD), log: local ? null : Log.session,
                          additions: files.map((f) => f.name).filter(additionsFor),
                          ram: Settings.get('machine.ram_mb'), depth: Settings.get('machine.depth'),
                          logtraps: Settings.get('advanced.logtraps'),
@@ -1077,7 +1179,8 @@ async function start() {
                        [offscreen]);
     Settings.started();
     worker.onmessage = (e) => {
-        if (mine !== generation)
+        // A failed local flush keeps the same worker alive for export and retry.
+        if (local ? e.currentTarget !== worker : mine !== generation)
             return;
         const m = e.data;
         if (m.type === 'frame') {
@@ -1085,7 +1188,7 @@ async function start() {
             if (window.executor.frames++ === 0) {
                 Loading.end();
                 if (!status.textContent)
-                    status.textContent = 'Executor';
+                    status.textContent = local ? 'Saved in this browser' : 'Executor';
             }
         } else if (m.type === 'cpu') {
             lastCpu = performance.now();
@@ -1094,7 +1197,7 @@ async function start() {
         } else if (m.type === 'images') {
             const before = JSON.stringify(imageState);
             for (const i of m.images)
-                imageState[i.name] = { modified: i.modified, changed: i.changed, writable: i.writable, onServer: i.onServer };
+                imageState[i.name] = { modified: i.modified, changed: i.changed, writable: i.writable, local: i.local, unsaved: i.unsaved, onServer: i.onServer };
             if (JSON.stringify(imageState) !== before)
                 storedFiles().then(showFiles);
         } else if (m.type === 'screen') {
@@ -1135,6 +1238,9 @@ async function start() {
             if (m.live && m.restart.length && !claimLost && !window.executor.stopped)
                 status.textContent = `${m.name}: ${m.copied} files added to the System Folder; `
                     + `restart to use ${m.restart.join(', ')}`;
+        } else if (m.type === 'ejectFailed') {
+            ejectWaits.get(m.name)?.(-36);
+            ejectWaits.delete(m.name);
         } else if (m.type === 'ejected') {
             ejected(m.name);
         } else if (m.type === 'restart') {
@@ -1422,17 +1528,18 @@ Settings.on('machine.screen', () => displayChanged('settings'));
 window.visualViewport && visualViewport.addEventListener('resize', () => displayChanged('zoom'));
 
 function showBuild() {
-    const text = `server ${build.server || '?'}; Executor ${build.executor || '?'}`;
+    const text = local ? `Browser storage · Executor ${build.executor || '?'}` : `server ${build.server || '?'}; Executor ${build.executor || '?'}`;
     console.log(`[build] ${text}`);
     status.title = text;
     Diag.update();
 }
-fetch('api/server', { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).then((s) => {
-    if (!s)
-        return;
-    build.server = s.version + (s.revision ? ` (${s.revision})` : '');
-    showBuild();
-}).catch(() => {});
+if (!local)
+    fetch('api/server', { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).then((s) => {
+        if (!s)
+            return;
+        build.server = s.version + (s.revision ? ` (${s.revision})` : '');
+        showBuild();
+    }).catch(() => {});
 
 // A click's mapping (pointerdown): logged for the first few after a change.
 async function sampleClick(e, at) {

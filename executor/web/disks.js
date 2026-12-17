@@ -81,12 +81,15 @@ const Disks = (() => {
             return { badge: ['original', 'Application'], explain: 'Copied into Executor’s disk, in the Uploads folder.' };
         if (d.kind === 'cd')
             return { badge: ['cd', 'CD · read-only'], explain: 'Read-only, as a CD: nothing on it changes.' };
-        const kept = st.onServer === false ? 'for this visit only (not kept on the server)' : 'on the server';
+        const kept = st.local ? 'in this browser' : st.onServer === false ? 'for this visit only (not kept on the server)' : 'on the server';
+        if (st.unsaved)
+            return { badge: ['memory', 'Not saved'], changed: true,
+                     explain: 'Download this disk before closing the tab. Changes are still in memory.' };
         if (st.modified)
             return { badge: ['changed', 'Changed'], changed: true,
                      explain: `${st.changed ? size(st.changed) + ' changed' : 'Changed'}, kept ${kept}. `
                               + 'The image itself is untouched: Revert forgets the changes, Download saves the disk as it is now.' };
-        if (st.onServer === false)
+        if (!st.local && st.onServer === false)
             return { badge: ['memory', 'This visit'], explain: 'Not kept on the server: changes last until Executor restarts.' };
         return { badge: ['original', 'Original'], explain: '' };
     }
@@ -144,6 +147,9 @@ const Disks = (() => {
         if (state.system.direct)
             explain = 'Direct boot uses separate disk saves. Revert resets the whole startup disk. '
                 + 'Restart after changing disks to update extensions.';
+        if (state.system.local)
+            explain = 'Changes live in this browser. Download a backup before clearing site data. '
+                + 'Revert resets the whole disk. Restart to apply extension changes.';
         // The System's disk image: its own changes, as a mounted disk's.
         const disk = state.system.disk;
         if (disk) {
@@ -178,7 +184,8 @@ const Disks = (() => {
         for (const d of state.mounted)
             wrap.append(mountedRow(d));
         const zone = el('div', 'add-zone');
-        zone.append(btn('Add disk image or application…', 'A disk image (.img, .dsk, .iso, …) or an application in MacBinary',
+        zone.append(btn(state.system.direct ? 'Add disk image…' : 'Add disk image or application…',
+                        state.system.direct ? 'Add a disk image' : 'A disk image (.img, .dsk, .iso, …) or an application in MacBinary',
                         () => document.getElementById('add').click()), document.createTextNode('or drop files here'));
         wrap.append(zone);
         return wrap;
@@ -371,7 +378,7 @@ const Disks = (() => {
                     });
                     ins.className = 'insert';
                     act.append(ins);
-                    if ((d.tags || []).includes('uploaded')) {
+                    if (on.removeUpload && (d.tags || []).includes('uploaded')) {
                         const del = btn('✕', 'Delete this upload from the server (the image and its changes)', (e) => {
                             e.stopPropagation();
                             on.removeUpload && on.removeUpload(d);
