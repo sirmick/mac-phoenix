@@ -1656,6 +1656,9 @@ static OSErr valenceadjust(btparam *btpb, INTEGER toadjust, filekind kind)
             {
                 drp = (directoryrec *)DATAPFROMKEY(btparamblock.foundp);
                 drp->dirVal = drp->dirVal + (toadjust);
+                // Finder checks both dates before rereading a directory.
+                drp->dirMdDat = LM(Time);
+                btpb->vcbp->vcbLsMod = LM(Time);
                 err = ROMlib_dirtyleaf(drp, btpb->vcbp);
                 if(err == noErr)
                 {

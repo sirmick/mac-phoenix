@@ -8,6 +8,7 @@
 #include "compat.h"
 
 #include <FileMgr.h>
+#include <OSUtil.h>
 #include <rsys/filesystem.h>
 #include <file/file.h>
 #include <hfs/hfs.h>
@@ -85,6 +86,30 @@ TEST_F(HFSUnmountTest, Idle)
 {
     EXPECT_EQ(noErr, unmount());
     EXPECT_FALSE(mounted());
+}
+
+TEST_F(HFSUnmountTest, CatalogChangesUpdateFinderDates)
+{
+    auto checkDates = [&] {
+        HParamBlockRec vol{};
+        vol.volumeParam.ioVRefNum = vref;
+        ASSERT_EQ(noErr, PBHGetVInfo(&vol, false));
+        CInfoPBRec dir{};
+        dir.dirInfo.ioVRefNum = vref;
+        dir.dirInfo.ioDrDirID = 2;
+        dir.dirInfo.ioFDirIndex = -1;
+        ASSERT_EQ(noErr, PBGetCatInfo(&dir, false));
+        EXPECT_EQ((uint32_t)LM(Time), (uint32_t)vol.volumeParam.ioVLsMod);
+        EXPECT_EQ((uint32_t)LM(Time), (uint32_t)dir.dirInfo.ioDrMdDat);
+    };
+    uint32_t now = LM(Time);
+    LM(Time) = now + 1;
+    EXPECT_EQ(noErr, HCreate(vref, 2, name("New"), "TEXT"_4, "ttxt"_4));
+    checkDates();
+    LM(Time) = now + 2;
+    EXPECT_EQ(noErr, HDelete(vref, 2, name("New")));
+    checkDates();
+    LM(Time) = now;
 }
 
 TEST_F(HFSUnmountTest, OpenFileIsBusy)
