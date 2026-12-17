@@ -96,7 +96,8 @@ done
 ## 3. The desktop application
 
 `executor-desktop` (Qt 6; [its README](frontends/desktop/README.md)).
-Build it with Skia for 2x:
+On Linux, install `curl` and `unzip` alongside the [build dependencies](../docs/Install.md).
+Build it with Skia for 2× drawing.
 
 ```bash
 tools/skia/fetch.sh                       # prebuilt Skia, once
@@ -119,12 +120,16 @@ the Mac's changes go to an overlay in the data folder.
 
 `executor-standalone` is one program with the browser tab inside
 ([docs/executor/Standalone.md](../docs/executor/Standalone.md)). Build
-it (emsdk for the WebAssembly module, Go 1.24 for the server):
+it with Emscripten and Go 1.24 or later. For 2× drawing, build Skia
+once with the same Emscripten SDK. This step also needs Git, Python 3
+and Ninja.
 
 ```bash
 source ~/emsdk/emsdk_env.sh
-emcmake cmake -B build-wasm -DEXECUTOR_SKIA=ON && cmake --build build-wasm -j4
-make -C executor/server WASM_BUILD=$PWD/build-wasm
+tools/skia/build-wasm.sh
+emcmake cmake -B build-wasm -DCMAKE_BUILD_TYPE=Release -DEXECUTOR_SKIA=ON
+cmake --build build-wasm -j4 --target executor-web
+make -C executor/server WASM_BUILD="$PWD/build-wasm"
 ```
 
 Put the images in a folder with a one-line record for the System disk
@@ -144,8 +149,8 @@ display). Or all at once from the address:
 http://127.0.0.1:8090/?disk=disks/System7_5_3.img&system=System7_5_3.img&disk=disks/Showcase.img&scale=2
 ```
 
-The first browser to open the server owns it until it stops. The tab
-fetches each disk once and keeps it; your changes are kept by the server.
+The first browser to connect owns the session until the server stops.
+The tab reads disks on demand and the server keeps your changes.
 
 ## 5. The software
 

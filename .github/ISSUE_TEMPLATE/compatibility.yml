@@ -1,0 +1,56 @@
+name: Macintosh application compatibility
+description: Report a problem running a classic Mac application, game or System.
+title: "[Compatibility] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One reproducible example is enough. A comparison with another Mac is helpful if you have one.
+        Please leave out ROMs, disk images, software keys and personal documents.
+  - type: input
+    id: software
+    attributes:
+      label: Application or game and version
+      placeholder: BBEdit Lite 4.1
+    validations:
+      required: true
+  - type: dropdown
+    id: runtime
+    attributes:
+      label: Where did you run it?
+      options:
+        - Executor desktop
+        - Executor in a WebAssembly browser tab
+        - Executor in the MacPhoenix web UI
+        - MacPhoenix with a Mac ROM
+        - Unsure
+    validations:
+      required: true
+  - type: input
+    id: guest
+    attributes:
+      label: Mac setup
+      description: Include the System version, model or CPU, display settings and any extensions that matter.
+      placeholder: System 7.6.1, 68k, 640×480, 256 colours, HiDPI on
+  - type: input
+    id: host
+    attributes:
+      label: Computer and build
+      description: Include the host OS, browser if applicable, and MacPhoenix version or commit if known.
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      placeholder: |
+        1. Start with a new document.
+        2. Type a line of text.
+        3. Choose File → Save…
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did you expect, and what happened instead?
+      description: Include the first unexpected behaviour, exact error text or a cropped screenshot. Remove private details first.
+    validations:
+      required: true

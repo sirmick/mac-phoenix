@@ -1,220 +1,163 @@
+<img align="right" src="client/machines/executor.png" width="112" alt="">
+
 # MacPhoenix
 
-Classic Macintosh software, System 6 through Mac OS 9, on a modern
-computer. The repository holds two things:
+Run classic **68k and PowerPC Macintosh software** on a modern computer.
+Use **Executor** to run applications without a Mac ROM, or boot a **Mac SE,
+IIci, Quadra 650 or Power Mac G3** from its ROM and use it in your browser.
 
-* **MacPhoenix**: 68k and PowerPC Macs emulated from their ROMs, used from
-  a web browser. One program serves the screen, sound, input and an
-  automation API on one HTTP port.
-* **Executor**: Mac applications on a Toolbox reimplemented in C++, with no
-  ROM. It runs in a browser tab, as a desktop application on Linux and
-  Windows, or inside MacPhoenix.
+[Get started](#get-started) · [Software showcase](executor/SHOWCASE.md) · [Compatibility](#compatibility) · [Documentation](docs/README.md)
 
-![License](https://img.shields.io/badge/license-GPL--2.0--or--later%20(whole)%20%7C%20MIT%20(most%20code)-blue)
+## One Mac window, two ways to draw it
 
-![Mac OS 7.5.5 running in MacPhoenix — browser UI](docs/images/browser-desktop.png)
+![BBEdit Lite 4.1 at the same size, with doubled pixels on the left and Executor’s high-resolution text and window controls on the right](executor/docs/showcase/compare-1x-2x.png)
 
-## MacPhoenix: the ROM machines
+On the left, each Mac pixel fills four display pixels. On the right, **Executor**
+redraws BBEdit Lite’s text and window controls at 2×. The application still
+measures the same lines, sees the same pixels and responds to the same clicks.
+[How HiDPI QuickDraw works](docs/executor/HiDPI.md)
 
-MacPhoenix grew out of Basilisk II and SheepShaver. `--backend` picks the
-machine, and with it the architecture; `--core` picks the CPU emulator.
+## Get started
 
-| Backend | Machine | `--core` | Notes |
-|---|---|---|---|
-| `uae` (default) | 68k: Mac SE, IIci, Quadra 650 | `uae` (default), `mame-68k` | `--jit` for UAE's JIT |
-| `kpx` | Power Mac G3 | `kpx` (default), `mame-ppc` | `--jit`: Kheperix's dyngen, or MAME's native x86-64/arm64 back-end |
-| `executor` | none: Executor (below) | `mame-68k` | no ROM; PowerPC code on `mame-ppc` |
+| Choose a setup | Where the Mac runs |
+| --- | --- |
+| [Executor desktop](#executor-on-the-desktop) | On your Linux or Windows computer. Start here if you have an application disk. |
+| [Executor in a browser tab](#executor-in-a-browser-tab) | In the tab via WebAssembly. A standalone server stores your disks and changes. |
+| [MacPhoenix ROM machines](#boot-a-mac-from-its-rom) | On a host you control. Your browser streams the screen and sound. |
 
-| Machine | ROM | Systems | Notes |
-|---|---|---|---|
-| Mac SE | Mac SE (256 KB) | System 6.0.8 | 512×342 mono, 4 MB |
-| Mac IIci | IIci (512 KB) | System 6.0.8 | in colour, 8 MB |
-| Quadra 650 | Quadra 650 (1 MB) | System 7.1, 7.5.5, Mac OS 7.6.1 | 7.1 runs with the IIci's machine type (`--model-id 5`) |
-| Power Mac G3 | G3 (4 MB) | System 7.5.5, Mac OS 7.6.1, 8.6, 9.0.4 | |
+Executor includes its own System and launcher. Bring an application disk or
+follow the [guide to 18 freeware titles](executor/SHOWCASE.md). For Apple's
+Finder, supply a disk with an Apple System Folder. Mac ROMs, Apple system
+software and commercial applications are separate from this repository.
 
-The machine is worked out from the ROM. The web UI has a built-in profile
-for each row (ROM, disks, RAM, screen, CPU core), shown when its ROM and
-disk images are in storage. `--core kpx` maps guest memory at host
-address 0 and needs `sudo sysctl vm.mmap_min_addr=0`; the other cores
-don't. The move to MAME's cores: [docs/cpu/PLAN.md](docs/cpu/PLAN.md).
+### Executor on the desktop
 
-### Quick start
-
-On Ubuntu 24.04 (other distributions and macOS: [docs/Install.md](docs/Install.md)):
+Build from source on Ubuntu 24.04. For other platforms see the
+[build guide](docs/Install.md) and [Windows instructions](executor/README.md#windows).
 
 ```bash
-sudo apt install build-essential cmake pkg-config git libssl-dev libyuv-dev qt6-base-dev \
-    libopenh264-dev libvpx-dev libwebp-dev libopus-dev \
-    cargo rustc hfsutils python3
-
+sudo apt install build-essential cmake pkg-config git libssl-dev zlib1g-dev libyuv-dev qt6-base-dev
 git clone https://github.com/sirmick/mac-phoenix.git
 cd mac-phoenix
-cmake -B build
-cmake --build build -j4
-
-./build/mac-phoenix
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_NET_BRIDGE=OFF
+cmake --build build -j4 --target executor-desktop
+./build/executor-desktop
 ```
 
-Open **http://localhost:11000**, pick a profile or a ROM and disk under
-Settings, and press Start. Or from the command line:
+On first launch, you’ll see a blue desktop and a single disk named **executor**.
+Open **Disks → Add Image…** or drop a disk image on the window, then tick it
+to mount it. Executor saves changes in a separate overlay. To get the sharp
+text shown above, [build with Skia](executor/SHOWCASE.md#3-the-desktop-application)
+and turn on **HiDPI**.
+
+![GNU Chess and Scarab of RA running in Executor at 2×](executor/docs/showcase/games-2x.png)
+
+### Executor in a browser tab
+
+The [standalone server](docs/executor/Standalone.md) is a single Go program
+that serves the WebAssembly build, reads disk images on demand and stores
+your changes. The first browser to connect owns the session until the server
+stops. [Build the tab and server](executor/SHOWCASE.md#4-in-a-browser) with
+Emscripten and Go 1.24 or later.
 
 ```bash
-./build/mac-phoenix ~/storage/roms/quadra.rom --disk 7.5.5.img
+./executor/server/executor-standalone --images ~/MacDisks --open
+```
+
+Choose a System and insert disks from the **Disks** panel. You can switch on
+PowerPC for applications that need it. [Disk library and backups](docs/executor/WebSite.md)
+
+### Boot a Mac from its ROM
+
+![Jigsaw Puzzle on a Quadra 650 running Mac OS 7.6.1, streamed to Chromium over VP9](docs/images/quadra-web.png)
+
+MacPhoenix runs on the host. Your browser receives video over WebRTC, sends
+keyboard and mouse input over a WebSocket and can play sound over Opus.
+The client falls back to WebSocket images or HTTP polling when needed.
+
+| Mac | ROM | Guest Systems |
+| --- | --- | --- |
+| SE | 256 KB | 6.0.8, monochrome |
+| IIci | 512 KB | 6.0.8, colour |
+| Quadra 650 | 1 MB | 7.1 (IIci machine ID), 7.5.5, 7.6.1 |
+| Power Mac G3 | 4 MB | 7.5.5, 7.6.1, 8.6, 9.0.4 |
+
+From the Ubuntu checkout above, add the video and audio codecs and build the server.
+
+```bash
+sudo apt install libopenh264-dev libvpx-dev libwebp-dev libopus-dev
+cmake -S . -B build
+cmake --build build -j4 --target mac-phoenix
+./build/mac-phoenix --audio
+```
+
+Put ROMs in `~/storage/roms/` and disks in `~/storage/images/`. Open
+[the local web UI](http://localhost:11000/), pick a profile in **Settings**
+and press **Start**. Existing Basilisk II and SheepShaver disk images work too.
+Anyone who can reach the server can control the Mac. See the
+[deployment guide](docs/Deployment.md) before giving it network access.
+
+<details>
+<summary>Command-line examples and automation</summary>
+
+```bash
+# Quadra 650 with the guest automation agent
+./build/mac-phoenix ~/storage/roms/quadra.rom --disk 7.6.1.img --bridge
+
+# Power Mac G3 with MAME's PowerPC recompiler
 ./build/mac-phoenix --backend kpx --core mame-ppc --jit ~/storage/roms/g3.rom --disk 9.0.4.img --ram 128
+
+# Executor with the same web UI and HTTP API
+./build/mac-phoenix --backend executor
 ```
 
-The codecs, the Rust net-bridge (networking) and Executor are optional:
-CMake skips what it can't find and says so.
-
-### ROMs and disks
-
-ROMs and Apple's system software aren't included. MacPhoenix looks for
-them under `~/storage` (`--storage-dir`):
-
-```
-~/storage/
-  roms/       ROM files, found by checksum
-  images/     disk and CD images (.img, .dsk, .iso, .toast)
-```
-
-An existing Basilisk II or SheepShaver disk image works, and Settings →
-Disk Images → New makes a blank HFS or HFS+ one. MacPhoenix can also build
-images: [provisioning](docs/Provisioning.md) fetches pinned installers
-(Apple's System releases, developer tools, games, productivity software),
-runs each installer inside the guest, and assembles images such as
-`7.5.5`, `9.0.4`, `dev-7.6.1` or `games` from the results.
-
-### Using it
-
-**Web UI.** Settings (machine, ROM, disks, RAM, screen, CPU core, sound,
-network), Start / Shut Down / Restart, codec and mouse mode, fullscreen,
-and a debug pane with the clipboard (synced both ways), logs and stats.
-Changes are saved to `~/.config/mac-phoenix/config.json`.
-
-**Transports.** The browser gets the screen over WebRTC (H.264/VP9), a
-WebSocket (PNG/WebP) or HTTP long-poll, sound as Opus, and sends input
-over the WebSocket: [docs/Deployment.md](docs/Deployment.md).
-
-**API.** Everything the UI does, and more, is HTTP:
+Run one command, start the Mac in the browser, then try these from a second terminal.
 
 ```bash
 curl -s localhost:11000/api/status
 curl -s localhost:11000/api/screenshot -o screen.png
-curl -s -X POST localhost:11000/api/launch -d '{"path":"Macintosh HD:SimpleText"}'
-curl -s -X POST localhost:11000/api/wait   -d '{"condition":"app=SimpleText","timeout":10}'
-curl -s localhost:11000/api/ui             # the front application's windows, controls, menus
-curl -s -X POST localhost:11000/api/shutdown
+curl -s localhost:11000/api/ui
 ```
 
-Reads (front application, windows, controls, text on screen) come straight
-from guest memory. Actions (launch, scripts, copies, shut down) go through
-BridgeAgent, an application the emulator starts inside the guest when
-`--bridge` is on (and with `--headless-http`). That is enough to drive
-installers and test suites unattended. Reference: [docs/API.md](docs/API.md),
-protocol: [docs/CommandBridge.md](docs/CommandBridge.md).
+MacPhoenix reads windows, menus and controls from guest memory.
+[BridgeAgent](docs/CommandBridge.md) handles actions such as launching
+applications and running scripts. See the [HTTP API](docs/API.md),
+[CPU and machine options](docs/Commands.md) and [guest networking](docs/Networking.md).
 
-**Networking.** `--network socket` gives the guest a NAT to the Internet
-through `net-bridge` (DHCP, TCP, UDP, ICMP; no root) and puts every
-running MacPhoenix on one Ethernet segment, so guests see each other over
-IP and AppleTalk: [docs/Networking.md](docs/Networking.md).
+</details>
 
-**Development tools.** MPW and CodeWarrior's MPW tools run headless on
-Executor (`tools/mpw/mpw build DIR`), which is how the guest test
-applications are built: [docs/MPW.md](docs/MPW.md).
+## Compatibility
 
-## Executor: no ROM
+Executor implements the Mac Toolbox in C++. Some applications work through
+a full edit and save cycle. Others open a window but fail on a particular
+dialog, drawing operation or sound format. Test with copies of important files.
 
-[Executor 2000](https://github.com/autc04/executor)'s Toolbox in C++,
-grown here until Apple's own System 7.5–8.6 and Finder run on it, or
-Executor's own small System with a launcher. 68k applications run on
-MAME's 68000 core, PowerPC applications on MAME's PowerPC recompiler.
-Because Executor is the Toolbox, it can draw text and window chrome again
-at 2x from outlines while the program still sees a 72-dpi screen.
+In our [December compatibility run](https://github.com/sirmick/mac-phoenix/blob/6fadecad6f46d0cee946f3a61664e869a5a994f3/docs/executor/CuratedQA.md)
+we compiled and ran a CodeWarrior project, asked HyperCard to evaluate
+a script and reopened a BBEdit document after reloading the browser.
+The report covers a development build and distinguishes complete workflows
+from games that only reached a menu or title screen.
 
-It lives in [executor/](executor/README.md), a product of its own. Its
-documentation: [docs/executor/README.md](docs/executor/README.md).
-**[executor/SHOWCASE.md](executor/SHOWCASE.md)** walks through Apple's free
-System 7.5.3 and 18 freeware titles at 2x, on public downloads only.
+- [Software showcase](executor/SHOWCASE.md#5-the-software) · Versions, downloads and known issues.
+- [Application tests](docs/executor/M1.md) · What each browser test actually does.
+- [Differential tests](docs/executor/DiffTest.md) · How we run the same probe against Apple's Toolbox on a ROM machine and against Executor.
 
-It has three front ends.
+[**Report a compatibility problem**](https://github.com/sirmick/mac-phoenix/issues/new?template=compatibility.yml).
+A short sequence of steps and the first thing that looks wrong are especially helpful.
 
-**Desktop application** (`executor-desktop`, Qt 6 Widgets; built with
-mac-phoenix above): Executor in-process, disks added and ejected live,
-their changes kept in overlays (the images are never written).
-[executor/frontends/desktop/README.md](executor/frontends/desktop/README.md).
+## For developers
 
-```bash
-./build/executor-desktop                                # Executor's own System
-./build/executor-desktop --system ~/storage/web-library/boot-8.6.img --ppc   # Apple's 8.6
-cmake --build build --target executor-desktop-appimage  # a Linux AppImage
-tools/windows/build.sh && tools/windows/package.sh      # Windows zip, cross-built here
-```
+[Architecture](docs/Architecture.md) · [Executor internals](docs/executor/README.md) ·
+[Building disk images](docs/Provisioning.md) · [MPW tools](docs/MPW.md) ·
+[Running tests](docs/Testing.md) · [All documentation](docs/README.md)
 
-The Windows build fetches its toolchain (llvm-mingw, Qt 6.8) itself:
-[tools/windows/README.txt](tools/windows/README.txt).
+MacPhoenix descends from Christian Bauer’s Basilisk II and SheepShaver
+via [macemu](https://github.com/kanjitalk755/macemu). Executor builds on
+Abacus Research & Development’s original work and Wolfgang Thaller’s
+[Executor 2000](https://github.com/autc04/executor). Both paths use CPU
+cores from [MAME](https://www.mamedev.org/).
 
-**Browser tab** (Executor compiled to WebAssembly, served by
-`executor-standalone`, one Go program with the tab embedded): the server
-keeps the library of disk images and every change the tab makes; the
-first browser to open it has it until it stops.
-[docs/executor/Standalone.md](docs/executor/Standalone.md).
-
-```bash
-source ~/emsdk/emsdk_env.sh                 # emsdk; Go 1.24 for the server
-emcmake cmake -B build-wasm && cmake --build build-wasm -j4
-make -C executor/server WASM_BUILD=$PWD/build-wasm
-./executor/server/executor-standalone --open --images ~/Disks   # http://127.0.0.1:8090/
-```
-
-**Inside MacPhoenix** (`--backend executor`, or Executor in the web UI's
-profiles): the same web UI and API as the ROM machines.
-
-```bash
-./build/mac-phoenix --backend executor
-./build/mac-phoenix --backend executor --executor-system 7.5.5.img
-```
-
-## Building
-
-What every part needs, and what is optional: [docs/Install.md](docs/Install.md).
-In short: CMake, a C++ compiler, Qt 6 (≥ 6.4) and OpenSSL for mac-phoenix
-and the desktop application; the codec libraries, Rust (net-bridge) and
-Skia (`tools/skia/fetch.sh`, `-DEXECUTOR_SKIA=ON`, for Executor's 2x) if
-wanted; emsdk and Go for the tab and its server; Retro68 only to rebuild
-the guest-side applications, whose binaries are committed. Tests:
-`ctest --test-dir build` ([docs/Testing.md](docs/Testing.md)).
-
-## Documentation
-
-| | |
-|---|---|
-| [docs/Install.md](docs/Install.md) | dependencies, optional parts, macOS, the guest-side apps' toolchain |
-| [docs/API.md](docs/API.md) | every HTTP endpoint |
-| [docs/Commands.md](docs/Commands.md), [docs/JsonConfig.md](docs/JsonConfig.md) | command line and config file |
-| [docs/Deployment.md](docs/Deployment.md) | transports, ports, running behind a reverse proxy |
-| [docs/Networking.md](docs/Networking.md) | net-bridge: NAT, DHCP, guest-to-guest, AppleTalk |
-| [docs/Provisioning.md](docs/Provisioning.md) | building disk images from pinned installers |
-| [executor/README.md](executor/README.md), [docs/executor/README.md](docs/executor/README.md) | Executor: the code, its origin and documentation |
-| [docs/Testing.md](docs/Testing.md) | ctest suites, guest tests, Playwright |
-| [docs/Packaging.md](docs/Packaging.md) | .deb / .rpm builds, Homebrew, Executor's packages |
-| [docs/README.md](docs/README.md) | every document: architecture, subsystems, plans |
-
-## Heritage
-
-MacPhoenix descends from the Basilisk II / SheepShaver family created by
-Christian Bauer (via [kanjitalk755/macemu](https://github.com/kanjitalk755/macemu)).
-Executor is [Executor 2000](https://github.com/autc04/executor)
-(Abacus Research & Development, Wolfgang Thaller); the MAME cores come from
-[MAME](https://www.mamedev.org/).
-
-## License
-
-MacPhoenix as a whole is **GPL-2.0-or-later** ([LICENSE](LICENSE)): it
-contains GPL code from UAE, Basilisk II and SheepShaver. Everything written
-for MacPhoenix (the web server, WebRTC, browser UI, encoders, config,
-CPU-core interface, net-bridge, BridgeAgent, provisioning, tools and tests)
-is also **MIT** ([LICENSE-MIT](LICENSE-MIT)). Executor is MIT
-([executor/COPYING](executor/COPYING)), and so are MacPhoenix's changes to
-it and the rest of `executor/`: the front ends, the tab and its server
-([executor/LICENSE-CONTRIBUTIONS](executor/LICENSE-CONTRIBUTIONS)). The
-MAME CPU cores are BSD-3-Clause. File by file: [LICENSING.md](LICENSING.md).
+MacPhoenix as a whole is [GPL-2.0-or-later](LICENSE). Original MacPhoenix
+code is also [MIT](LICENSE-MIT). Executor uses the [MIT license](executor/COPYING),
+including [the contributions here](executor/LICENSE-CONTRIBUTIONS).
+See [licensing by component](LICENSING.md) for dependencies and exceptions.
