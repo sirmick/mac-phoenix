@@ -6,7 +6,7 @@ Run classic **68k and PowerPC Macintosh software** on a modern computer.
 Use **Executor** to run applications without a Mac ROM, or boot a **Mac SE,
 IIci, Quadra 650 or Power Mac G3** from its ROM and use it in your browser.
 
-[Get started](#get-started) · [Software showcase](executor/SHOWCASE.md) · [Compatibility](#compatibility) · [Documentation](docs/README.md)
+[Get started](#get-started) · [Screenshots](#screenshots) · [What works](#what-works-in-executor) · [Compatibility](#compatibility) · [Documentation](docs/README.md)
 
 ## High DPI for Classic Mac!
 
@@ -31,7 +31,7 @@ labels at 2×. The bitmap icons, text layout and click targets stay in place.
 
 </details>
 
-[How HiDPI QuickDraw works](docs/executor/HiDPI.md) · [Try it with the software showcase](executor/SHOWCASE.md)
+[How HiDPI QuickDraw works](docs/executor/HiDPI.md) · [Try the software showcase](executor/SHOWCASE.md)
 
 ## Get started
 
@@ -42,7 +42,7 @@ labels at 2×. The bitmap icons, text layout and click targets stay in place.
 | [MacPhoenix ROM machines](#boot-a-mac-from-its-rom) | On a host you control. Your browser streams the screen and sound. |
 
 Executor includes its own System and launcher. Bring an application disk or
-follow the [guide to 18 freeware titles](executor/SHOWCASE.md). For Apple's
+follow the [guide to 18 classic titles](executor/SHOWCASE.md). For Apple's
 Finder, supply a disk with an Apple System Folder. Mac ROMs, Apple system
 software and commercial applications are separate from this repository.
 
@@ -84,8 +84,6 @@ Choose a System and insert disks from the **Disks** panel. You can switch on
 PowerPC for applications that need it. [Disk library and backups](docs/executor/WebSite.md)
 
 ### Boot a Mac from its ROM
-
-![Jigsaw Puzzle on a Quadra 650 running Mac OS 7.6.1, streamed to Chromium over VP9](docs/images/quadra-web.png)
 
 MacPhoenix runs on the host. Your browser receives video over WebRTC, sends
 keyboard and mouse input over a WebSocket and can play sound over Opus.
@@ -141,6 +139,92 @@ applications and running scripts. See the [HTTP API](docs/API.md),
 [CPU and machine options](docs/Commands.md) and [guest networking](docs/Networking.md).
 
 </details>
+
+## Screenshots
+
+Select an image to see the full-resolution capture.
+
+### Executor · applications at 2×
+
+ClarisWorks sees an 800 × 600 screen. Executor draws the letter at 1600 × 1200.
+The other applications below run at 640 × 480 and draw at 1280 × 960.
+
+| ClarisWorks 4.0 · System 7.6.1 | Excel 4.0 · Mac OS 8.6 |
+| :---: | :---: |
+| [<img src="docs/images/gallery/clarisworks.png" alt="A letter typed and saved in ClarisWorks" width="420">](docs/images/gallery/clarisworks.png) | [<img src="docs/images/gallery/excel.png" alt="A worksheet listing six generations of Macintosh computers" width="420">](docs/images/gallery/excel.png) |
+
+| Kid Pix 2.5 · System 7.6.1 | Photoshop 5.5 · Mac OS 8.6 |
+| :---: | :---: |
+| [<img src="docs/images/gallery/kid-pix.png" alt="A six-colour rainbow drawn in Kid Pix" width="420">](docs/images/gallery/kid-pix.png) | [<img src="docs/images/gallery/photoshop.png" alt="A smiling compact Mac drawn with the Photoshop brush" width="420">](docs/images/gallery/photoshop.png) |
+
+| HyperCard 2.4.1 · System 7.6.1 | CodeWarrior Pro 4 · System 7.6.1 |
+| :---: | :---: |
+| [<img src="docs/images/gallery/hypercard.png" alt="Home stack and a HyperTalk expression in the message box" width="420">](docs/images/gallery/hypercard.png) | [<img src="docs/images/gallery/codewarrior.png" alt="The console showing output from a freshly built 68k program" width="420">](docs/images/gallery/codewarrior.png) |
+
+<details>
+<summary>More development tools</summary>
+
+| THINK Pascal 4.5 · System 7.6.1 | ResEdit 2.1.3 · System 7.6.1 |
+| :---: | :---: |
+| [<img src="docs/images/gallery/think-pascal.png" alt="Pascal source and the result of six times seven" width="420">](docs/images/gallery/think-pascal.png) | [<img src="docs/images/gallery/resedit.png" alt="Editing a new string resource in ResEdit" width="420">](docs/images/gallery/resedit.png) |
+
+</details>
+
+### Executor · games
+
+| SimTower · System 7.6.1 | Lemmings · System 7.6.1 |
+| :---: | :---: |
+| [<img src="docs/images/gallery/simtower.png" alt="A newly built lobby and the remaining construction budget" width="420">](docs/images/gallery/simtower.png) | [<img src="docs/images/gallery/lemmings.png" alt="Two lemmings have entered the first level" width="420">](docs/images/gallery/lemmings.png) |
+
+| Apeiron · System 7.6.1 | Mars Rising · Mac OS 8.6 |
+| :---: | :---: |
+| [<img src="docs/images/gallery/apeiron.png" alt="The first wave of Apeiron" width="420">](docs/images/gallery/apeiron.png) | [<img src="docs/images/gallery/mars-rising.png" alt="Player one flying over the city in Mars Rising" width="420">](docs/images/gallery/mars-rising.png) |
+
+### ROM machines · streamed to Chromium
+
+The toolbar above each Mac belongs to the browser. The host runs the guest System and streams the screen over WebRTC.
+
+| Mac SE · System 6.0.8 | Quadra 650 · Mac OS 7.6.1 |
+| :---: | :---: |
+| [<img src="docs/images/gallery/mac-se.png" alt="About the Macintosh Finder on a monochrome SE" width="420">](docs/images/gallery/mac-se.png) | [<img src="docs/images/quadra-web.png" alt="Jigsaw Puzzle on the Quadra" width="420">](docs/images/quadra-web.png) |
+
+| Power Mac G3 · Mac OS 8.6 | Power Mac G3 · Mac OS 9.0.4 |
+| :---: | :---: |
+| [<img src="docs/images/gallery/g3-86.png" alt="About This Computer on Mac OS 8.6" width="420">](docs/images/gallery/g3-86.png) | [<img src="docs/images/gallery/g3-904.png" alt="About This Computer on Mac OS 9.0.4" width="420">](docs/images/gallery/g3-904.png) |
+
+<details>
+<summary>More Power Mac G3 screenshots</summary>
+
+| Apple FM Radio · Mac OS 8.6 | Sherlock 2 · Mac OS 9.0.4 |
+| :---: | :---: |
+| [<img src="docs/images/gallery/fm-radio.png" alt="FM Radio control window on the desktop" width="420">](docs/images/gallery/fm-radio.png) | [<img src="docs/images/gallery/sherlock.png" alt="Sherlock 2 file search window" width="420">](docs/images/gallery/sherlock.png) |
+
+These show the interfaces. The G3 has no emulated radio tuner.
+
+</details>
+
+## What works in Executor
+
+These are good starting points from our browser tests on System 7.6.1
+and Mac OS 8.6. The right column describes what we actually tried.
+Individual features, extensions and other versions can behave differently.
+
+| Software | What we tested |
+| --- | --- |
+| ClarisWorks 4.0v4, AppleWorks 5.0.3, WordPerfect 3.5e, Microsoft Works 4.0b | Typed and saved word-processing documents. |
+| Excel 4.0, FileMaker Pro 4.0, Persuasion 3.0 | Saved a worksheet, defined a database field and entered a record, and saved a presentation. Persuasion needs a printer selected. |
+| Kid Pix 2.5, Photoshop 4.0 and 5.5 | Drew and saved pictures. Photoshop 4 on 7.6.1 needs QuickTime components for previews. |
+| ClarisDraw 1.0v4, Illustrator 6 and 8, FreeHand 5.5, PageMaker 6.5 | Created and saved drawings or page layouts. Use 8.6 with PowerPC for Illustrator 8 and PageMaker 6.5. |
+| HyperCard 2.4.1, MacPerl 5.2 | Evaluated HyperTalk in the Home stack and ran a Perl script. |
+| CodeWarrior Pro 4, THINK C 6, THINK Pascal 4.5, MPW Shell | Built and ran example projects in the IDEs and compiled C in MPW. Enable PowerPC for CodeWarrior. |
+| BBEdit Lite 4.1 and 6.1.2, ResEdit 2.1.3 | Saved text and created a string resource. BBEdit 4.1 also reopened the saved text after a browser reload. |
+| SimTower, Lemmings | Built a lobby and checked the debit in SimTower. Entered the first playable level in Lemmings. |
+
+Apeiron and Mars Rising reached gameplay. We haven't tested them through
+to completion. **Known problems** include saving in Canvas 5, an abort in
+Avara and a QuickTime 3 requirement in EV Nova.
+
+[Explore the 18-title showcase](executor/SHOWCASE.md) · [See the test results and limitations](#compatibility)
 
 ## Compatibility
 
