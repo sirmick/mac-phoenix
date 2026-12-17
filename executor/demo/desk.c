@@ -312,6 +312,7 @@ static void openItem(short i)
         TESetText(data, size, note);
         TESetSelect(size, size, note);
         TEActivate(note);
+        TESelView(note);
         page = NOTES;
     }
     else if (i == 5)
@@ -492,6 +493,7 @@ int main(void)
             {
                 *message = 0;
                 TEKey(c, note);
+                TESelView(note);
             }
         }
     }

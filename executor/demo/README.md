@@ -35,8 +35,8 @@ Tab to switch. Note Pad and About remain accessible on both pages.
 
 | Apps | Archive | Try |
 | --- | --- | --- |
-| BBEdit Lite 4.1 | `bbedit_lite_4.1.sit` | Type some text and toggle HiDPI |
-| MathPad 2.5.2 | `MathPad_2.5.2.bin` | Explore the Examples folder |
+| BBEdit Lite 4.1 | `bbedit_lite_4.1.sit` | Use ⌘N for a second document and ⌘W to close it |
+| MathPad 2.5.2 | `MathPad_2.5.2.bin` | Type `2+3`, press Return and use ⌘R to evaluate |
 | SoundApp 2.4.3 | `SoundApp_Fat.sit_.hqx` | File > Play and select the generated Chimes.wav |
 | Disinfectant 3.7.1 | `Disinfectant371.bin` | Browse the historical manual |
 
@@ -45,7 +45,10 @@ Tab to switch. Note Pad and About remain accessible on both pages.
 | Scarab of RA 1.4 | `scarab_of_ra.sit` | Explore the pyramid |
 | Bolo 0.99.7 | `bolo-0997.hqx` | Choose Practice for single-player |
 | Continuum 1.03 | `Continuum.sit` | See the 15-day evaluation terms |
-| Moria 1.1.1 | `Moria.SIT` | File > New to create a character |
+| Moria 1.1.1 | `Moria.SIT` | Create a character, save and use File > Open to resume |
+
+In Moria's Open dialog, click Cancel or press Command-period. The Apple-free
+showcase ignores Escape here.
 
 These programs retain their original licensing and trial conditions.
 No paid abandonware or Apple System image is bundled. Do not infer
@@ -62,10 +65,13 @@ SimpleText, retargets the Control Panels alias and omits the extra HyperCard
 and Scriptable Text Editor folder. Use the new disk only for private testing.
 No Apple software is included in this repository.
 
-The 7.5.3 Finder can show its improper shutdown alert on a browser reload.
-Click OK. The test clicks the same button and logs when the alert occurs.
-Use BBEdit Lite's File > Open for Documents > Read Me. Opening a text file
-by double-clicking it in Finder can launch the editor without the document.
+Double-click **Documents > Read Me** in Finder to open BBEdit Lite or
+**Documents > My Note** to open SimpleText. Click Back in Note Pad before editing
+its file in SimpleText so an older copy won't overwrite your changes.
+
+Use **Special > Shut Down** in Finder before reloading for a clean boot.
+Reloading a running Mac can trigger System 7.5.3's improper shutdown alert.
+Click OK to continue. The browser test exercises both paths.
 
 ## Assemble privately
 
@@ -105,3 +111,6 @@ site on localhost or HTTPS and open
 The [browser test](../tests/web/tab_demo.mjs) runs its own loopback static
 server, clicks the actual launcher, saves and reopens a note across reload,
 opens Orbit.tif and both boards, and checks the return to the desk.
+The Finder run also copies text from BBEdit into SimpleText, saves it on
+the desktop, reopens it by double-clicking the new icon, and checks the
+next boot after Shut Down. Rebuild the disk to pick up Note Pad changes.

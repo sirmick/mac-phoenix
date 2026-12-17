@@ -61,18 +61,83 @@ async function desk() {
     assert.deepEqual(await request(page, 'volumes'), ['MacPhoenix']);
 }
 
+// BBEdit has quit after copying text. Save it from SimpleText and open
+// the result from Finder, without rebooting to refresh the desktop.
+async function finderRoundTrip() {
+    const press = (key) => page.keyboard.press(key, { delay: 100 });
+    await click(475, 301);
+    await front('SimpleText');
+    await page.keyboard.type('copied ', { delay: 60 });
+    await press('Meta+KeyV');
+    await press('Meta+KeyS');
+    await page.waitForTimeout(750);
+    await click(440, 175); // Desktop
+    await page.keyboard.type('clipboard check', { delay: 65 });
+    await press('Enter');
+    await windowTitle('clipboard check');
+    await press('Meta+KeyQ');
+    await front(launcher);
+    await press('Meta+KeyQ');
+    await front('Finder');
+    await shot('desktop-save');
+    const b = await screen.boundingBox();
+    await page.mouse.dblclick(b.x + b.width * 598 / 640, b.y + b.height * 92 / 480, { delay: 65 });
+    await front('SimpleText');
+    await windowTitle('clipboard check');
+    assert.ok((await request(page, 'drawn')).join('').includes('copied hello from macphoenix'));
+    await shot('finder-open');
+    await press('Meta+KeyQ');
+    await front('Finder');
+    console.log('PASS clipboard, desktop refresh and Finder document launch');
+
+    const move = (x, y) => page.mouse.move(b.x + b.width * x / 640, b.y + b.height * y / 480);
+    await move(221, 9); // Special > Shut Down
+    await page.mouse.down();
+    await page.waitForTimeout(350);
+    await move(250, 139);
+    await page.waitForTimeout(250);
+    const off = page.waitForEvent('console', {
+        predicate: (msg) => msg.text().includes('ShutDwnPower: powering off'), timeout: 10000,
+    });
+    await page.mouse.up();
+    await off;
+    await page.reload();
+    await page.waitForFunction(() => window.executor?.frames);
+    await front('Finder');
+    await windowTitle('Desktop');
+    assert.ok(!(await request(page, 'windows')).some((w) => w.title === "Please Don't Get this Often"));
+    console.log('PASS Finder shut down and booted cleanly');
+}
+
 try {
     await page.goto(server.url + '/?local=1&scale=2&size=640x480&system=' + encodeURIComponent(name));
     await desk();
     await shot('desk');
     await click(...(showcase ? [140, 382] : [166, 205]));
-    await page.keyboard.type('hello phoenix', { delay: 60 });
+    // Push the caret below the original viewport. Only the last line
+    // extends past x=150, so check visible ink, not just the text buffer.
+    await page.keyboard.press('Meta+KeyA', { delay: 80 });
+    for (let i = 0; i < 18; i++)
+        await page.keyboard.press('Enter', { delay: 60 });
+    await page.keyboard.type('hello phoenix from the last line', { delay: 60 });
+    async function lastLineVisible() {
+        return page.evaluate(async () => {
+            const { width, height, data } = await executor.request('pixels');
+            for (let y = height * 320 / 480; y < height * 346 / 480; y++)
+                for (let x = width * 150 / 640; x < width * 250 / 640; x++)
+                    if (data[4 * (width * y + x)] < 100)
+                        return true;
+            return false;
+        });
+    }
+    assert.ok(await until(lastLineVisible, 3000), 'last line visible while typing');
     await click(143, 382); // Save
     assert.ok(await until(async () => !(await request(page, 'stats')).unsynced, 8000));
     await page.reload();
     await desk();
     await click(...(showcase ? [140, 382] : [166, 205]));
     assert.ok((await request(page, 'drawn')).some((line) => line.includes('hello phoenix')));
+    assert.ok(await until(lastLineVisible, 3000), 'last line visible on reopen');
     await shot('note');
     await click(488, 383); // Back
     console.log('PASS Note Pad saved, reloaded and reopened');
@@ -129,8 +194,16 @@ try {
             if (title)
                 await windowTitle(title);
             if (app === 'BBEdit Lite 4.1') {
+                await page.keyboard.press('Meta+KeyN', { delay: 90 });
+                await windowTitle('untitled 2');
+                await page.keyboard.press('Meta+KeyW', { delay: 90 });
+                await windowTitle('untitled');
                 await page.keyboard.type('hello from macphoenix', { delay: 60 });
                 assert.ok((await request(page, 'drawn')).join('').includes('macphoenix'));
+            } else if (app === 'MathPad') {
+                for (const key of ['Digit2', 'Shift+Equal', 'Digit3', 'Enter', 'Meta+KeyR'])
+                    await page.keyboard.press(key, { delay: 100 });
+                assert.ok(await until(async () => (await request(page, 'drawn')).join('').includes('5.000'), 4000));
             } else if (app === 'SoundApp Fat') {
                 await click(457, 353);
                 await page.keyboard.press('Meta+KeyP', { delay: 100 });
@@ -140,6 +213,12 @@ try {
                 await windowTitle('SoundApp Status');
                 assert.ok(await until(() => page.evaluate((n) => executor.audioFrames > n + 20, before), 5000));
             } else if (app === 'Moria') {
+                await page.keyboard.press('Meta+KeyO', { delay: 90 });
+                const dialogOpen = async () => (await request(page, 'windows')).some(
+                    (w) => w.visible && w.kind === 2);
+                assert.ok(await until(dialogOpen, 4000), 'Moria Open dialog');
+                await click(336, 212); // Cancel
+                assert.ok(await until(async () => !(await dialogOpen()), 4000), 'Moria cancelled Open');
                 await page.keyboard.press('Meta+KeyN', { delay: 90 });
                 await windowTitle('Moria');
             }
@@ -147,14 +226,13 @@ try {
             if (finder && app === 'BBEdit Lite 4.1') {
                 // Return from an app with an icon to the desk with no icon suite.
                 await page.keyboard.press('Meta+KeyA', { delay: 90 });
-                await page.keyboard.press('Backspace', { delay: 90 });
+                await page.keyboard.press('Meta+KeyC', { delay: 90 });
                 await page.keyboard.press('Meta+KeyQ', { delay: 90 });
                 await page.waitForTimeout(500);
                 if (await request(page, 'app') === app)
                     await page.keyboard.press('Meta+KeyD', { delay: 90 });
                 await front(launcher);
-                await page.keyboard.press('Meta+KeyQ', { delay: 90 });
-                await front('Finder');
+                await finderRoundTrip();
             }
             console.log('PASS', app, 'showcase');
         }
