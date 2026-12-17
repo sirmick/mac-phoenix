@@ -30,7 +30,7 @@ Optional, each found by `cmake -B build`:
 | Executor desktop application (`executor-desktop`) | nothing more (Qt 6 Widgets is in `qt6-base-dev`) | not built | `-DEXECUTOR_DESKTOP=OFF` |
 | net-bridge (guest networking) | `cargo rustc` (rustc ≥ 1.75) | `--network socket` unavailable | `-DBUILD_NET_BRIDGE=OFF` |
 | MacBrowser host side (experimental) | `qt6-webengine-dev` | `--browser` ignored | off by default; `-DBUILD_BROWSER=ON` |
-| Tests, provisioning | `hfsutils python3`, plus `unar` for `populate_disk.py` | disk-image tests skip | `-DBUILD_TESTS=OFF` |
+| Tests, provisioning | `hfsutils python3`, plus `unar` (including `lsar`) for archive containers and `populate_disk.py` | disk-image tests skip | `-DBUILD_TESTS=OFF` |
 
 Rust older than 1.75 (Ubuntu 22.04, Debian 12 without backports): install
 a current one with rustup, or build without net-bridge.

@@ -14,6 +14,7 @@ page, kept current with the code.
 | [JsonConfig.md](JsonConfig.md) | the config file |
 | [API.md](API.md) | every HTTP endpoint |
 | [Networking.md](Networking.md) | net-bridge: NAT, DHCP, several guests, AppleTalk |
+| [MacFetch.md](MacFetch.md) | find, pin and verify original software and CDs |
 | [Provisioning.md](Provisioning.md) | disk images built from pinned installers: media, bakes, snapshots, images |
 | [MPW.md](MPW.md) | MPW and CodeWarrior's tools, headless on Executor |
 | [MacBrowser.md](MacBrowser.md) | the modern web inside System 7 (experimental) |

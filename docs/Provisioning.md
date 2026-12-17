@@ -1,7 +1,16 @@
 # Provisioning
 
-Guest software reaches the emulator's disks in three steps, each scriptable
-and repeatable (the plan and its milestones: [provisioning/PLAN.md](provisioning/PLAN.md)):
+Start with the artifact you need. Commands below run from the repository root.
+
+| Goal | Start here |
+|---|---|
+| Find or verify an installer | [macfetch](MacFetch.md) |
+| Build a boot disk from original media | [Build Mac OS 7.6.1](#build-mac-os-761) |
+| Choose disks for a desktop | [System and development](#the-system-and-development-disks), [games](#the-game-disks), [productivity and creative](#the-productivity-disks) |
+| Compile a C program from the host | [MPW on Executor](MPW.md#compile-and-run-a-c-program) |
+| Add software | [Bake recipes](#bakepy), then [image definitions](#buildpy) |
+
+## From media to disks
 
 1. **Media**: `tools/macfetch/macfetch.py` finds files on the Macintosh
    Garden (its mirror FTP and Internet Archive snapshot), Info-Mac and the
@@ -14,13 +23,86 @@ and repeatable (the plan and its milestones: [provisioning/PLAN.md](provisioning
    in a scratch guest and captures what it installed as a *snapshot*:
    `baked/<name>.img`, one per product. Archives are expanded the same way,
    by StuffIt Expander in the guest, and items on CDs and disk images are
-   copied by the guest (BridgeAgent `COPY`), so nothing passes through a
-   Linux unarchiver on its way to a disk.
-3. **Build**: `provisioning/build.py` assembles images
-   (`provisioning/images/*.json`) from snapshots.
+   copied by the guest (BridgeAgent `COPY`). The host can also unpack
+   outer containers with `unar` and `lsar` to prepare the guest's media.
+3. **Build**: [build.py](../provisioning/build.py) reads
+   [image definitions](../provisioning/images/) and assembles HFS volumes
+   on the host. It reuses installed software without driving the GUI.
 
-Routine builds never drive a GUI: bakes run again only when their
-definition, media or base System changes.
+## Build Mac OS 7.6.1
+
+**If you have snapshots**, run `python3 provisioning/build.py 7.6.1`.
+If a snapshot is missing, the error names the bake. A named build can
+assemble its prerequisite images, but it expects their snapshots to exist.
+
+**Starting from media** requires a bootable seed System. The names in
+[bases.json](../provisioning/bases.json) distinguish the seed `7.6.1`,
+the installed snapshot `os-7.6.1` and the finished image `standard-7.6.1`.
+The seed boots the installer and needs Disk Copy for the update floppies.
+The first bake cannot create its own seed.
+
+For this 68k example, [build MacPhoenix](Install.md) with BridgeAgent and
+net-bridge, and install Python 3, hfsutils and unar. The guest driver uses
+`build/mac-phoenix` (override with `MACPHOENIX_EMULATOR`) and
+`~/roms/quadra.rom` (override with `MACEMU_ROM`). PowerPC recipes use
+`roms/g3.rom` under the storage root. Check these local inputs first.
+
+```bash
+storage=${MACEMU_STORAGE:-$HOME/storage}
+ls -l "${MACEMU_ROM:-$HOME/roms/quadra.rom}" \
+  "$storage/images/macos-7.6.1.img.orig" \
+  "$storage/images/macos-7.6-cd.iso" \
+  "$storage/images/apple-legacy-recovery.iso"
+```
+
+The two CDs must match the [media pins](../provisioning/media.json).
+The following sequence fetches the other media as needed. Stop at the
+first error and rerun that step after fixing the input.
+
+```bash
+python3 provisioning/bake.py os-7.6.1
+python3 provisioning/bake.py stuffit-expander-5.5
+python3 provisioning/bake.py disk-copy-6.3.3
+python3 provisioning/build.py tools-7.6.1
+python3 provisioning/bake.py macsbug-6.6.3
+python3 provisioning/bake.py network-dhcp
+python3 provisioning/build.py 7.6.1
+```
+
+Look for `images/7.6.1.img` and `images/7.6.1.img.json` under the storage
+root. The intermediate `tools-7.6.1` supplies StuffIt and Disk Copy for
+subsequent recipes. The final build adds MacsBug and the TCP/IP preferences.
+
+### Change one product or refresh the collection
+
+For example, with the tools layer ready, `python3 provisioning/bake.py
+frontier-5.0.1` updates one snapshot. Rebuild the images that use it once
+their other snapshots are present. A change to folder layout alone needs
+only `build.py`. To refresh the full collection, run the commands below
+individually. This can require additional seed images, ROMs, local media
+and owner-supplied serial numbers.
+
+```bash
+python3 provisioning/bake.py --list
+python3 provisioning/bake.py --all --jobs 3
+python3 provisioning/build.py --list
+python3 provisioning/build.py --all
+```
+
+- `bake.py --all` orders work by base dependencies and skips `wip` and
+  `stage` recipes. Inspect `work/bake-NAME.log` under the storage root
+  for failures. Rerun a single bake in the foreground to see its steps.
+- `--list` checks freshness. Resolving a built base can itself invoke
+  the builder. On a partial installation, a missing base can interrupt
+  the listing. Use the JSON directories to browse definitions offline.
+- A bake key tracks its recipe, media hashes and base identity. A build
+  uses snapshot content hashes, so reinstalling identical software can
+  leave an image current. Keep personal changes on copies of generated
+  disks. Rebuilding replaces the output.
+- To check an assembled pair, run `python3 provisioning/test_image.py
+  dev-7.6.1 dev-tools-system-7 --machine 68k`. It boots copies, checks
+  that listed apps come to the foreground and checks rewritten aliases
+  when Frontier is available. This is a launch smoke test.
 
 ## Snapshots
 
@@ -40,6 +122,14 @@ dates and the resource fork's system-reserved bytes, so a re-bake that made
 the same software is recognised as the same.
 
 ## The System and development disks
+
+For an interactive IDE, attach a matching pair. For example,
+[dev-7.6.1](../provisioning/images/dev-7.6.1.json) installs the libraries
+and preferences from `system_from`, while
+[dev-tools-system-7](../provisioning/images/dev-tools-system-7.json)
+puts the IDEs on the Development volume via `place`. The boot definition's
+`aliases_to` lets the builder point shortcuts at that volume. For the
+headless compiler service use [MPW's own disk pair](MPW.md) instead.
 
 Boot images start from a base in `provisioning/bases.json`: an `os` bake's
 snapshot (`os-7.5.5`), a build layer made from it (`tools-7.5.5`: StuffIt
@@ -64,10 +154,11 @@ PowerPC one (`--backend kpx`); 8.6 and 9.0.4 on the PowerPC one only; 7.1
 and 6.0.8 on 68k only.
 
 ```bash
-python3 provisioning/bake.py --list            # bakes and their snapshots
-python3 provisioning/bake.py --all --jobs 3    # every bake not up to date
-python3 provisioning/build.py --all            # images not up to date
-./build/mac-phoenix --disk ~/storage/images/dev-7.6.1.img --disk ~/storage/images/dev-tools-system-7.img ~/roms/quadra.rom
+# With the development snapshots available, build and boot the pair.
+python3 provisioning/build.py dev-tools-system-7 dev-7.6.1
+storage=${MACEMU_STORAGE:-$HOME/storage}
+./build/mac-phoenix --disk "$storage/images/dev-7.6.1.img" \
+  --disk "$storage/images/dev-tools-system-7.img" "${MACEMU_ROM:-$HOME/roms/quadra.rom}"
 
 # every app the snapshots list launches, on each machine:
 python3 provisioning/test_image.py dev-7.6.1 dev-tools-system-7
@@ -421,21 +512,8 @@ definition's state.
 
 ## macfetch
 
-```bash
-M=tools/macfetch/macfetch.py
-$M search hypercard 2.4              # local index of file names (built once: $M update)
-$M garden codewarrior pro 4          # one search on macintoshgarden.org; never crawled
-$M page 1                            # a title page: year, publisher, files with MD5s
-$M pin 3 -m LIST --dir downloads/x   # into a list, with size and MD5
-$M pin --ia cwpro4/CW4MACTOOLS.ISO -m LIST
-$M pin --file PATH -m LIST           # a file only you have: hash only
-$M provision LIST                    # fetch + verify; idempotent; exit 1 on any failure
-```
-
-Files land under `$MACEMU_STORAGE` (default `~/storage`), at the list's
-`"out"` plus each entry's `"dir"`. Sources, fastest first: the Internet
-Archive, `old.mac.gdn`, oldapplestuff.com, the Garden FTP
-(`ftp.macintosh.garden`, the public mirror account), the Info-Mac mirrors.
+See [Downloading classic Mac software](MacFetch.md) for discovery, pinning,
+destination paths, verification and handling local-only media.
 
 ## Other tools
 

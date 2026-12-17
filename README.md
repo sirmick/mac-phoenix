@@ -118,9 +118,17 @@ through `net-bridge` (DHCP, TCP, UDP, ICMP; no root) and puts every
 running MacPhoenix on one Ethernet segment, so guests see each other over
 IP and AppleTalk: [docs/Networking.md](docs/Networking.md).
 
-**Development tools.** MPW and CodeWarrior's MPW tools run headless on
-Executor (`tools/mpw/mpw build DIR`), which is how the guest test
-applications are built: [docs/MPW.md](docs/MPW.md).
+### Classic Mac software and development
+
+- [Find and verify original media](docs/MacFetch.md) with macfetch. If a
+  recipe already exists, provisioning fetches its pinned files on demand.
+- [Build a Mac OS 7.6.1 boot disk](docs/Provisioning.md#build-mac-os-761)
+  from a seed System and original media, or choose a
+  [boot disk and development tools volume](docs/Provisioning.md#the-system-and-development-disks)
+  for an interactive desktop.
+- [Compile and run a C program](docs/MPW.md#compile-and-run-a-c-program)
+  from the host. Apple's MPW and CodeWarrior tools run headless on Executor.
+  The guest test applications use the same `tools/mpw/mpw build DIR` workflow.
 
 ## Executor: no ROM
 
@@ -193,7 +201,9 @@ the guest-side applications, whose binaries are committed. Tests:
 | [docs/Commands.md](docs/Commands.md), [docs/JsonConfig.md](docs/JsonConfig.md) | command line and config file |
 | [docs/Deployment.md](docs/Deployment.md) | transports, ports, running behind a reverse proxy |
 | [docs/Networking.md](docs/Networking.md) | net-bridge: NAT, DHCP, guest-to-guest, AppleTalk |
+| [docs/MacFetch.md](docs/MacFetch.md) | find, pin and verify original software and CDs |
 | [docs/Provisioning.md](docs/Provisioning.md) | building disk images from pinned installers |
+| [docs/MPW.md](docs/MPW.md) | compile and run classic Mac C programs from the host with MPW or CodeWarrior |
 | [executor/README.md](executor/README.md), [docs/executor/README.md](docs/executor/README.md) | Executor: the code, its origin and documentation |
 | [docs/Testing.md](docs/Testing.md) | ctest suites, guest tests, Playwright |
 | [docs/Packaging.md](docs/Packaging.md) | .deb / .rpm builds, Homebrew, Executor's packages |
