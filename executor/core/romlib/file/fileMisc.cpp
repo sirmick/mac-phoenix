@@ -400,20 +400,23 @@ static void init_image_system(const std::string &image)
     if(boot->vcbAtrb & (VSOFTLOCKBIT | VHARDLOCKBIT))
         fail("volume is locked");
 
-    auto require_file = [&](const char *name, bool finder)
-    {
-        CInfoPBRec pb{};
+    auto file_info = [&](const char *name, FInfo &info) {
         Str255 file;
         str255_from_c_string(file, name);
-        pb.hFileInfo.ioNamePtr = file;
-        pb.hFileInfo.ioVRefNum = boot->vcbVRefNum;
-        pb.hFileInfo.ioDirID = boot->vcbFndrInfo[0];
-        if(PBGetCatInfo(&pb, false) != noErr || (pb.hFileInfo.ioFlAttrib & ATTRIB_ISADIR)
-           || (finder && pb.hFileInfo.ioFlFndrInfo.fdType != "FNDR"_4))
-            fail(finder ? "missing or invalid Finder" : "missing System");
+        return HGetFInfo(boot->vcbVRefNum, boot->vcbFndrInfo[0], file, &info);
     };
-    require_file("System", false);
-    require_file("Finder", true);
+    FInfo system{}, shell{};
+    if(file_info("System", system) != noErr)
+        fail("missing System");
+    // A self-contained Executor disk has its own Browser in place of Finder.
+    auto err = file_info("Finder", shell);
+    if(err == fnfErr && system.fdType == "ZSYS"_4 && system.fdCreator == "MACS"_4)
+    {
+        if(file_info("Browser", shell) != noErr || shell.fdType != "APPL"_4 || shell.fdCreator != "GOGO"_4)
+            fail("missing or invalid Browser");
+    }
+    else if(err != noErr || shell.fdType != "FNDR"_4)
+        fail("missing or invalid Finder");
     WDPBRec wd{};
     wd.ioVRefNum = boot->vcbVRefNum;
     wd.ioWDProcID = "unix"_4;

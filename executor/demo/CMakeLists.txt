@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+project(PhoenixDesk C)
+include_directories(BEFORE "${MV_OUT}/CIncludes")
+link_directories(BEFORE "${MV_OUT}/lib68k")
+add_application(Browser desk.c CREATOR "GOGO")

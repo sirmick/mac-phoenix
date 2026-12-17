@@ -32,6 +32,7 @@
 #include <rsys/segment.h>
 #include <rsys/executor.h>
 #include <rsys/extensions.h>
+#include <rsys/version.h>
 #include <ToolboxEvent.h>
 #include <base/emustubs.h>
 #include <hfs/hfs.h>
@@ -96,7 +97,7 @@ void Executor::executor_main()
     CountAppFiles(&mess, out(count));
     if(!count && ROMlib_path_overrides.count("DirectSystem"))
     {
-        str255_from_c_string(thefile.fName, "Finder");
+        str255_from_c_string(thefile.fName, ROMlib_apple_system_file ? "Finder" : BROWSER_NAME);
         str255assign(LM(FinderName), thefile.fName);
         thefile.vRefNum = LM(BootDrive);
         fName = thefile.fName;
