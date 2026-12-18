@@ -293,7 +293,7 @@ struct Machine
     TestHost host;
     std::unique_ptr<cpu::Core> core;
 
-    explicit Machine(const uint16_t *program, size_t words)
+    explicit Machine(const uint16_t *program, size_t words, bool mmu = false)
         : ram(cpu::GuestMemory::PAGE_BYTES)
     {
         mem.map(0, ram.size(), ram.data());
@@ -305,9 +305,69 @@ struct Machine
         config.arch = cpu::Arch::M68K;
         config.model = 68040;
         config.fpu = true;
+        config.mmu = mmu;
         core = cpu::create_mame_68k(config, mem, host);
     }
 };
+
+/* Two 040 address spaces. Code, stack and exception vectors are identity
+ * mapped. Logical $9000 selects different data in user and supervisor mode. */
+static void test_040_paging()
+{
+    static const uint16_t program[] = {
+        0x4e7b, 0x0807, // movec d0,srp
+        0x4e7b, 0x1806, // movec d1,urp
+        0x4e7b, 0x2003, // movec d2,tc
+        0x2610,         // move.l (a0),d3
+        0x46fc, 0x0000, // move.w #0,sr (user)
+        0x2810,         // move.l (a0),d4
+        0x5298,         // addq.l #1,(a0)+ (write protected)
+        0x7100
+    };
+    Machine m(program, sizeof(program) / sizeof(*program), true);
+    auto &mem = m.mem;
+    for(unsigned root : {0x2000u, 0x3000u})
+    {
+        mem.write32(root, (root + 0x200) | 2);
+        mem.write32(root + 0x200, (root + 0x400) | 2);
+        for(unsigned i = 0; i < 8; ++i)
+            mem.write32(root + 0x400 + 4 * i, (i << 12) | 1);
+    }
+    mem.write32(0x2424, 0xa001);
+    mem.write32(0x3424, 0xb005);
+    mem.write32(0xa000, 11);
+    mem.write32(0xb000, 22);
+    mem.write32(8, 0x1100); // access error
+    mem.write16(0x1100, 0xf518); // pflusha
+    mem.write16(0x1102, 0x4e73); // rte
+    auto &c = *m.core;
+    c.reset();
+    c.set_reg(cpu::m68k::D0, 0x2000);
+    c.set_reg(cpu::m68k::D1, 0x3000);
+    c.set_reg(cpu::m68k::D2, 0x8000);
+    c.set_reg(cpu::m68k::A0, 0x9000);
+    for(int i = 0; i < 7; ++i)
+        c.step();
+    CHECK(c.reg(cpu::m68k::D3) == 11);
+    CHECK(c.reg(cpu::m68k::D4) == 22);
+    CHECK(c.pc() == 0x1100);
+    const unsigned frame = 0x8000 - 60;
+    CHECK(c.reg(cpu::m68k::A7) == frame);
+    CHECK(mem.read16(frame + 6) == 0x7008);
+    CHECK(mem.read32(frame + 2) == 0x1014);
+    CHECK(mem.read32(frame + 20) == 0x9000);
+    CHECK(mem.read32(0xb000) == 22);
+    CHECK(c.reg(cpu::m68k::A0) == 0x9000);
+    mem.write32(0x3424, 0xb001); // allow the write, then retry
+    c.step();
+    c.step();
+    c.step();
+    CHECK(c.pc() == 0x1016);
+    CHECK(c.reg(cpu::m68k::A0) == 0x9004);
+    CHECK(mem.read32(0xb000) == 23);
+    CHECK(mem.read32(0xa000) == 11);
+    CHECK(mem.read32(0x3424) == 0xb019); // used and modified
+}
 
 }  // namespace
 
@@ -378,6 +438,7 @@ int main(int argc, char **argv)
 
     CHECK(a.host.other_ops == 0 && b.host.other_ops == 0);
 
+    test_040_paging();
     test_ppc(false);
     test_ppc(true);
     test_ppc_invalidate_branch_target(false);
