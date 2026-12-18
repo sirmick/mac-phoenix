@@ -1,0 +1,32 @@
+name: Publish browser demo
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/demo.yml]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency: github-pages
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Verify and extract the released static site
+        run: |
+          curl -fsSL --retry 3 https://github.com/sirmick/mac-phoenix/releases/download/demo-808506085/MacPhoenix-Site.zip -o demo.zip
+          echo '4a34526914cb87c18dc379d3c618de164c7a35a3d2dea4b128ae6a3e6c3b108f  demo.zip' | sha256sum -c -
+          unzip -q demo.zip -d _site
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deployment
