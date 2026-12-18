@@ -15,6 +15,37 @@ covers only the action and systems in the row. QUEUED means this pass has
 yet to exercise that title. Keep the baseline columns intact when updating
 the current result, systems, observations, next check and rank.
 
+## 18 December productivity workflows
+
+Qt used System 7.6.1, 800×600, 128 MiB and separate direct HFS overlays.
+Each restart launched a new process on the same overlays. In ClarisDraw,
+group a rectangle and an ellipse, save, move the group and save again.
+After restart selecting one edge selected the pair and enabled Ungroup.
+WordPerfect retained a bold heading and an italic paragraph through an
+open, edit, save and restart. Persuasion played Compass in full screen
+with North followed by South, including after a restart.
+
+**Microsoft Works 4.0b chart labels.** Enter 12 and 18 in A1 and B1
+and `=A1+B1` in C1. Change A1 to 25 and check C1 changes from 30 to 43.
+Select A1:C1 and choose Tools > Create New Chart. The bars were correct
+but the vertical axis showed format placeholders. Works passed
+`###','###','###','###','###','##0.0` to the Script Manager. Parsing
+the first quoted comma as a suffix left the remaining digits as literal
+text. Executor now places separators relative to the rightmost integer
+digit after rounding and padding. A field overflow returns status 8 and
+leaves the destination unchanged.
+
+Use the Quadra 650 ROM with the MAME 68K core and a copy of
+`productivity-7.6.1.img` for reference. The plain system lacked the OLE
+support files and the UAE run showed N/A instead of a plotted series.
+The MAME chart and the reopened Qt chart both showed 0.0 through 43.0
+in steps of 4.3. A guest probe comparing 24 formats at seven values each
+matched the MAME reference for all strings and statuses.
+
+Chromium M1 passed all four titles on 7.6.1 and 8.6. It checks the Works
+chart labels at the bottom, middle and top in addition to the existing
+document checks. The restart and slideshow checks above were done in Qt.
+
 ## 18 December game workflows
 
 Tested the curated disks in Qt at 800×600 with 128 MiB and separate

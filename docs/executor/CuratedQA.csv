@@ -10,9 +10,9 @@ Rank,Title,Disk,In launch list,Launch 7.6.1,Launch 8.6,M1 7.6.1,M1 8.6,Current r
 9,Glider PRO™,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Right Arrow moved the glider from Welcome to Come As You Are in Slumberland. Chromium also checked room navigation.,Check saved house progress after relaunch.
 10,Prince of Persia,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Crossed into the lower room on level 1. The fall reduced health from three to two. Chromium smoke only.,Reach the sword and verify combat controls.
 11,Monkey Island,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Picked up the meat in the kitchen and reopened Galley after restarting Qt. The meat remained in inventory. Chromium smoke only.,Use an inventory item and check the resulting state after reload.
-12,ClarisDraw 1.0v4,productivity.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Move grouped objects and resave a drawing
-13,Corel WordPerfect,productivity.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Reopen styled paragraphs and resave a revision
-14,Microsoft Works 4.0,productivity.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Recalculate a spreadsheet and reopen a chart
+12,ClarisDraw 1.0v4,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1 + 8.6,Moved a grouped rectangle and ellipse. After restart one click selected both and Ungroup was available.,Ungroup and edit just one shape before resaving.
+13,Corel WordPerfect,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1 + 8.6,"Reopened bold and italic paragraphs, added a revision and verified text and styles after restart.",Print a document with mixed styles.
+14,Microsoft Works 4.0,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1 + 8.6,Recalculated 30 to 43 and reopened Totals with its chart and numeric labels. Chromium also verifies the chart scale.,Change a source cell in a reopened sheet and check the linked chart.
 15,ResEdit,development.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Edit a duplicate resource and verify its bytes after relaunch
 16,CodeWarrior IDE 3.2,development.img,yes,XFAIL,PASS,PASS,PASS,QUEUED,,,,Build a project and rerun after editing its source
 17,Adobe® Photoshop® 5.5,creative-8.img,yes,,PASS,,PASS,QUEUED,,,,Save a masked layer and reopen it on 8.6
@@ -20,7 +20,7 @@ Rank,Title,Disk,In launch list,Launch 7.6.1,Launch 8.6,M1 7.6.1,M1 8.6,Current r
 19,Adobe® PageMaker® 6.5,creative-8.img,yes,,PASS,,PASS,QUEUED,,,,Place an image and reopen the publication with its links
 20,FreeHand 5.5,creative.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Group and transform shapes then reopen the drawing
 21,Adobe Illustrator® 8.0,creative-8.img,yes,,PASS,,PASS,QUEUED,,,,Reopen a document with paths and text
-22,Aldus Persuasion 3.0,productivity.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Save and present a two-slide deck
+22,Aldus Persuasion 3.0,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1 + 8.6,Saved Compass and presented North then South in full screen before and after restarting Qt.,Check speaker notes and transitions on 8.6.
 23,Marathon ∞ 1.5,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Play a level and restore a saved game
 24,Master of Orion,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Colonize a planet and reload the next turn
 25,SimAnt™ Color,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Expand a colony and resume a saved game

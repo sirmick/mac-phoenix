@@ -231,6 +231,28 @@ const TARGETS = {
             await t.type(DOCUMENT);
             await t.until(async () => (await t.drawn()).some((s) => s.includes('Hello')), 10000, 'the text never drawn');
             await t.saveAs('M1 MW');
+
+            // Recalculate C1 and plot A1:C1. Works quotes every thousands
+            // separator in the format it passes to ExtendedToString.
+            await t.key('Meta+KeyN');
+            await t.until(async () => (await t.windows(true)).some(w => /Microsoft Works Startup/.test(said(w))),
+                          20000, 'no Works startup dialog after New');
+            await t.click(270, 169); // Spreadsheet
+            await t.key('Enter');
+            await t.until(async () => (await t.windows()).some(w => w.title.includes('(SS)')),
+                          20000, 'no spreadsheet');
+            await t.type('12\t18\t=A1+B1\n');
+            await t.pause(500);
+            await t.click(80, 111);
+            await t.type('25\n');
+            await t.pause(500);
+            await t.drag([[70, 111], [235, 111]], 200);
+            await t.drag([[287, 10], [287, 107]], 200); // Tools > Create New Chart
+            await t.until(async () => {
+                const text = await t.drawn();
+                return ['0.0', '21.5', '43.0'].every(label => text.includes(label));
+            }, 10000, 'missing numeric axis labels');
+            await t.shot('chart');
         } },
     ],
     'creative.img': [
