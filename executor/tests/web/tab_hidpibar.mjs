@@ -142,13 +142,13 @@ try {
     check(await until(async () => (await report()).includes('640 × 480 · 1×'), 5000),
           'display info follows a sharpness-only change');
     const state = await page.evaluate(() => displayState());
-    // Fit can enlarge the 640×480 Mac beyond 640×480 CSS pixels.
+    // Off maps the 640×480 bitmap directly to 640×480 device pixels.
     const rect = await page.locator('#screen').boundingBox();
     const device = [rect.width, rect.height].map(n => Math.round(n * 2));
     check(state.frame === '640x480' && state.canvas_bitmap === state.frame &&
-          state.canvas_device === device.join('x') &&
-          state.output_scale[0] === device[0] / 640 && state.output_scale[1] === device[1] / 480,
-          `display info distinguishes the 1× bitmap from the fitted display (${state.canvas_device})`);
+          state.canvas_device === device.join('x') && state.canvas_device === state.frame &&
+          state.output_scale.every(n => n === 1),
+          `display info confirms 1× output (${state.canvas_device})`);
     await page.click('#diag-button');
     await sameAs1x('untick');
     await clicks('1x');

@@ -4,8 +4,8 @@
 // overrides some of them for the visit:
 //   ?local=1         use OPFS in this browser and a static catalog, no Go APIs
 //   ?size=WxH        the screen (default 640x480)
-//   ?scale=N         render at N times the screen, text from outlines
-//                    (docs/executor/HiDPI.md; default: devicePixelRatio,
+//   ?scale=1 or 2    render at 1× or 2×, text from outlines
+//                    (docs/executor/HiDPI.md; default: 2× at DPR ≥ 1.5,
 //                    EXECUTOR_SKIA builds only)
 //   ?disk=URL        a disk image to mount (repeatable): the server's, read
 //                    by Range as Executor needs it
@@ -57,16 +57,11 @@ if (!local)
 // The screen and the scale Executor draws at, from the settings at each start.
 let width = 640, height = 480, scale = 1;
 function machine() {
+    scale = Settings.displayScale(Settings.get('display.scale'));
     [width, height] = Settings.get('display.fit_window') ? windowSize()
         : Settings.get('machine.screen').split('x').map(Number);
     asked = [width, height];
     macReported = frameSize = null;
-    scale = scaleFor(Settings.get('display.scale'));
-}
-// The scale for the setting V (0: Auto, from the display). Executor scales
-// by whole numbers (fractional scales: HiDPI.md phase 6).
-function scaleFor(v) {
-    return Math.max(1, Math.round(v || window.devicePixelRatio || 1));
 }
 
 let worker = null, canvas = null, cursor = null, nextId = 1;
@@ -1203,18 +1198,19 @@ async function start(resetDisk = null) {
         } else if (m.type === 'screen') {
             macReported = [m.width, m.height];
             frameSize = m.frameWidth ? [m.frameWidth, m.frameHeight] : null;
-            if (m.width === width && m.height === height) {
+            const unchanged = m.width === width && m.height === height;
+            width = m.width;
+            height = m.height;
+            fitCanvas();
+            cursor.apply();
+            if (unchanged) {
                 displayChanged('frame');
                 return;
             }
             // The Mac's screen isn't what the settings asked for (an
             // application changed it): fit and map clicks with the real one.
             console.log(`[web] the Mac's screen: ${m.width}x${m.height}`);
-            width = m.width;
-            height = m.height;
             window.executor.screen = { width, height };
-            fitCanvas();
-            cursor.apply();
             displayChanged('mac size');
             ScreenBar.show();
         } else if (m.type === 'build') {
@@ -1286,10 +1282,6 @@ async function startAudio() {
 Settings.on('sound.volume', () => gain && (gain.gain.value = loudness()));
 Settings.on('sound.enabled', () => gain && (gain.gain.value = loudness()));
 
-// ---- the canvas's size: the largest whole number of device pixels a guest
-// pixel that fits the window, so every pixel is the same size (a
-// fractional scale makes some one device pixel and some two); below one,
-// what fits.
 // The room the screen has in the window, CSS pixels: below the bar and the
 // status line, beside the Disks panel when it is open.
 function room() {
@@ -1303,31 +1295,25 @@ function fitCanvas() {
     if (!canvas)
         return;
     const dpr = window.devicePixelRatio || 1;
-    const [across, down] = room();
-    const fit = Math.min(across * dpr / width, down * dpr / height);
-    // device pixels a guest pixel; in a window smaller than the screen, the
-    // screen made smaller to fit (a cropped one left the menu bar and an
-    // edge out of reach: 1024x768 in an 800-pixel window at dpr 1). Never
-    // below a CSS pixel when that fits, nor smaller than the room when it
-    // doesn't: whole device pixels alone drew 1280x1024 at dpr 2 in a
-    // 1440x900 window a device pixel each, a quarter of the room.
-    const scale = Math.max(Math.floor(fit), Math.min(fit, dpr));
-    fitScale = scale;
-    canvas.style.width = `${width * scale / dpr}px`;
-    canvas.style.height = `${height * scale / dpr}px`;
+    // One bitmap pixel per device pixel, even at fractional browser zoom.
+    const [w, h] = frameSize || [width * scale, height * scale];
+    canvas.style.width = `${w / dpr}px`;
+    canvas.style.height = `${h / dpr}px`;
 }
-window.addEventListener('resize', fitCanvas);
 
 // ---- the Mac's screen size, live (docs/executor/DisplayModes.md): Executor
 // changes it as the Display Manager does, and the page follows its
 // 'screen' message (canvas, clicks, pointer).
-// Fit the screen to the window: a Mac pixel for each CSS pixel of the room
-// there is, even sizes, from 512x342 to the largest Executor keeps a
-// framebuffer for (1920x1200 in the browser).
+// Fit the screen to the window: divide the available device pixels by the
+// render scale. Prefer even Mac sizes that also land on whole CSS pixels.
+// Chromium can round a fractional canvas width before compositing it.
+// Limit the search so unusual zoom levels don't waste a lot of space.
 function windowSize() {
     const [across, down] = room();
-    const even = (v) => Math.floor(v / 2) * 2;
-    return [Math.min(1920, Math.max(512, even(across))), Math.min(1200, Math.max(342, even(down)))];
+    const pixels = (window.devicePixelRatio || 1) / scale;
+    const step = [2, 4, 6, 8, 10, 12, 14, 16].find(n => Number.isInteger(n / pixels)) || 2;
+    const fit = (v, min, max) => Math.max(min, Math.floor(Math.min(v * pixels, max) / step) * step);
+    return [fit(across, 512, 1920), fit(down, 342, 1200)];
 }
 
 function resizeMac(w, h) {
@@ -1438,8 +1424,8 @@ const HiDpiBar = (() => {
         Settings.set({ display: { scale: tick.checked ? 2 : 1 } })
             .catch((e) => { console.log(`[web] HiDPI: ${e.message}`); show(); });
     });
-    Settings.on('display.scale', async (v) => {
-        const want = scaleFor(v);
+    async function applyScale(v) {
+        const want = Settings.displayScale(v);
         if (!worker)
             scale = want;           // (and machine() at the start)
         if (want === scale)
@@ -1448,19 +1434,27 @@ const HiDpiBar = (() => {
         const r = await window.executor.request('scale', String(want));
         if (r && r.ok) {
             scale = want;
+            followWindow();
             refused = '';
         } else if (r && 'scale' in r) {
             refused = `This Executor draws at ${r.scale}× only (built without Skia).`;
         }
         show();
         displayChanged('scale');
-    });
-    return { show };
+    }
+    Settings.on('display.scale', applyScale);
+    return { show, applyScale };
 })();
 // The device-pixel ratio changes with the browser's zoom and between screens.
 (function watchDpr() {
     matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`)
-        .addEventListener('change', () => { fitCanvas(); watchDpr(); displayChanged('dpr'); }, { once: true });
+        .addEventListener('change', () => {
+            fitCanvas();
+            HiDpiBar.applyScale(Settings.get('display.scale'));
+            followWindow();
+            watchDpr();
+            displayChanged('dpr');
+        }, { once: true });
 })();
 
 // ---- diagnostics (docs/executor/DisplayModes.md): display questions
@@ -1472,7 +1466,7 @@ const HiDpiBar = (() => {
 // maps to, the Mac's own mouse after it). Executor logs its mode changes
 // ('[display] mode', qGDevice.cpp). ?diag or Ctrl+Alt+D: the same over the
 // screen, live. On change only: nothing per frame.
-let asked = [width, height], macReported = null, frameSize = null, fitScale = 1, sampleClicks = 0, lastClick = '';
+let asked = [width, height], macReported = null, frameSize = null, sampleClicks = 0, lastClick = '';
 const build = { server: '', executor: '' };
 const agent = (() => {
     const ua = navigator.userAgent;
@@ -1503,14 +1497,14 @@ function displayState() {
         canvas_device: r ? `${deviceW}x${deviceH}` : null,
         canvas_bitmap: canvas ? `${canvas.width}x${canvas.height}` : null,
         selected: screenSetting,
-        sharpness: sharpness ? `${sharpness}×` : 'Auto',
-        sharpness_target: scaleFor(sharpness),
+        sharpness: sharpness ? `${Settings.displayScale(sharpness)}×` : 'Auto',
+        sharpness_target: Settings.displayScale(sharpness),
         sharpness_override: params.has('scale'),
         frame: frameSize && frameSize.join('x'),
         render_scale: frameSize && r2(frameSize[0] / macReported[0]),
         output_scale: frameSize && r ? [r2(deviceW / frameSize[0]), r2(deviceH / frameSize[1])] : null,
         smoothing: !!Settings.get('display.smoothing'),
-        fit: r2(fitScale),                      // device pixels a Mac pixel
+        fit: r ? r2(deviceW / width) : null,     // device pixels a Mac pixel
         mac_asked: asked.join('x'), mac: macReported ? macReported.join('x') : null, hidpi: scale,
         cursor_px: cursor ? cursor.px || null : null,
         fit_window: !!Settings.get('display.fit_window'), fullscreen: !!document.fullscreenElement,
@@ -1677,8 +1671,10 @@ function attachInput(canvas) {
         const r = canvas.getBoundingClientRect();
         // The guest's 1x size: after transferControlToOffscreen the element's
         // width follows the Worker's (scaled) canvas.
-        const x = Math.floor((e.clientX - r.left) * width / r.width);
-        const y = Math.floor((e.clientY - r.top) * height / r.height);
+        // Firefox reports fractional CSS bounds as floats. At DPR 1.5 a
+        // device pixel on Mac row 3 can otherwise map to 2.99999991.
+        const x = Math.floor((e.clientX - r.left) * width / r.width + 1e-4);
+        const y = Math.floor((e.clientY - r.top) * height / r.height + 1e-4);
         return [Math.max(0, Math.min(width - 1, x)),
                 Math.max(0, Math.min(height - 1, y))];
     };

@@ -860,10 +860,12 @@ const Settings = (() => {
     // choices and labels): an Auto box, then the choices (or a number),
     // disabled while it is ticked, showing what Auto picks.
     const draftSystem = () => (draft && draft.machine && draft.machine.system) || '';
+    // Older saved settings may request 3× or 4×.
+    const displayScale = (value) => (value || window.devicePixelRatio || 1) >= 1.5 ? 2 : 1;
     const AUTO_PICKS = {
         'machine.ram_mb': () => (draftSystem() ? 128 : 32),
         'machine.depth': () => (/(^|\D)(8|9)\.\d/.test(draftSystem()) ? 32 : 8),
-        'display.scale': () => Math.min(4, Math.max(1, Math.round(window.devicePixelRatio || 1))),
+        'display.scale': () => displayScale(0),
         'network.secure_cookies': () => location.protocol === 'https:',
     };
     let autoRefresh = [];               // the shown picks, after a change (the System's)
@@ -900,7 +902,8 @@ const Settings = (() => {
                     el.value = JSON.stringify(v);
                     el.options[el.selectedIndex].textContent = `${label(v)} (Auto)`;
                 } else {
-                    const v = at(draft, path);
+                    const saved = at(draft, path);
+                    const v = path === 'display.scale' ? displayScale(saved) : saved;
                     fill(v);
                     el.value = JSON.stringify(v);
                 }
@@ -1042,7 +1045,7 @@ const Settings = (() => {
         addToBar();
 
     const api = {
-        ready, get, set, on, open, started, restart: null, FieldError,
+        ready, get, set, on, open, displayScale, started, restart: null, FieldError,
         provide(name, fn) { providers[name] = fn; },
         choicesChanged,
         get where() { return where; },

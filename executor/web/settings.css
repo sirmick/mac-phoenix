@@ -78,7 +78,7 @@ dialog.settings .settings-reset-all { background: #644; }
                            font: inherit; cursor: pointer; margin-left: 4px; }
 /* Smooth scaling (display.smoothing), fullscreen. */
 body.executor-smooth #screen-box canvas { image-rendering: auto; }
-#screen-box:fullscreen { display: flex; align-items: center; justify-content: center; background: #000; }
+#screen-box:fullscreen { display: flex; align-items: safe center; justify-content: safe center; background: #000; }
 /* An automatic value (x-auto): Auto, then the choices. */
 .settings-auto { display: inline-flex; align-items: center; gap: 12px; }
 .settings-auto label { display: inline-flex; align-items: center; gap: 5px; color: #ddd; }

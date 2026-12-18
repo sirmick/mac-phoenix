@@ -26,7 +26,7 @@ const check = (ok, what) => {
     failed += !ok;
 };
 
-const { page, close } = await open(dir, { log: !!process.env.TAB_LOG, viewport: { width: 1280, height: 1000 } });
+const { page, close } = await open(dir, { log: !!process.env.TAB_LOG, dpr: 1.5, viewport: { width: 1492, height: 800 } });
 try {
     await firstFrame(page, 120000);
     const get = (p) => page.evaluate((p) => Settings.get(p), p);
@@ -88,6 +88,17 @@ try {
     let want = await page.evaluate(() => windowSize());
     check(await sized(...want), `Auto: the Mac's screen is the room, ${want.join('x')}`);
     check(!!await barIs('fit', `Auto · ${want[0]} × ${want[1]}`), `Auto: the bar says Auto · ${want.join(' × ')}`);
+    check(want[0] === 1116 && await until(() => page.evaluate(() => {
+        const s = displayState();
+        return s.render_scale === 2 && s.frame === s.canvas_device;
+    }), 5000), 'Auto at DPR 1.5: 1116 Mac pixels across, 2232 device pixels, no resampling');
+    await page.click('#hidpi');
+    check(await until(() => page.evaluate(() => {
+        const s = displayState();
+        return s.mac?.startsWith('1920x') && s.render_scale === 1 && s.frame === s.canvas_device;
+    }), 10000), 'HiDPI off: Auto uses the device pixels at 1×');
+    await page.click('#hidpi');
+    check(await sized(...want), 'HiDPI on: Auto returns to the 2× size');
     // During boot the status line is empty until the first frame. An
     // extra line of guest pixels here forces a fractional downscale.
     const loadingSize = await page.evaluate(() => {

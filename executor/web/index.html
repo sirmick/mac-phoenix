@@ -53,7 +53,8 @@
   /* Sized by main.js: a whole number of device pixels a guest pixel. */
   canvas { background: #000; image-rendering: pixelated; outline: none; }
   /* The loading panel (loading.js): over the screen, until its first frame. */
-  #screen-box { position: relative; }
+  #screen-box { position: relative; max-width: 100%; min-height: 0; overflow: auto; }
+  #screen { display: block; flex: none; }
   #screen-box canvas + #loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); }
   #loading { background: #2b2b2b; border: 1px solid #555; border-radius: 8px; padding: 14px 18px;
              width: 340px; box-shadow: 0 8px 28px rgba(0, 0, 0, .5); }

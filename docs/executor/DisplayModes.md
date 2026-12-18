@@ -66,13 +66,13 @@ Finder window dragged about and `/api/resolution` (BridgeAgent's
   PowerPC procs through `callPPC`, and 68k ones with A7 below the PowerPC
   frames, which sit just below the 68k stack there.
 
-The page (`executor/web/main.js` `fitCanvas`) shows a Mac pixel as a whole
-number of device pixels that fits the window, but never less than a CSS
-pixel when that fits, and as large as the room when the screen is bigger
-than it; the pointer is at least 16 CSS pixels (`client/cursor.js`). (A
-1280x1024 screen at dpr 2 in a 1440x900 window was drawn a device pixel
-each, a quarter of the window, the pointer 8 CSS pixels: the owner saw
-"1280x1024 doesn't take effect, the pointer is small".)
+The page displays one bitmap pixel per device pixel. HiDPI renders
+2× on each axis and Off renders 1×. Auto screen size divides the room in
+device pixels by that render scale, rounds down to even dimensions that
+prefer whole CSS pixels at common zoom levels, and
+clamps the result to 512×342 through 1920×1200. Changing HiDPI therefore
+changes how much desktop fits. Fixed sizes keep their Mac resolution.
+The screen scrolls if the bitmap exceeds the available space.
 
 Firefox (the owner's, Windows, dpr 1.25 and 1.5; `executor.web.input_86_firefox`)
 fits, maps and draws the pointer the same: its pointer events have device
@@ -115,11 +115,10 @@ fields under **Details**. In local mode this works without a server log.
 | Canvas CSS px / On-screen device px | The measured layout rectangle and its estimated device pixels, rounded after multiplying by the device pixel ratio. Pinch zoom is reported separately in Details. |
 | Browser rescale | On-screen device pixels divided by render pixels. 1× means a one-to-one size match. Below 1× the image shrinks, above 1× it enlarges. Separate values are horizontal then vertical. |
 
-For example, at device pixel ratio 1.5, a 1440×822 Mac displayed at
-1440×822 CSS pixels occupies about 2160×1233 device pixels. Auto
-Sharpness requests 2×, producing a 2880×1644 frame. The readout shows
-0.75× browser rescaling even with HiDPI enabled. Ctrl+Alt+S captures
-the rendered image before browser scaling (see Settings.md).
+At device pixel ratio 1.5, a 1492×722 CSS pixel area gives 2238×1083
+device pixels. With HiDPI on, Auto chooses an 1116×540 Mac and draws
+2232×1080 pixels. The CSS size is 1488×720 and Browser rescale is 1×.
+Ctrl+Alt+S captures the rendered image (see Settings.md).
 
 Tests: `executor_tests --gtest_filter='DisplayMode.*'`
 (`executor/tests/displaymode.cpp`); the tab cells `executor.web.dynres`,
