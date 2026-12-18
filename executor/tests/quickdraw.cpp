@@ -1573,3 +1573,26 @@ TEST(QuickDraw, PictureTextScaled)
     EXPECT_GT(scaled, plain * 2);
     KillPicture(pic);
 }
+
+// Quadra 650, 7.6.1. Civilization II clips the first inverted rectangle
+// while drawing the competition dialog and uses the output even on false.
+TEST(QuickDraw, SectRectClearsEmptyIntersections)
+{
+    Rect bounds = {0, 0, 132, 116};
+    Rect empty[] = {{6, 6, 7, 4}, {6, 6, 7, 6}, {0, 116, 5, 120}, {4, 1, 2, 10}};
+    for(auto r : empty)
+    {
+        Rect dst = {-1, -1, -1, -1};
+        EXPECT_FALSE(SectRect(&r, &bounds, &dst));
+        EXPECT_EQ(0, dst.top);
+        EXPECT_EQ(0, dst.left);
+        EXPECT_EQ(0, dst.bottom);
+        EXPECT_EQ(0, dst.right);
+    }
+    Rect r = {-1, 6, 7, 8};
+    EXPECT_TRUE(SectRect(&bounds, &r, &r));
+    EXPECT_EQ(0, r.top);
+    EXPECT_EQ(6, r.left);
+    EXPECT_EQ(7, r.bottom);
+    EXPECT_EQ(8, r.right);
+}
