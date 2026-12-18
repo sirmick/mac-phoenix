@@ -142,3 +142,14 @@ TEST_F(Dialogs, NilItemTextClearsField)
     EXPECT_EQ(0, GetHandleSize(field));
     DisposeHandle(field);
 }
+
+TEST_F(Dialogs, DrawWithoutItemListRestoresPort)
+{
+    DialogPeek dp = (DialogPeek)dialog;
+    Handle items = dp->items;
+    dp->items = nullptr;
+    GrafPtr before = qdGlobals().thePort;
+    DrawDialog(dialog);
+    dp->items = items;
+    EXPECT_EQ(before, qdGlobals().thePort);
+}
