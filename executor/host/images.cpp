@@ -102,6 +102,12 @@ std::map<std::string, bool> seen;
 
 }
 
+INTEGER mounted_volume(const std::string &image)
+{
+    auto refs = image_volumes(image, false);
+    return refs.size() == 1 ? refs.front() : 0;
+}
+
 /* The image's drive (ROMlib_image_drive: its flags worked out, locked for
    a CD), then _MountVol on it, as GetNextEvent would for a disk put in; a
    diskEvt for the program in front. -1: the image can't be opened. */

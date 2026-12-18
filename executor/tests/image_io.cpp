@@ -122,6 +122,23 @@ TEST(ImageIO, HFSWritesGoToTheOpenersFile)
     auto found = std::search(memory.begin(), memory.end(), data, data + sizeof data - 1);
     EXPECT_NE(memory.end(), found);
 
+    // HyperCard rewrites existing blocks without extending the file.
+    // Both FlushFile and close must commit those changes to the overlay.
+    ASSERT_EQ(noErr, HOpenDF(vref, 2, pname("Kept apart"), fsRdWrPerm, &ref));
+    int synced = MemoryFile::syncs;
+    count = 1;
+    ASSERT_EQ(noErr, FSWrite(ref, &count, (Ptr)"X"));
+    EXPECT_EQ(synced, MemoryFile::syncs);
+    ParamBlockRec flush{};
+    flush.ioParam.ioRefNum = ref;
+    EXPECT_EQ(noErr, PBFlushFile(&flush, false));
+    EXPECT_GT(MemoryFile::syncs, synced);
+    synced = MemoryFile::syncs;
+    count = 1;
+    ASSERT_EQ(noErr, FSWrite(ref, &count, (Ptr)"Y"));
+    EXPECT_EQ(noErr, FSClose(ref));
+    EXPECT_GT(MemoryFile::syncs, synced);
+
     ParamBlockRec upb;
     memset(&upb, 0, sizeof upb);
     upb.volumeParam.ioVRefNum = vref;

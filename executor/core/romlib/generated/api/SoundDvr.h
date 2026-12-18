@@ -100,8 +100,12 @@ void StopSound();
 
 Boolean SoundDone();
 
-void GetSoundVol(GUEST<INTEGER> *volp);
+// Glue on 68k, InterfaceLib's on PowerPC (Glider PRO 1.1.2 imports
+// it): SdVolume's level, 0-7
+void C_GetSoundVol(GUEST<INTEGER> *volp);NOTRAP_FUNCTION(GetSoundVol);
 
-void SetSoundVol(INTEGER vol);
+
+void C_SetSoundVol(INTEGER vol);NOTRAP_FUNCTION(SetSoundVol);
+
 
 } /* namespace Executor */

@@ -2,9 +2,10 @@
 // canvas, send it input. The settings (settings.js: the Settings dialog,
 // kept by the server or in this browser) say how; the query string
 // overrides some of them for the visit:
+//   ?local=1         use OPFS in this browser and a static catalog, no Go APIs
 //   ?size=WxH        the screen (default 640x480)
-//   ?scale=N         render at N times the screen, text from outlines
-//                    (docs/executor/HiDPI.md; default: devicePixelRatio,
+//   ?scale=1 or 2    render at 1× or 2×, text from outlines
+//                    (docs/executor/HiDPI.md; default: 2× at DPR ≥ 1.5,
 //                    EXECUTOR_SKIA builds only)
 //   ?disk=URL        a disk image to mount (repeatable): the server's, read
 //                    by Range as Executor needs it
@@ -25,8 +26,8 @@
 // setting) and loaded like ?disk=. The Disks panel (disks.js; docs/executor/Disks.md)
 // shows the System, the disks in the Mac and the library, and puts disks in
 // and takes them out while Executor runs.
-// Served by executor/server (api/me's mode; served by anything else the
-// page says it needs it): the server is the only store: disks read by
+// Unless local mode was explicitly selected, executor/server is the
+// only store. Disks are read by
 // Range as needed, their changes and Executor's volume kept on the server
 // (sync.js: Store), the last of them in a beacon when the page goes.
 // Until Executor's first frame, loading.js shows the start's steps over the
@@ -48,21 +49,19 @@
 const box = document.getElementById('screen-box');
 const status = document.getElementById('status');
 const params = new URLSearchParams(location.search);
+const local = params.get('local') === '1';
+const direct = local || params.get('direct') === '1';
 addEventListener('pagehide', storeLast);      // before log.js's: the beacons' room is shared
-Log.start(Log.newId(), 'page');
+if (!local)
+    Log.start(Log.newId(), 'page');
 // The screen and the scale Executor draws at, from the settings at each start.
 let width = 640, height = 480, scale = 1;
 function machine() {
+    scale = Settings.displayScale(Settings.get('display.scale'));
     [width, height] = Settings.get('display.fit_window') ? windowSize()
         : Settings.get('machine.screen').split('x').map(Number);
     asked = [width, height];
-    macReported = null;
-    scale = scaleFor(Settings.get('display.scale'));
-}
-// The scale for the setting V (0: Auto, from the display). Executor scales
-// by whole numbers (fractional scales: HiDPI.md phase 6).
-function scaleFor(v) {
-    return Math.max(1, Math.round(v || window.devicePixelRatio || 1));
+    macReported = frameSize = null;
 }
 
 let worker = null, canvas = null, cursor = null, nextId = 1;
@@ -187,10 +186,28 @@ const plainKey = (name, size, time) => `${name}-${size}-${time}`.replace(/[^\w.-
 // Each disk image fetched: the url it came from, by its file's name (a
 // library System disk put in and the panel's choice of it, by url).
 const fetchedFrom = new Map();
+async function sha256(file) {
+    const bytes = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    return Array.from(new Uint8Array(bytes), (n) => n.toString(16).padStart(2, '0')).join('');
+}
+
+async function importDir() {
+    return (await navigator.storage.getDirectory()).getDirectoryHandle('executor-imports', { create: true });
+}
+
 async function fetchDisk(url, { starting = false } = {}) {
     const absolute = new URL(url, location.href).href;
     const name = decodeURIComponent(new URL(absolute).pathname.split('/').pop());
     fetchedFrom.set(name, absolute);
+    const imported = local && /^imports\/([a-f0-9]{64})\//.exec(url);
+    if (imported) {
+        const handle = await (await importDir()).getFileHandle(imported[1]);
+        const file = await handle.getFile();
+        imageIds[name] = imported[1];
+        return new File([file], name);
+    }
+    const record = local && library.find((d) => href(d.url) === absolute);
+    const identified = record && /^[a-f0-9]{64}$/.test(record.sha256);
     const progress = (got, total) => {
         if (starting)
             return Loading.step('disks', { got, total });
@@ -202,7 +219,7 @@ async function fetchDisk(url, { starting = false } = {}) {
     // A Range request for its first byte: a 206 says the server (and any
     // proxy) gives ranges, and the size.
     const lazy = params.get('lazy');
-    if (lazy !== '0') {
+    if (lazy !== '0' && (!local || identified)) {
         const abort = new AbortController();
         let probe = null;
         try {
@@ -212,10 +229,14 @@ async function fetchDisk(url, { starting = false } = {}) {
         abort.abort();
         const size = range && Number(range[1]);
         if (size) {
-            if (probe.headers.get('X-Image-Id'))
+            if (local) {
+                if (size !== record.size)
+                    throw new Error('Image size differs from library.json');
+                imageIds[name] = record.sha256;
+            } else if (probe.headers.get('X-Image-Id'))
                 imageIds[name] = probe.headers.get('X-Image-Id');
             return { name, size, lastModified: Date.parse(probe.headers.get('Last-Modified')) || 0,
-                     remote: { url: absolute, etag: probe.headers.get('ETag'),
+                     remote: { url: absolute, digest: local ? record.sha256 : null, etag: probe.headers.get('ETag'),
                                gzip: /\bgzip\b/.test(probe.headers.get('X-Range-Encodings') || '') } };
         }
     }
@@ -237,7 +258,13 @@ async function fetchDisk(url, { starting = false } = {}) {
     }
     if (res.headers.get('X-Image-Id'))
         imageIds[name] = res.headers.get('X-Image-Id');
-    return new File(chunks, name);
+    const file = new File(chunks, name);
+    if (local) {
+        imageIds[name] = await sha256(file);
+        if (identified && imageIds[name] !== record.sha256)
+            throw new Error('Image checksum differs from library.json');
+    }
+    return file;
 }
 
 const IMAGE = /\.(img|image|dsk|hfs|iso|toast|cdr)$/i;
@@ -283,8 +310,15 @@ function forgetLibraryDisk(name) {
 async function fetchDisks() {
     await modeKnown;
     await Settings.ready;
-    loadLibrary();
+    const records = loadLibrary();
+    if (direct)
+        await records;  // select compatible additions before the first boot
     const urls = [...params.getAll('disk'), ...picked()];
+    if (local) {
+        const system = library.find((d) => fileName(d.url) === Settings.get('machine.system'));
+        if (system && !urls.some((u) => fileName(u) === fileName(system.url)))
+            urls.unshift(system.url);
+    }
     let failed = 0;
     for (const url of urls) {
         try {
@@ -304,8 +338,9 @@ async function fetchDisks() {
 // Disk images are writable through an overlay (overlay.js) kept by the
 // server, per exact version of the image (the Worker computes the same key).
 function imageKey(f) {
-    return imageIds[f.name] ? `${f.name}-${imageIds[f.name]}`.replace(/[^\w.-]/g, '_')
-                            : plainKey(f.name, f.size, f.lastModified);
+    const key = imageIds[f.name] ? `${f.name}-${imageIds[f.name]}`.replace(/[^\w.-]/g, '_')
+                                 : plainKey(f.name, f.size, f.lastModified);
+    return direct ? key + '.direct' : key;
 }
 let imageState = {};                // name -> { modified, changed, writable, onServer }, from the Worker
 
@@ -326,6 +361,8 @@ const isCD = (name) => /\.(iso|toast|cdr)$/i.test(name)
 // its version). An 8.6 disk's libraries in 7.6.1's System Folder, or a
 // disk or System not from the library: none.
 function additionsFor(name) {
+    if (direct && name === systemSelect.value)
+        return false;
     const rec = (n) => library.find((d) => fileName(d.url) === n);
     const sys = rec(systemSelect.value), disk = rec(name);
     const version = sys && (sys.systems || []).length === 1 && sys.systems[0];
@@ -446,7 +483,7 @@ function showDisks() {
         }
     const sel = systemSelect.selectedOptions[0];
     const sys = shownFiles.find((f) => f.name === systemSelect.value);
-    Disks.update({ system: { value: systemSelect.value, label: sel ? sel.textContent : "Executor's own",
+    Disks.update({ system: { direct, local, value: systemSelect.value, label: sel ? sel.textContent : "Executor's own",
                              disk: sys && { name: sys.name, kind: 'hd', state: imageState[sys.name] } },
                    mounted, library, mountedUrls: [...params.getAll('disk'), ...picked()] });
 }
@@ -468,6 +505,8 @@ async function download(name) {
 async function revert(f) {
     if (!confirm(`Forget all changes to ${f.name}? The disk goes back to how it came.`))
         return;
+    if (local)
+        return start(f.name); // clear only after acquiring the local writer lock
     if (live() && f.name !== systemSelect.value) {
         reverting.add(f.name);
         const r = await takeOut(f.name);
@@ -518,6 +557,31 @@ async function uploadImage(file, { replace = false } = {}) {
 // application (into "executor:Uploads") restarts Executor, whose volume
 // doesn't see a file put there under it.
 async function addFiles(files) {
+    if (direct && files.some((f) => !IMAGE.test(f.name))) {
+        status.textContent = 'Direct boot accepts disk images only.';
+        return;
+    }
+    if (local) {
+        try {
+            const dir = await importDir();
+            const urls = [];
+            for (const file of files) {
+                if (shownFiles.some((f) => f.name === file.name))
+                    throw new Error(`Eject ${file.name} before importing it again`);
+                const digest = await sha256(file);
+                const handle = await dir.getFileHandle(digest, { create: true });
+                const out = await handle.createWritable();
+                await file.stream().pipeTo(out);
+                urls.push(`imports/${digest}/${encodeURIComponent(file.name)}`);
+            }
+            await Settings.set({ disks: { mounted: [...new Set([...picked(), ...urls])] } });
+            if (!live())
+                location.reload();
+        } catch (e) {
+            status.textContent = `Local import failed: ${e.message}`;
+        }
+        return;
+    }
     const restart = !live() || files.some((f) => !IMAGE.test(f.name));
     if (restart) {
         generation++;               // restarting (once the files are stored)
@@ -566,7 +630,7 @@ async function removeUpload(d) {
 Disks.init({
     add: addFiles,
     insert: (d) => addLibraryDisk(d.url),
-    removeUpload,
+    removeUpload: local ? null : removeUpload,
     eject,
     revert(name) {
         const f = shownFiles.find((x) => x.name === name);
@@ -599,6 +663,14 @@ function pngOf(p) {
 }
 
 async function postShot(png, note, tag = '') {
+    if (local) {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(png);
+        a.download = 'Executor' + tag + '.png';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        return 'downloaded';
+    }
     try {
         const res = await fetch(`/api/shot?session=${Log.session}&note=${encodeURIComponent(note)}${tag ? '&tag=' + tag : ''}`, {
             method: 'POST', body: png, credentials: 'same-origin', headers: { 'Content-Type': 'image/png' } });
@@ -630,6 +702,8 @@ const shotSent = (name) => {
     status.textContent = /^\d/.test(name) ? `Screenshot sent (${name})` : `Screenshot ${name}`;
 };
 async function askedShot() {
+    if (local)
+        return shotSent(await sendShots(''));
     const note = prompt('A note to go with the screenshot (optional):', '');
     if (note !== null)
         shotSent(await sendShots(note));
@@ -684,6 +758,8 @@ addEventListener('keyup', (e) => {
 
 let autoShots = 0, lastAutoShot = 0;
 function autoShot(why) {
+    if (local)
+        return;
     if (autoShots >= 8 || performance.now() - lastAutoShot < 20000)
         return;
     autoShots++;
@@ -726,6 +802,8 @@ setInterval(async () => {
 }, 3000);
 
 async function reset() {
+    if (direct)
+        return; // the startup disk has its own Revert action
     if (!confirm("Forget everything saved on Executor's disk for this System?"))
         return;
     if (worker)
@@ -775,8 +853,15 @@ async function pickSystem(value) {
 }
 systemSelect.addEventListener('change', async () => {
     generation++;
-    await saveAndStop();            // (not live: the disk waits for the start)
-    const d = await pickSystem(systemSelect.value).catch(() => null);
+    if (!await saveAndStop())
+        return;
+    let d;
+    try {
+        d = await pickSystem(systemSelect.value);
+    } catch (e) {
+        if (local)
+            return executorStopped(`Cannot save startup disk selection: ${e.message}`);
+    }
     if (d) {
         try {
             const file = await fetchDisk(d.url);
@@ -820,7 +905,7 @@ function showSystems(files) {
     const want = Settings.get('machine.system');
     const title = (name) => (library.find((d) => fileName(d.url) === name) || {}).title;
     const offered = library.filter((d) => (d.tags || []).includes('system') && !files.some((f) => f.name === fileName(d.url)));
-    systemSelect.replaceChildren(new Option("Executor's own", ''),
+    systemSelect.replaceChildren(new Option(direct ? 'Choose a startup disk' : "Executor's own", ''),
         ...files.filter((f) => IMAGE.test(f.name) && !isCD(f.name)).map((f) => new Option(title(f.name) || f.name, f.name)),
         ...offered.map((d) => new Option(`${d.title} (from the library)`, d.url)));
     const opt = [...systemSelect.options].find((o) => o.value === want || (o.value.includes('/') && fileName(o.value) === want));
@@ -832,6 +917,10 @@ function showSystems(files) {
 // ---- the server: executor/server (api/me's mode), the tab's store ----
 let standalone = false;
 const modeKnown = (async () => {
+    if (local) {
+        document.getElementById('shot').title = 'Download a screenshot';
+        return;
+    }
     let me = null, code = 0;
     try {
         const res = await fetch('api/me', { cache: 'no-store' });
@@ -969,44 +1058,51 @@ function storeLast() {
 // a few seconds).
 async function saveAndStop() {
     if (!worker)
-        return;
+        return true;
     const w = worker;               // answers requests until it stops
-    await new Promise((resolve) => {
-        const timer = setTimeout(resolve, 3000);
+    const saved = await new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(!local), 3000);
         w.addEventListener('message', (e) => {
             if (e.data.type === 'saved') {
                 clearTimeout(timer);
-                resolve();
+                resolve(!e.data.failed);
             }
         });
         w.postMessage({ type: 'save' });
     });
+    if (!saved && local) {
+        status.textContent = 'Cannot save. Download your disk before restarting.';
+        return false;
+    }
     w.terminate();
     if (worker === w)
         worker = null;
+    return true;
 }
 
 // The Settings dialog's "Restart Executor": what changed, saved, and the
 // page again (the library's disks too).
 Settings.restart = async () => {
     generation++;
-    await saveAndStop();
-    location.reload();
+    if (await saveAndStop())
+        location.reload();
 };
 
-async function start() {
+async function start(resetDisk = null) {
     await Settings.ready;
     machine();
     ScreenBar.show();
     HiDpiBar.show();
     await modeKnown;
-    if (!standalone)
+    if (!local && !standalone)
         return;                     // (modeKnown said why)
-    if (!control)
+    if (!local && !control)
         return watching || watch();
     const mine = ++generation;
-    window.executor.frames = 0;     // "running" means the new Worker's frames
-    await saveAndStop();
+    if (!local)
+        window.executor.frames = 0;     // "running" means the new Worker's frames
+    if (!await saveAndStop())
+        return;
     if (mine !== generation)
         return;                     // another restart began meanwhile
     for (const resolve of pending.values())
@@ -1023,6 +1119,17 @@ async function start() {
     Loading.begin();
     box.replaceChildren(Loading.el);
 
+    if (local && !Settings.get('machine.system')) {
+        await disksFetched;
+        if (mine !== generation)
+            return;
+        showFiles(await storedFiles());
+        Loading.end();
+        status.textContent = 'Choose a startup disk or add a System image.';
+        Disks.open();
+        return;
+    }
+
     // The Worker loads the module while the disks still download; it
     // says how far it has got from the start ('progress': loading.js).
     worker = new Worker('worker.js');
@@ -1035,6 +1142,8 @@ async function start() {
         autoShot(e.message);
     });
     await disksFetched;
+    if (mine !== generation)
+        return;
     const files = await storedFiles();
     showFiles(files);
 
@@ -1054,9 +1163,9 @@ async function start() {
     const offscreen = canvas.transferControlToOffscreen();
     worker.postMessage({ type: 'start', canvas: offscreen, width, height, scale, files,
                          system: systemSelect.value, ppc: ppcBox.checked,
-                         volumeKey: volumeKey(files), relay: standalone,
+                         local, resetDisk, direct, volumeKey: direct ? null : volumeKey(files), relay: standalone,
                          standalone,
-                         ids: imageIds, cds: files.map((f) => f.name).filter(isCD), log: Log.session,
+                         ids: imageIds, cds: files.map((f) => f.name).filter(isCD), log: local ? null : Log.session,
                          additions: files.map((f) => f.name).filter(additionsFor),
                          ram: Settings.get('machine.ram_mb'), depth: Settings.get('machine.depth'),
                          logtraps: Settings.get('advanced.logtraps'),
@@ -1065,7 +1174,8 @@ async function start() {
                        [offscreen]);
     Settings.started();
     worker.onmessage = (e) => {
-        if (mine !== generation)
+        // A failed local flush keeps the same worker alive for export and retry.
+        if (local ? e.currentTarget !== worker : mine !== generation)
             return;
         const m = e.data;
         if (m.type === 'frame') {
@@ -1073,7 +1183,7 @@ async function start() {
             if (window.executor.frames++ === 0) {
                 Loading.end();
                 if (!status.textContent)
-                    status.textContent = 'Executor';
+                    status.textContent = local ? 'Saved in this browser' : 'Executor';
             }
         } else if (m.type === 'cpu') {
             lastCpu = performance.now();
@@ -1082,19 +1192,25 @@ async function start() {
         } else if (m.type === 'images') {
             const before = JSON.stringify(imageState);
             for (const i of m.images)
-                imageState[i.name] = { modified: i.modified, changed: i.changed, writable: i.writable, onServer: i.onServer };
+                imageState[i.name] = { modified: i.modified, changed: i.changed, writable: i.writable, local: i.local, unsaved: i.unsaved, onServer: i.onServer };
             if (JSON.stringify(imageState) !== before)
                 storedFiles().then(showFiles);
         } else if (m.type === 'screen') {
+            macReported = [m.width, m.height];
+            frameSize = m.frameWidth ? [m.frameWidth, m.frameHeight] : null;
+            const unchanged = m.width === width && m.height === height;
+            width = m.width;
+            height = m.height;
+            fitCanvas();
+            cursor.apply();
+            if (unchanged) {
+                displayChanged('frame');
+                return;
+            }
             // The Mac's screen isn't what the settings asked for (an
             // application changed it): fit and map clicks with the real one.
             console.log(`[web] the Mac's screen: ${m.width}x${m.height}`);
-            width = m.width;
-            height = m.height;
             window.executor.screen = { width, height };
-            macReported = [m.width, m.height];
-            fitCanvas();
-            cursor.apply();
             displayChanged('mac size');
             ScreenBar.show();
         } else if (m.type === 'build') {
@@ -1123,6 +1239,9 @@ async function start() {
             if (m.live && m.restart.length && !claimLost && !window.executor.stopped)
                 status.textContent = `${m.name}: ${m.copied} files added to the System Folder; `
                     + `restart to use ${m.restart.join(', ')}`;
+        } else if (m.type === 'ejectFailed') {
+            ejectWaits.get(m.name)?.(-36);
+            ejectWaits.delete(m.name);
         } else if (m.type === 'ejected') {
             ejected(m.name);
         } else if (m.type === 'restart') {
@@ -1163,10 +1282,6 @@ async function startAudio() {
 Settings.on('sound.volume', () => gain && (gain.gain.value = loudness()));
 Settings.on('sound.enabled', () => gain && (gain.gain.value = loudness()));
 
-// ---- the canvas's size: the largest whole number of device pixels a guest
-// pixel that fits the window, so every pixel is the same size (a
-// fractional scale makes some one device pixel and some two); below one,
-// what fits.
 // The room the screen has in the window, CSS pixels: below the bar and the
 // status line, beside the Disks panel when it is open.
 function room() {
@@ -1180,31 +1295,25 @@ function fitCanvas() {
     if (!canvas)
         return;
     const dpr = window.devicePixelRatio || 1;
-    const [across, down] = room();
-    const fit = Math.min(across * dpr / width, down * dpr / height);
-    // device pixels a guest pixel; in a window smaller than the screen, the
-    // screen made smaller to fit (a cropped one left the menu bar and an
-    // edge out of reach: 1024x768 in an 800-pixel window at dpr 1). Never
-    // below a CSS pixel when that fits, nor smaller than the room when it
-    // doesn't: whole device pixels alone drew 1280x1024 at dpr 2 in a
-    // 1440x900 window a device pixel each, a quarter of the room.
-    const scale = Math.max(Math.floor(fit), Math.min(fit, dpr));
-    fitScale = scale;
-    canvas.style.width = `${width * scale / dpr}px`;
-    canvas.style.height = `${height * scale / dpr}px`;
+    // One bitmap pixel per device pixel, even at fractional browser zoom.
+    const [w, h] = frameSize || [width * scale, height * scale];
+    canvas.style.width = `${w / dpr}px`;
+    canvas.style.height = `${h / dpr}px`;
 }
-window.addEventListener('resize', fitCanvas);
 
 // ---- the Mac's screen size, live (docs/executor/DisplayModes.md): Executor
 // changes it as the Display Manager does, and the page follows its
 // 'screen' message (canvas, clicks, pointer).
-// Fit the screen to the window: a Mac pixel for each CSS pixel of the room
-// there is, even sizes, from 512x342 to the largest Executor keeps a
-// framebuffer for (1920x1200 in the browser).
+// Fit the screen to the window: divide the available device pixels by the
+// render scale. Prefer even Mac sizes that also land on whole CSS pixels.
+// Chromium can round a fractional canvas width before compositing it.
+// Limit the search so unusual zoom levels don't waste a lot of space.
 function windowSize() {
     const [across, down] = room();
-    const even = (v) => Math.floor(v / 2) * 2;
-    return [Math.min(1920, Math.max(512, even(across))), Math.min(1200, Math.max(342, even(down)))];
+    const pixels = (window.devicePixelRatio || 1) / scale;
+    const step = [2, 4, 6, 8, 10, 12, 14, 16].find(n => Number.isInteger(n / pixels)) || 2;
+    const fit = (v, min, max) => Math.max(min, Math.floor(Math.min(v * pixels, max) / step) * step);
+    return [fit(across, 512, 1920), fit(down, 342, 1200)];
 }
 
 function resizeMac(w, h) {
@@ -1315,8 +1424,8 @@ const HiDpiBar = (() => {
         Settings.set({ display: { scale: tick.checked ? 2 : 1 } })
             .catch((e) => { console.log(`[web] HiDPI: ${e.message}`); show(); });
     });
-    Settings.on('display.scale', async (v) => {
-        const want = scaleFor(v);
+    async function applyScale(v) {
+        const want = Settings.displayScale(v);
         if (!worker)
             scale = want;           // (and machine() at the start)
         if (want === scale)
@@ -1325,19 +1434,27 @@ const HiDpiBar = (() => {
         const r = await window.executor.request('scale', String(want));
         if (r && r.ok) {
             scale = want;
+            followWindow();
             refused = '';
         } else if (r && 'scale' in r) {
             refused = `This Executor draws at ${r.scale}× only (built without Skia).`;
         }
         show();
         displayChanged('scale');
-    });
-    return { show };
+    }
+    Settings.on('display.scale', applyScale);
+    return { show, applyScale };
 })();
 // The device-pixel ratio changes with the browser's zoom and between screens.
 (function watchDpr() {
     matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`)
-        .addEventListener('change', () => { fitCanvas(); watchDpr(); displayChanged('dpr'); }, { once: true });
+        .addEventListener('change', () => {
+            fitCanvas();
+            HiDpiBar.applyScale(Settings.get('display.scale'));
+            followWindow();
+            watchDpr();
+            displayChanged('dpr');
+        }, { once: true });
 })();
 
 // ---- diagnostics (docs/executor/DisplayModes.md): display questions
@@ -1349,7 +1466,7 @@ const HiDpiBar = (() => {
 // maps to, the Mac's own mouse after it). Executor logs its mode changes
 // ('[display] mode', qGDevice.cpp). ?diag or Ctrl+Alt+D: the same over the
 // screen, live. On change only: nothing per frame.
-let asked = [width, height], macReported = null, fitScale = 1, sampleClicks = 0, lastClick = '';
+let asked = [width, height], macReported = null, frameSize = null, sampleClicks = 0, lastClick = '';
 const build = { server: '', executor: '' };
 const agent = (() => {
     const ua = navigator.userAgent;
@@ -1369,13 +1486,25 @@ const r2 = (v) => Math.round(v * 100) / 100;
 function displayState() {
     const dpr = window.devicePixelRatio || 1;
     const r = canvas && canvas.getBoundingClientRect();
+    const sharpness = Settings.get('display.scale');
+    const screenSetting = Settings.get('display.fit_window') ? 'Auto' : Settings.get('machine.screen');
+    const deviceW = r && Math.round(r.width * dpr), deviceH = r && Math.round(r.height * dpr);
     return {
         browser: agent.browser, os: agent.os, dpr, zoom: window.visualViewport ? r2(visualViewport.scale) : null,
         inner: `${innerWidth}x${innerHeight}`, outer: `${outerWidth}x${outerHeight}`,
         screen: `${screen.width}x${screen.height}`,
         canvas_css: r ? `${r2(r.width)}x${r2(r.height)} at ${r2(r.left)},${r2(r.top)}` : null,
-        canvas_device: r ? `${Math.round(r.width * dpr)}x${Math.round(r.height * dpr)}` : null,
-        fit: r2(fitScale),                      // device pixels a Mac pixel
+        canvas_device: r ? `${deviceW}x${deviceH}` : null,
+        canvas_bitmap: canvas ? `${canvas.width}x${canvas.height}` : null,
+        selected: screenSetting,
+        sharpness: sharpness ? `${Settings.displayScale(sharpness)}×` : 'Auto',
+        sharpness_target: Settings.displayScale(sharpness),
+        sharpness_override: params.has('scale'),
+        frame: frameSize && frameSize.join('x'),
+        render_scale: frameSize && r2(frameSize[0] / macReported[0]),
+        output_scale: frameSize && r ? [r2(deviceW / frameSize[0]), r2(deviceH / frameSize[1])] : null,
+        smoothing: !!Settings.get('display.smoothing'),
+        fit: r ? r2(deviceW / width) : null,     // device pixels a Mac pixel
         mac_asked: asked.join('x'), mac: macReported ? macReported.join('x') : null, hidpi: scale,
         cursor_px: cursor ? cursor.px || null : null,
         fit_window: !!Settings.get('display.fit_window'), fullscreen: !!document.fullscreenElement,
@@ -1407,20 +1536,23 @@ window.addEventListener('resize', () => displayChanged('resize'));
 document.addEventListener('fullscreenchange', () => displayChanged('fullscreen'));
 Settings.on('display.fit_window', () => displayChanged('fit'));
 Settings.on('machine.screen', () => displayChanged('settings'));
+Settings.on('display.scale', () => displayChanged('sharpness'));
+Settings.on('display.smoothing', () => displayChanged('smoothing'));
 window.visualViewport && visualViewport.addEventListener('resize', () => displayChanged('zoom'));
 
 function showBuild() {
-    const text = `server ${build.server || '?'}; Executor ${build.executor || '?'}`;
+    const text = local ? `Browser storage · Executor ${build.executor || '?'}` : `server ${build.server || '?'}; Executor ${build.executor || '?'}`;
     console.log(`[build] ${text}`);
     status.title = text;
     Diag.update();
 }
-fetch('api/server', { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).then((s) => {
-    if (!s)
-        return;
-    build.server = s.version + (s.revision ? ` (${s.revision})` : '');
-    showBuild();
-}).catch(() => {});
+if (!local)
+    fetch('api/server', { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).then((s) => {
+        if (!s)
+            return;
+        build.server = s.version + (s.revision ? ` (${s.revision})` : '');
+        showBuild();
+    }).catch(() => {});
 
 // A click's mapping (pointerdown): logged for the first few after a change.
 async function sampleClick(e, at) {
@@ -1437,33 +1569,86 @@ async function sampleClick(e, at) {
 
 // The overlay: ?diag, Ctrl+Alt+D.
 const Diag = (() => {
-    let el = null, timer = 0;
+    const button = document.getElementById('diag-button');
+    const panel = document.createElement('aside');
+    panel.id = 'diag';
+    panel.setAttribute('aria-label', 'Display information');
+    panel.innerHTML = `<header><strong>Display info</strong>
+        <button type="button">Copy</button><button type="button" aria-label="Close display info">×</button></header>
+        <dl></dl><details><summary>Details</summary><pre></pre></details>`;
+    const [copy, close] = panel.querySelectorAll('button');
+    const list = panel.querySelector('dl'), details = panel.querySelector('pre');
+    const size = value => value ? value.replace('x', ' × ') : 'Waiting…';
+    let timer, report;
     function update() {
-        if (!el)
+        if (!panel.isConnected)
             return;
         const s = displayState();
         delete s.ua;
-        el.textContent = Object.entries(s).map(([k, v]) => `${k}: ${v}`).join('\n')
-            + `\nserver: ${build.server || '?'}\nexecutor: ${build.executor || '?'}`
-            + (lastClick ? `\nclick: ${lastClick}` : '')
-            + '\nkeys: Ctrl+Alt+D this overlay; Ctrl+Alt+S a screenshot to the server\'s log,'
-            + '\n  also with the mouse button down (a menu open, a drag): the note after';
+        const rows = [
+            ['Selected size', size(s.selected)],
+            ['Requested', size(s.mac_asked)],
+            ['Mac screen', size(s.mac)],
+            ['Sharpness', s.sharpness + (s.sharpness === 'Auto' ? ` → ${s.sharpness_target}×` : '')
+                + (s.sharpness_override ? ' (URL)' : '')],
+            ['HiDPI frame', s.frame ? `${size(s.frame)} · ${s.render_scale}×` : 'Waiting…'],
+            ['Canvas bitmap', size(s.canvas_bitmap)],
+            ['Canvas CSS px', size(s.canvas_css?.split(' at ')[0])],
+            ['On-screen device px', size(s.canvas_device)],
+            ['Browser rescale', s.output_scale ? [...new Set(s.output_scale)].map(n => n + '×').join(' / ') : 'Waiting…'],
+            ['Device pixel ratio', s.dpr],
+            ['Smooth scaling', s.smoothing ? 'On' : 'Off'],
+        ];
+        if (!list.children.length)
+            for (const [label] of rows) {
+                const dt = document.createElement('dt');
+                dt.textContent = label;
+                list.append(dt, document.createElement('dd'));
+            }
+        rows.forEach(([, value], i) => {
+            const cell = list.children[i * 2 + 1];
+            if (cell.textContent !== String(value)) cell.textContent = value;
+        });
+        const raw = Object.entries(s).map(([k, v]) => `${k}: ${v}`).join('\n')
+            + `\nserver: ${local ? 'browser storage' : build.server || '?'}\nexecutor: ${build.executor || '?'}`
+            + (lastClick ? `\nclick: ${lastClick}` : '');
+        report = rows.map(([k, v]) => `${k}: ${v}`).join('\n') + '\n\n' + raw;
+        const text = raw + '\nCtrl+Alt+D toggles this panel. Ctrl+Alt+S takes a screenshot.';
+        if (details.textContent !== text) details.textContent = text;
     }
-    function toggle(on = !el) {
-        if (on && !el) {
-            el = document.createElement('pre');
-            el.id = 'diag';
-            el.style.cssText = 'position:fixed;right:8px;bottom:8px;z-index:1000;margin:0;padding:6px 8px;'
-                + 'background:rgba(0,0,0,.75);color:#cfc;font:11px/1.35 monospace;pointer-events:none;white-space:pre-wrap;max-width:40em';
-            document.body.append(el);
-            timer = setInterval(update, 1000);      // (the canvas moves without an event, at times)
-            update();
-        } else if (!on && el) {
-            el.remove();
-            el = null;
+    function mount() {
+        (document.fullscreenElement || document.body).append(panel);
+        update();
+    }
+    function toggle(on = !panel.isConnected) {
+        button.setAttribute('aria-pressed', String(on));
+        if (on) {
+            mount();
             clearInterval(timer);
+            timer = setInterval(update, 1000);
+        } else {
+            panel.remove();
+            clearInterval(timer);
+            canvas?.focus();
         }
     }
+    button.addEventListener('click', () => toggle());
+    close.addEventListener('click', () => toggle(false));
+    copy.addEventListener('click', async () => {
+        update();
+        try {
+            await navigator.clipboard.writeText(report);
+            copy.textContent = 'Copied';
+        } catch {
+            panel.querySelector('details').open = true;
+            window.getSelection().selectAllChildren(details);
+            copy.textContent = 'Select & copy';
+        }
+        setTimeout(() => { copy.textContent = 'Copy'; }, 2000);
+    });
+    document.addEventListener('fullscreenchange', () => {
+        if (panel.isConnected) mount();
+    });
     addEventListener('keydown', (e) => {
         if (e.ctrlKey && e.altKey && e.code === 'KeyD') {
             toggle();
@@ -1486,8 +1671,10 @@ function attachInput(canvas) {
         const r = canvas.getBoundingClientRect();
         // The guest's 1x size: after transferControlToOffscreen the element's
         // width follows the Worker's (scaled) canvas.
-        const x = Math.floor((e.clientX - r.left) * width / r.width);
-        const y = Math.floor((e.clientY - r.top) * height / r.height);
+        // Firefox reports fractional CSS bounds as floats. At DPR 1.5 a
+        // device pixel on Mac row 3 can otherwise map to 2.99999991.
+        const x = Math.floor((e.clientX - r.left) * width / r.width + 1e-4);
+        const y = Math.floor((e.clientY - r.top) * height / r.height + 1e-4);
         return [Math.max(0, Math.min(width - 1, x)),
                 Math.max(0, Math.min(height - 1, y))];
     };

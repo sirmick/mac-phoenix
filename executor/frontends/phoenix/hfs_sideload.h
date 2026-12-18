@@ -15,6 +15,7 @@
  * its cached segment table on its own date).
  */
 #include <string>
+#include <cstdint>
 #include <vector>
 
 namespace executor_host {
@@ -33,6 +34,9 @@ struct Additions
     int copied = 0, kept = 0;
     std::vector<std::string> restart;  // MacRoman
 };
+
+// Same startup exclusions for local and HFS installs. Path components are MacRoman.
+bool skip_addition(const std::vector<std::string> &path, bool folder, const uint8_t *type);
 
 // Copies the image's "System Folder Additions" (what its applications'
 // installers put in the System Folder: tools/web/make_disk.py

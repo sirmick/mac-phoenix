@@ -145,6 +145,9 @@ LIBRARY_ALSO(PrivateInterfaceLib, AddAppleMenuItem, InterfaceLib);
 OSErr C_RemoveAppleMenuItems(int32_t key);PASCAL_SUBTRAP(RemoveAppleMenuItems, 0xA88F, 0x0032, OSDispatch);
 
 
+OSErr C_DeleteAppleMenuItem(int32_t key);LIBRARY_FUNCTION(PrivateInterfaceLib, DeleteAppleMenuItem, C_DeleteAppleMenuItem);
+
+
 OSErr C_GetCurrentProcess(ProcessSerialNumber *serial_number);PASCAL_SUBTRAP(GetCurrentProcess, 0xA88F, 0x0037, OSDispatch);
 
 

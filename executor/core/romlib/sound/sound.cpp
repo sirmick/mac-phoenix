@@ -47,14 +47,19 @@ Boolean Executor::SoundDone()
     return true;
 }
 
-void Executor::GetSoundVol(INTEGER *volp)
+#endif
+
+/* MacPhoenix: the speaker's level in SdVolume's low three bits, as the
+   68k glue keeps it */
+void Executor::C_GetSoundVol(GUEST<INTEGER> *volp)
 {
+    *volp = LM(SdVolume) & 7;
 }
 
-void Executor::SetSoundVol(INTEGER vol)
+void Executor::C_SetSoundVol(INTEGER vol)
 {
+    LM(SdVolume) = (LM(SdVolume) & ~7) | (std::clamp<INTEGER>(vol, 0, 7) & 7);
 }
-#endif
 
 static inline bool
 qfull_p(SndChannelPtr chanp)
@@ -454,8 +459,10 @@ OSErr Executor::C_SndNewChannel(GUEST<SndChannelPtr> *chanpp, INTEGER synth,
                 chanp = *chanpp;
                 chanp->flags = 0;
             }
-            chanp->nextChan = allchans;
-            allchans = chanp;
+            /* MacPhoenix: its modifier block before it is in the list the
+               sound interrupt walks, and in the list once: an application's
+               own record given again without SndDisposeChannel would make a
+               loop */
             chanp->firstMod = mod;
             SND_CHAN_TIME(chanp) = 0;
             SND_CHAN_CURRENT_START(chanp) = 0;
@@ -475,6 +482,16 @@ OSErr Executor::C_SndNewChannel(GUEST<SndChannelPtr> *chanpp, INTEGER synth,
             chanp->qLength = stdQLength;
             chanp->qHead = 0;
             chanp->qTail = 0;
+            {
+                SndChannelPtr c = allchans;
+                while(c && c != chanp)
+                    c = c->nextChan;
+                if(!c)
+                {
+                    chanp->nextChan = allchans;
+                    allchans = chanp;
+                }
+            }
             retval = noErr;
             break;
         }
@@ -889,6 +906,12 @@ Executor::sound_callback(syn68k_addr_t interrupt_addr, void *unused)
     /* For each channel, grab some samples and mix them in */
     for(SndChannelPtr chanp = allchans; chanp != nullptr; chanp = chanp->nextChan)
     {
+        /* MacPhoenix: a channel whose record has gone (no modifier block:
+           its memory freed or reused without SndDisposeChannel) has no
+           time to keep; was a host crash at interrupt time (Marathon 1.2's
+           intro, skipped) */
+        if(!chanp->firstMod)
+            continue;
         if(SND_CHAN_TIME(chanp) < info.t2)
         {
             snd_time diff = info.t2 - SND_CHAN_TIME(chanp);
@@ -1237,6 +1260,24 @@ OSErr Executor::C_SndDisposeChannel(SndChannelPtr chanp, Boolean quitnow)
             break;
     }
     return retval;
+}
+
+/* MacPhoenix: an application may quit with its channels open (Marathon
+   1.2): their records, in its partition, leave the list the sound
+   interrupt and SndNewChannel walk before the partition is reused; it was
+   a host crash at the next launch. */
+void Executor::ROMlib_sound_process_exit(uint32_t lo, uint32_t hi)
+{
+    GUEST<SndChannelPtr> *pp = &allchans;
+    while(*pp)
+    {
+        SndChannelPtr c = *pp;
+        uint32_t a = US_TO_SYN68K(c);
+        if(a >= lo && a < hi)
+            *pp = c->nextChan;
+        else
+            pp = (GUEST<SndChannelPtr> *)&c->nextChan;
+    }
 }
 
 #if defined(OLD_BROKEN_NEXTSTEP_SOUND)

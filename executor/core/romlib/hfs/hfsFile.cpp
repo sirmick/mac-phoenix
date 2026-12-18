@@ -855,6 +855,11 @@ static OSErr PBReadWrite(IOParam *pb, Boolean async, accesstype rw)
                 totransfer = fcbp->fcbPLen - absoffset;
         }
     }
+    // In-place writes do not dirty the allocation bitmap or catalog.
+    // Remember them too, so FlushFile, close and FlushVol reach the image.
+    if(rw == writing && totransfer > 0)
+        vcbsync(vcbp);
+
     ntoskip = absoffset % PHYSBSIZE;
     nphyscontig = 0;
     bufp = pb->ioBuffer;

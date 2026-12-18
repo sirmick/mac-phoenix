@@ -46,15 +46,31 @@ static EvQEl evs[NEVENT], *freeelem = evs + NEVENT - 1;
 static LONGINT autoticks;
 static LONGINT lastdown = -1;
 
+// The Script Manager and ExpandMem publish a raw pointer to the current
+// keyboard layout. Applications can unlock, move or release the shared
+// KCHR resource, so keep a separate, nonrelocatable copy in the system heap.
 static Ptr kchr_ptr;
 
-void
-Executor::invalidate_kchr_ptr(void)
+static bool cache_keyboard(Handle resource)
 {
-    kchr_ptr = 0;
-}
+    if(!resource)
+        return false;
+    LoadResource(resource);
+    if(!*resource)
+        return false;
 
-static INTEGER kchr_id = 0;
+    HLockGuard lock(resource);
+    Size size = GetHandleSize(resource);
+    Ptr layout = NewPtrSys(size);
+    if(!layout)
+        return false;
+    BlockMoveData(*resource, layout, size);
+    // Layout selection runs at startup, before AE_init publishes emKeyCache.
+    if(kchr_ptr)
+        DisposePtr(kchr_ptr);
+    kchr_ptr = layout;
+    return true;
+}
 
 Ptr
 Executor::ROMlib_kchr_ptr(void)
@@ -62,13 +78,8 @@ Executor::ROMlib_kchr_ptr(void)
     if(!kchr_ptr)
     {
         TheZoneGuard guard(LM(SysZone));
-        Handle kchr_hand;
-
-        kchr_hand = GetResource("KCHR"_4, kchr_id);
-        gui_assert(kchr_hand);
-        LoadResource(kchr_hand);
-        HLock(kchr_hand);
-        kchr_ptr = *kchr_hand;
+        bool loaded = cache_keyboard(GetResource("KCHR"_4, 0));
+        gui_assert(loaded);
     }
     return kchr_ptr;
 }
@@ -76,30 +87,10 @@ Executor::ROMlib_kchr_ptr(void)
 bool
 Executor::ROMlib_set_keyboard(const char *keyboardname)
 {
-    Handle new_h;
-
     TheZoneGuard guard(LM(SysZone));
     Str255 pkeyboardname;
-
     str255_from_c_string(pkeyboardname, keyboardname);
-    new_h = GetNamedResource("KCHR"_4, pkeyboardname);
-    if(new_h)
-    {
-        GUEST<INTEGER> tmpid;
-        GetResInfo(new_h, &tmpid, 0, 0);
-        kchr_id = tmpid;
-        LoadResource(new_h);
-        if(kchr_ptr)
-        {
-            Handle kchr_hand;
-
-            kchr_hand = RecoverHandle(kchr_ptr);
-            HUnlock(kchr_hand);
-        }
-        HLock(new_h);
-        kchr_ptr = *new_h;
-    }
-    return !!new_h;
+    return cache_keyboard(GetNamedResource("KCHR"_4, pkeyboardname));
 }
 
 static bool map_right_to_left = true;

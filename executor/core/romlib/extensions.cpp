@@ -12,6 +12,7 @@
  * exists. tools/macdecode/inits.yaml says which extensions need what.
  */
 #include <base/common.h>
+#include <base/trapglue.h>
 #include <FileMgr.h>
 #include <AliasMgr.h>
 #include <MemoryMgr.h>
@@ -38,6 +39,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -127,6 +129,7 @@ struct Item
 {
     Str63 name;
     OSType type;
+    LONGINT catalogID;
 };
 
 /* The files of one folder, in the order the loader visits them. */
@@ -148,6 +151,7 @@ std::vector<Item> folder_files(INTEGER vref, LONGINT dirid)
         Item it;
         memcpy(it.name, name, name[0] + 1);  /* a host copy, for sorting */
         it.type = pb.hFileInfo.ioFlFndrInfo.fdType;
+        it.catalogID = pb.hFileInfo.ioDirID;
         out.push_back(it);
     }
     /* HFS keeps a directory sorted (case- and diacritical-insensitively);
@@ -192,7 +196,26 @@ void call_init(Handle h, bool aini = false)
     if(aini)
         EM_D0 = 0;
     EM_A0 = ptr_to_longint(h);
+    // Attribute trap changes to the INIT/AINI logged just above this call.
+    // Compare guest pointers only within a run. Report stable trap numbers.
+    static const bool trace = std::getenv("EXECUTOR_BOOT_TRACE") != nullptr;
+    std::vector<TrapTableEntry> before;
+    if(trace)
+    {
+        before.reserve(NOSENTRIES + NTOOLENTRIES);
+        before.insert(before.end(), ostraptable, ostraptable + NOSENTRIES);
+        before.insert(before.end(), tooltraptable, tooltraptable + NTOOLENTRIES);
+    }
     execute68K(US_TO_SYN68K(*h));
+    if(trace)
+    {
+        for(int i = 0; i < NOSENTRIES; ++i)
+            if(before[i].raw != ostraptable[i].raw)
+                fprintf(stderr, "[boot] trap OS %02x\n", i);
+        for(int i = 0; i < NTOOLENTRIES; ++i)
+            if(before[NOSENTRIES + i].raw != tooltraptable[i].raw)
+                fprintf(stderr, "[boot] trap Toolbox %03x\n", i);
+    }
     for(int i = 0; i < 8; i++)
         EM_DREG(i) = d[i];
     for(int i = 0; i < 7; i++)
@@ -458,7 +481,7 @@ static void sort_out_disabled(const std::set<std::string> &allow)
             continue;
         LONGINT disabled = sub_folder(vref, sysdir, p.disabled, false);
         for(const Item &it : folder_files(vref, active))
-            if(denied(allow, to_string(it.name))
+            if(inactive_extensions.count(it.catalogID) || denied(allow, to_string(it.name))
                || (!listed(allow, to_string(it.name)) && runs_at_startup(vref, active, it)))
             {
                 if(!disabled)
@@ -468,7 +491,7 @@ static void sort_out_disabled(const std::set<std::string> &allow)
             }
         if(disabled)
             for(const Item &it : folder_files(vref, disabled))
-                if(listed(allow, to_string(it.name)))
+                if(!inactive_extensions.count(it.catalogID) && listed(allow, to_string(it.name)))
                     move(vref, disabled, it, active, "enabled");
     }
 }
@@ -505,6 +528,24 @@ static void register_component_files()
    RegisterComponentResourceFile would. The INIT stays off; Executor
    answers the calls around them. A file the policy lets run registers
    its own. */
+static struct
+{
+    bool found = false;
+    INTEGER vref = 0;
+    LONGINT dirid = 0;
+    Str63 name;
+} quicktime_file;
+
+bool Executor::ROMlib_quicktime_file(INTEGER *vref, LONGINT *dirid, Str63 name)
+{
+    if(!quicktime_file.found)
+        return false;
+    *vref = quicktime_file.vref;
+    *dirid = quicktime_file.dirid;
+    memcpy(name, quicktime_file.name, quicktime_file.name[0] + 1);
+    return true;
+}
+
 static void register_quicktime_files(const std::set<std::string> &allow)
 {
     GUEST<INTEGER> vref_g;
@@ -554,6 +595,10 @@ static void register_quicktime_files(const std::set<std::string> &allow)
                answers; EV Nova wants 3.0) */
             if(name == "QuickTime™" && n > 0)
             {
+                quicktime_file.found = true;
+                quicktime_file.vref = vref;
+                quicktime_file.dirid = dirid;
+                memcpy(quicktime_file.name, pname, pname[0] + 1);
                 INTEGER saved = CurResFile();
                 UseResFile(rn);
                 if(Handle v = Get1Resource("vers"_4, 1))
@@ -688,7 +733,7 @@ void Executor::ROMlib_load_extensions()
             if(it.type != "INIT"_4 && it.type != "cdev"_4 && it.type != "RDEV"_4
                && it.type != "fext"_4 && it.type != "APPC"_4 && it.type != "appe"_4)
                 continue;
-            if(listed(allow, to_string(it.name)))
+            if(!inactive_extensions.count(it.catalogID) && listed(allow, to_string(it.name)))
                 run_file(vref, dirid, it);
         }
     }

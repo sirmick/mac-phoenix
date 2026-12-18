@@ -441,3 +441,41 @@ TEST_F(ResourceTest, IntlWordBreakTables)
 #endif
     }
 }
+
+// ResEdit 2.1.3 shortens a duplicate STR and compacts the fork. Lengths
+// measured on a Quadra 650 running 7.6.1, including the 256-byte header.
+TEST_F(ResourceTest, CompactTrimsOldMap)
+{
+    Handle a = NewHandle(9), b = NewHandle(17);
+    memcpy(*a, "\010Original", 9);
+    memcpy(*b, "\020OriginalRevision", 17);
+    AddResource(a, 'STR ', 128, nullptr);
+    AddResource(b, 'STR ', 129, nullptr);
+    auto checkSize = [&](long expected) {
+        UpdateResFile(ref);
+        ASSERT_EQ(noErr, ResError());
+        int32_t size = 0;
+        ASSERT_EQ(noErr, GetEOF(ref, PTR(size)));
+        EXPECT_EQ(expected, size);
+    };
+    checkSize(352);
+    SetHandleSize(b, 8);
+    memcpy(*b, "\007Revised", 8);
+    ChangedResource(b);
+    checkSize(352);
+    SetResFileAttrs(ref, GetResFileAttrs(ref) | mapCompact | mapChanged);
+    checkSize(343);
+    reopen();
+    b = Get1Resource('STR ', 129);
+    ASSERT_NE(nullptr, b);
+    ASSERT_EQ(8, GetHandleSize(b));
+    EXPECT_EQ(0, memcmp(*b, "\007Revised", 8));
+    RemoveResource(b);
+    DisposeHandle(b);
+    checkSize(319);
+    reopen();
+    a = Get1Resource('STR ', 128);
+    ASSERT_NE(nullptr, a);
+    ASSERT_EQ(9, GetHandleSize(a));
+    EXPECT_EQ(0, memcmp(*a, "\010Original", 9));
+}

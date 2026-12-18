@@ -214,6 +214,28 @@ draw_menu_title(muelem *elt,
         return;
     }
 
+    /* MacPhoenix: 7.x's Apple title on a colour screen is the System's
+       colour apple too (icon family -16386), at the title's left + 5, a
+       pixel down (the Quadra, 7.6.1 in 256 colours); in 1 and 2 bits the
+       font's apple */
+    if(title[0] == 1 && title[1] == APPLE_CHAR
+       && PIXMAP_PIXEL_SIZE(GD_PMAP(LM(MainDevice))) > 2
+       && GetResource("ics8"_4, kAppleTitleIcon))
+    {
+        Rect ir;
+        ir.top = 1;
+        ir.bottom = ir.top + 16;
+        ir.left = elt->muleft + 5;
+        ir.right = ir.left + 16;
+        OSErr err = PlotIconID(&ir, atNone, ttNone, kAppleTitleIcon);
+        RGBForeColor(&ROMlib_black_rgb_color);
+        RGBBackColor(&ROMlib_white_rgb_color);
+        if(err == noErr)
+            return;
+        RGBForeColor(hilite_p ? &bar_color : &title_color);
+        RGBBackColor(hilite_p ? &title_color : &bar_color);
+    }
+
 #if defined(COLOR_APPLE_MENU_ICON)
     gd = LM(MainDevice);
     if(*title == 1
@@ -640,6 +662,20 @@ save(int16_t offset, Rect *rect)
     if(platinum_bar())
     {
         DrawThemeMenuBackground(rect, kThemeMenuTypePullDown);
+        /* ... but an application's own MDEF draws on white, as on the
+           G3's 9.0.4 (WordPerfect 3.5's: its items, disabled ones dimmed
+           with grayishTextOr, have no background of their own) */
+        MenuHandle mh = ((muelem *)((char *)*LM(MenuList) + offset))->muhandle;
+        Handle proc = mh ? (Handle)(*mh)->menuProc : nullptr;
+        OSErr res_err = LM(ResErr);
+        INTEGER home = proc ? HomeResFile(proc) : -1;
+        LM(ResErr) = res_err;
+        if(home > 0 && home != LM(SysMap))
+        {
+            RGBForeColor(&ROMlib_white_rgb_color);
+            PaintRect(rect);
+            RGBForeColor(&ROMlib_black_rgb_color);
+        }
         ClipRect(rect);
         return;
     }

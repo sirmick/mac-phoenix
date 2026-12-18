@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A small boot disk for Executor in the browser, cut from a System image.
 
-    tools/web/make_boot_disk.py SOURCE.img OUT.img [--label NAME] [--keep PATH]
+    tools/web/make_boot_disk.py SOURCE.img OUT.img [--label NAME] [--keep PATH] [--reserve-mib N]
 
 Executor runs only the startup files its policy allows
 (executor/core/res/extension-policy.txt), and in a browser tab every
@@ -269,11 +269,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("source")
     ap.add_argument("out")
+    ap.add_argument("--reserve-mib", type=int, default=0, help="extra space for writable System additions")
     ap.add_argument("--label", default=None, help="volume name (default: the source's)")
     ap.add_argument("--keep", action="append", default=[], metavar="PATH",
                     help="also copy this file or folder (Mac path from the volume's root, "
                          "e.g. Applications:SimpleText); repeatable")
     args = ap.parse_args()
+    if args.reserve_mib < 0:
+        ap.error("--reserve-mib must be non-negative")
 
     with tempfile.TemporaryDirectory(prefix="bootdisk-") as scratch:
         disk = Disk(args.source, Path(scratch) / "cache")
@@ -305,6 +308,7 @@ def main():
         # some slack (the Finder reads it read-only in the browser).
         content = sum(len(b) for b in blobs.values())
         size = (int(content * 1.15) + 2 * 1024 * 1024 + 511) // 512 * 512
+        size += args.reserve_mib * 1024 * 1024
         out = Path(args.out)
         w = Writer(out)
         try:

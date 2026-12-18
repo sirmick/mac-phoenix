@@ -87,3 +87,852 @@
 - typedef:
     name: PPCPortPtr
     type: PPCPortRec*
+
+# ####
+
+# MacPhoenix: the PPC Toolbox's parameter blocks and calls (Inside
+# Macintosh: Interapplication Communication, chapter 11; Universal
+# Interfaces 3.4's PPCToolbox.h). _PPC ($A0DD; $A4DD asynchronous): the
+# selector in D0, the block in A0, the result in D0 and ioResult.
+# Executor's is local only (ppc.cpp): what the G3's 9.0.4 answers
+# (tests/guest/difftest/ppc.c).
+
+- enum:
+    values:
+      - name: ppcServiceRealTime
+        value: 1
+      - name: ppcNoLocation
+        value: 0
+      - name: ppcNBPLocation
+        value: 1
+      - name: ppcNBPTypeLocation
+        value: 2
+      - name: ppcXTIAddrLocation
+        value: 3
+      - name: ppcByCreatorAndType
+        value: 1
+      - name: ppcByString
+        value: 2
+      - name: ppcLocalOrigin
+        value: 1
+      - name: ppcRemoteOrigin
+        value: 2
+      - name: notInitErr
+        value: -900
+      - name: nameTypeErr
+        value: -902
+      - name: noPortErr
+        value: -903
+      - name: noGlobalsErr
+        value: -904
+      - name: localOnlyErr
+        value: -905
+      - name: destPortErr
+        value: -906
+      - name: sessTableErr
+        value: -907
+      - name: noSessionErr
+        value: -908
+      - name: badReqErr
+        value: -909
+      - name: portNameExistsErr
+        value: -910
+      - name: noUserNameErr
+        value: -911
+      - name: userRejectErr
+        value: -912
+      - name: noMachineNameErr
+        value: -913
+      - name: noToolboxNameErr
+        value: -914
+      - name: noResponseErr
+        value: -915
+      - name: portClosedErr
+        value: -916
+      - name: sessClosedErr
+        value: -917
+      - name: badPortNameErr
+        value: -919
+      - name: noDefaultUserErr
+        value: -922
+      - name: notLoggedInErr
+        value: -923
+      - name: noUserRefErr
+        value: -924
+      - name: networkErr
+        value: -925
+      - name: noInformErr
+        value: -926
+      - name: authFailErr
+        value: -927
+      - name: noUserRecErr
+        value: -928
+      - name: badServiceMethodErr
+        value: -930
+      - name: badLocNameErr
+        value: -931
+
+# ####
+
+- typedef:
+    name: PPCServiceType
+    type: uint8_t
+
+# ####
+
+- typedef:
+    name: PPCSessionOrigin
+    type: int8_t
+
+# ####
+
+- typedef:
+    name: PPCPortRefNum
+    type: int16_t
+
+# ####
+
+- typedef:
+    name: PPCSessRefNum
+    type: int32_t
+
+# ####
+
+- typedef:
+    name: LocationNamePtr
+    type: LocationNameRec*
+
+# ####
+
+- struct:
+    name: PortInfoRec
+    members:
+      - name: filler1
+        type: int8_t
+      - name: authRequired
+        type: Boolean
+      - name: name
+        type: PPCPortRec
+    size: 74
+
+# ####
+
+- typedef:
+    name: PortInfoPtr
+    type: PortInfoRec*
+
+# ####
+
+- typedef:
+    name: PortInfoArrayPtr
+    type: PortInfoRec*
+
+# ####
+
+- union:
+    name: PPCParamBlockRec
+
+# ####
+
+- typedef:
+    name: PPCParamBlockPtr
+    type: PPCParamBlockRec*
+
+# ####
+
+- funptr:
+    name: PPCCompUPP
+    upp: true
+    args:
+      - name: pb
+        type: PPCParamBlockPtr
+
+# ####
+
+- struct:
+    name: PPCOpenPBRec
+    members:
+      - name: qLink
+        type: Ptr                   #  0
+      - name: csCode
+        type: uint16_t              #  4
+      - name: intUse
+        type: uint16_t              #  6
+      - name: intUsePtr
+        type: Ptr                   #  8
+      - name: ioCompletion
+        type: PPCCompUPP            # 12
+      - name: ioResult
+        type: OSErr                 # 16
+      - name: Reserved
+        type: uint32_t[5]           # 18
+      - name: portRefNum
+        type: PPCPortRefNum
+      - name: filler1
+        type: int32_t
+      - name: serviceType
+        type: PPCServiceType
+      - name: resFlag
+        type: uint8_t
+      - name: portName
+        type: PPCPortPtr
+      - name: locationName
+        type: LocationNamePtr
+      - name: networkVisible
+        type: Boolean
+      - name: nbpRegistered
+        type: Boolean
+
+# ####
+
+- typedef:
+    name: PPCOpenPBPtr
+    type: PPCOpenPBRec*
+
+# ####
+
+- struct:
+    name: PPCInformPBRec
+    members:
+      - name: qLink
+        type: Ptr                   #  0
+      - name: csCode
+        type: uint16_t              #  4
+      - name: intUse
+        type: uint16_t              #  6
+      - name: intUsePtr
+        type: Ptr                   #  8
+      - name: ioCompletion
+        type: PPCCompUPP            # 12
+      - name: ioResult
+        type: OSErr                 # 16
+      - name: Reserved
+        type: uint32_t[5]           # 18
+      - name: portRefNum
+        type: PPCPortRefNum
+      - name: sessRefNum
+        type: PPCSessRefNum
+      - name: serviceType
+        type: PPCServiceType
+      - name: autoAccept
+        type: Boolean
+      - name: portName
+        type: PPCPortPtr
+      - name: locationName
+        type: LocationNamePtr
+      - name: userName
+        type: StringPtr
+      - name: userData
+        type: uint32_t
+      - name: requestType
+        type: PPCSessionOrigin
+      - name: filler
+        type: int8_t
+
+# ####
+
+- typedef:
+    name: PPCInformPBPtr
+    type: PPCInformPBRec*
+
+# ####
+
+- struct:
+    name: PPCStartPBRec
+    members:
+      - name: qLink
+        type: Ptr                   #  0
+      - name: csCode
+        type: uint16_t              #  4
+      - name: intUse
+        type: uint16_t              #  6
+      - name: intUsePtr
+        type: Ptr                   #  8
+      - name: ioCompletion
+        type: PPCCompUPP            # 12
+      - name: ioResult
+        type: OSErr                 # 16
+      - name: Reserved
+        type: uint32_t[5]           # 18
+      - name: portRefNum
+        type: PPCPortRefNum
+      - name: sessRefNum
+        type: PPCSessRefNum
+      - name: serviceType
+        type: PPCServiceType
+      - name: resFlag
+        type: uint8_t
+      - name: portName
+        type: PPCPortPtr
+      - name: locationName
+        type: LocationNamePtr
+      - name: rejectInfo
+        type: uint32_t
+      - name: userData
+        type: uint32_t
+      - name: userRefNum
+        type: uint32_t
+
+# ####
+
+- typedef:
+    name: PPCStartPBPtr
+    type: PPCStartPBRec*
+
+# ####
+
+- struct:
+    name: PPCAcceptPBRec
+    members:
+      - name: qLink
+        type: Ptr                   #  0
+      - name: csCode
+        type: uint16_t              #  4
+      - name: intUse
+        type: uint16_t              #  6
+      - name: intUsePtr
+        type: Ptr                   #  8
+      - name: ioCompletion
+        type: PPCCompUPP            # 12
+      - name: ioResult
+        type: OSErr                 # 16
+      - name: Reserved
+        type: uint32_t[5]           # 18
+      - name: filler1
+        type: int16_t
+      - name: sessRefNum
+        type: PPCSessRefNum
+
+# ####
+
+- typedef:
+    name: PPCAcceptPBPtr
+    type: PPCAcceptPBRec*
+
+# ####
+
+- struct:
+    name: PPCRejectPBRec
+    members:
+      - name: qLink
+        type: Ptr                   #  0
+      - name: csCode
+        type: uint16_t              #  4
+      - name: intUse
+        type: uint16_t              #  6
+      - name: intUsePtr
+        type: Ptr                   #  8
+      - name: ioCompletion
+        type: PPCCompUPP            # 12
+      - name: ioResult
+        type: OSErr                 # 16
+      - name: Reserved
+        type: uint32_t[5]           # 18
+      - name: filler1
+        type: int16_t
+      - name: sessRefNum
+        type: PPCSessRefNum
+      - name: filler2
+        type: int16_t
+      - name: filler3
+        type: int32_t
+      - name: filler4
+        type: int32_t
+      - name: rejectInfo
+        type: uint32_t
+
+# ####
+
+- typedef:
+    name: PPCRejectPBPtr
+    type: PPCRejectPBRec*
+
+# ####
+
+- struct:
+    name: PPCWritePBRec
+    members:
+      - name: qLink
+        type: Ptr                   #  0
+      - name: csCode
+        type: uint16_t              #  4
+      - name: intUse
+        type: uint16_t              #  6
+      - name: intUsePtr
+        type: Ptr                   #  8
+      - name: ioCompletion
+        type: PPCCompUPP            # 12
+      - name: ioResult
+        type: OSErr                 # 16
+      - name: Reserved
+        type: uint32_t[5]           # 18
+      - name: filler1
+        type: int16_t
+      - name: sessRefNum
+        type: PPCSessRefNum
+      - name: bufferLength
+        type: Size
+      - name: actualLength
+        type: Size
+      - name: bufferPtr
+        type: Ptr
+      - name: more
+        type: Boolean
+      - name: filler2
+        type: int8_t
+      - name: userData
+        type: uint32_t
+      - name: blockCreator
+        type: OSType
+      - name: blockType
+        type: OSType
+
+# ####
+
+- typedef:
+    name: PPCWritePBPtr
+    type: PPCWritePBRec*
+
+# ####
+
+- struct:
+    name: PPCReadPBRec
+    members:
+      - name: qLink
+        type: Ptr                   #  0
+      - name: csCode
+        type: uint16_t              #  4
+      - name: intUse
+        type: uint16_t              #  6
+      - name: intUsePtr
+        type: Ptr                   #  8
+      - name: ioCompletion
+        type: PPCCompUPP            # 12
+      - name: ioResult
+        type: OSErr                 # 16
+      - name: Reserved
+        type: uint32_t[5]           # 18
+      - name: filler1
+        type: int16_t
+      - name: sessRefNum
+        type: PPCSessRefNum
+      - name: bufferLength
+        type: Size
+      - name: actualLength
+        type: Size
+      - name: bufferPtr
+        type: Ptr
+      - name: more
+        type: Boolean
+      - name: filler2
+        type: int8_t
+      - name: userData
+        type: uint32_t
+      - name: blockCreator
+        type: OSType
+      - name: blockType
+        type: OSType
+
+# ####
+
+- typedef:
+    name: PPCReadPBPtr
+    type: PPCReadPBRec*
+
+# ####
+
+- struct:
+    name: PPCEndPBRec
+    members:
+      - name: qLink
+        type: Ptr                   #  0
+      - name: csCode
+        type: uint16_t              #  4
+      - name: intUse
+        type: uint16_t              #  6
+      - name: intUsePtr
+        type: Ptr                   #  8
+      - name: ioCompletion
+        type: PPCCompUPP            # 12
+      - name: ioResult
+        type: OSErr                 # 16
+      - name: Reserved
+        type: uint32_t[5]           # 18
+      - name: filler1
+        type: int16_t
+      - name: sessRefNum
+        type: PPCSessRefNum
+
+# ####
+
+- typedef:
+    name: PPCEndPBPtr
+    type: PPCEndPBRec*
+
+# ####
+
+- struct:
+    name: PPCClosePBRec
+    members:
+      - name: qLink
+        type: Ptr                   #  0
+      - name: csCode
+        type: uint16_t              #  4
+      - name: intUse
+        type: uint16_t              #  6
+      - name: intUsePtr
+        type: Ptr                   #  8
+      - name: ioCompletion
+        type: PPCCompUPP            # 12
+      - name: ioResult
+        type: OSErr                 # 16
+      - name: Reserved
+        type: uint32_t[5]           # 18
+      - name: portRefNum
+        type: PPCPortRefNum
+
+# ####
+
+- typedef:
+    name: PPCClosePBPtr
+    type: PPCClosePBRec*
+
+# ####
+
+- struct:
+    name: IPCListPortsPBRec
+    members:
+      - name: qLink
+        type: Ptr                   #  0
+      - name: csCode
+        type: uint16_t              #  4
+      - name: intUse
+        type: uint16_t              #  6
+      - name: intUsePtr
+        type: Ptr                   #  8
+      - name: ioCompletion
+        type: PPCCompUPP            # 12
+      - name: ioResult
+        type: OSErr                 # 16
+      - name: Reserved
+        type: uint32_t[5]           # 18
+      - name: filler1
+        type: int16_t
+      - name: startIndex
+        type: uint16_t
+      - name: requestCount
+        type: uint16_t
+      - name: actualCount
+        type: uint16_t
+      - name: portName
+        type: PPCPortPtr
+      - name: locationName
+        type: LocationNamePtr
+      - name: bufferPtr
+        type: PortInfoArrayPtr
+
+# ####
+
+- typedef:
+    name: IPCListPortsPBPtr
+    type: IPCListPortsPBRec*
+
+# ####
+
+- union:
+    name: PPCParamBlockRec
+    members:
+      - name: openParam
+        type: PPCOpenPBRec
+      - name: informParam
+        type: PPCInformPBRec
+      - name: startParam
+        type: PPCStartPBRec
+      - name: acceptParam
+        type: PPCAcceptPBRec
+      - name: rejectParam
+        type: PPCRejectPBRec
+      - name: writeParam
+        type: PPCWritePBRec
+      - name: readParam
+        type: PPCReadPBRec
+      - name: endParam
+        type: PPCEndPBRec
+      - name: closeParam
+        type: PPCClosePBRec
+      - name: listPortsParam
+        type: IPCListPortsPBRec
+
+# ####
+
+- dispatcher:
+    name: PPCDispatch
+    trap: 0xA0DD
+    selector-location: D0W
+    comment: |
+      The PPC Toolbox: moveq #selector, D0; _PPC (bit 10: asynchronous).
+
+# ####
+
+- function:
+    name: PPCInit
+    return: OSErr
+    executor: true
+    trap: 0xA0DD
+    dispatcher: PPCDispatch
+    selector: 0x0000
+    returnreg: D0
+    library: InterfaceLib
+
+# ####
+
+- function:
+    name: PPCOpen
+    return: OSErr
+    args:
+      - name: pb
+        type: PPCOpenPBPtr
+        register: A0
+      - name: async
+        type: Boolean
+        register: TrapBit<0x400>
+    executor: true
+    file_trap: true
+    trap: 0xA0DD
+    dispatcher: PPCDispatch
+    selector: 0x0001
+    returnreg: D0
+    variants:
+      - PPCOpenSync
+      - PPCOpenAsync
+
+# ####
+
+- function:
+    name: PPCStart
+    return: OSErr
+    args:
+      - name: pb
+        type: PPCStartPBPtr
+        register: A0
+      - name: async
+        type: Boolean
+        register: TrapBit<0x400>
+    executor: true
+    file_trap: true
+    trap: 0xA0DD
+    dispatcher: PPCDispatch
+    selector: 0x0002
+    returnreg: D0
+    variants:
+      - PPCStartSync
+      - PPCStartAsync
+
+# ####
+
+- function:
+    name: PPCInform
+    return: OSErr
+    args:
+      - name: pb
+        type: PPCInformPBPtr
+        register: A0
+      - name: async
+        type: Boolean
+        register: TrapBit<0x400>
+    executor: true
+    file_trap: true
+    trap: 0xA0DD
+    dispatcher: PPCDispatch
+    selector: 0x0003
+    returnreg: D0
+    variants:
+      - PPCInformSync
+      - PPCInformAsync
+
+# ####
+
+- function:
+    name: PPCAccept
+    return: OSErr
+    args:
+      - name: pb
+        type: PPCAcceptPBPtr
+        register: A0
+      - name: async
+        type: Boolean
+        register: TrapBit<0x400>
+    executor: true
+    file_trap: true
+    trap: 0xA0DD
+    dispatcher: PPCDispatch
+    selector: 0x0004
+    returnreg: D0
+    variants:
+      - PPCAcceptSync
+      - PPCAcceptAsync
+
+# ####
+
+- function:
+    name: PPCReject
+    return: OSErr
+    args:
+      - name: pb
+        type: PPCRejectPBPtr
+        register: A0
+      - name: async
+        type: Boolean
+        register: TrapBit<0x400>
+    executor: true
+    file_trap: true
+    trap: 0xA0DD
+    dispatcher: PPCDispatch
+    selector: 0x0005
+    returnreg: D0
+    variants:
+      - PPCRejectSync
+      - PPCRejectAsync
+
+# ####
+
+- function:
+    name: PPCWrite
+    return: OSErr
+    args:
+      - name: pb
+        type: PPCWritePBPtr
+        register: A0
+      - name: async
+        type: Boolean
+        register: TrapBit<0x400>
+    executor: true
+    file_trap: true
+    trap: 0xA0DD
+    dispatcher: PPCDispatch
+    selector: 0x0006
+    returnreg: D0
+    variants:
+      - PPCWriteSync
+      - PPCWriteAsync
+
+# ####
+
+- function:
+    name: PPCRead
+    return: OSErr
+    args:
+      - name: pb
+        type: PPCReadPBPtr
+        register: A0
+      - name: async
+        type: Boolean
+        register: TrapBit<0x400>
+    executor: true
+    file_trap: true
+    trap: 0xA0DD
+    dispatcher: PPCDispatch
+    selector: 0x0007
+    returnreg: D0
+    variants:
+      - PPCReadSync
+      - PPCReadAsync
+
+# ####
+
+- function:
+    name: PPCEnd
+    return: OSErr
+    args:
+      - name: pb
+        type: PPCEndPBPtr
+        register: A0
+      - name: async
+        type: Boolean
+        register: TrapBit<0x400>
+    executor: true
+    file_trap: true
+    trap: 0xA0DD
+    dispatcher: PPCDispatch
+    selector: 0x0008
+    returnreg: D0
+    variants:
+      - PPCEndSync
+      - PPCEndAsync
+
+# ####
+
+- function:
+    name: PPCClose
+    return: OSErr
+    args:
+      - name: pb
+        type: PPCClosePBPtr
+        register: A0
+      - name: async
+        type: Boolean
+        register: TrapBit<0x400>
+    executor: true
+    file_trap: true
+    trap: 0xA0DD
+    dispatcher: PPCDispatch
+    selector: 0x0009
+    returnreg: D0
+    variants:
+      - PPCCloseSync
+      - PPCCloseAsync
+
+# ####
+
+- function:
+    name: IPCListPorts
+    return: OSErr
+    args:
+      - name: pb
+        type: IPCListPortsPBPtr
+        register: A0
+      - name: async
+        type: Boolean
+        register: TrapBit<0x400>
+    executor: true
+    file_trap: true
+    trap: 0xA0DD
+    dispatcher: PPCDispatch
+    selector: 0x000a
+    returnreg: D0
+    variants:
+      - IPCListPortsSync
+      - IPCListPortsAsync
+
+# ####
+
+- function:
+    name: IPCKillListPorts
+    return: OSErr
+    args:
+      - name: pb
+        type: IPCListPortsPBPtr
+        register: A0
+    executor: true
+    trap: 0xA0DD
+    dispatcher: PPCDispatch
+    selector: 0x000B
+    returnreg: D0
+    library: InterfaceLib
+
+# The 68K glue passes the address of its two Pascal arguments in A0.
+# This is not the CFM signature of GetDefaultUser.
+- only-for: Executor
+  function:
+    name: PPCGetDefaultUser
+    return: OSErr
+    args:
+      - name: args
+        type: Ptr
+        register: A0
+    executor: true
+    export: false
+    trap: 0xA0DD
+    dispatcher: PPCDispatch
+    selector: 0x000D
+    returnreg: D0

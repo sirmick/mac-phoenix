@@ -4,6 +4,14 @@ Start with the [README](../README.md). [CLAUDE.md](../CLAUDE.md) is the
 compact developer reference: every flag, endpoint and directory on one
 page, kept current with the code.
 
+## Choose a build
+
+| Guide | Execution and storage |
+|---|---|
+| [Executor for WebAssembly](../executor/web/README.md) | Browser execution with a [Go server](../executor/server/README.md) or browser-local saves on static hosting |
+| [Executor for Qt](../executor/frontends/desktop/README.md) | Native desktop application on Linux and Windows |
+| [MacPhoenix ROM emulator](../src/README.md) | Native 68k and PowerPC machines streamed to a browser, with an HTTP automation API |
+
 ## Using MacPhoenix
 
 | | |
@@ -14,6 +22,7 @@ page, kept current with the code.
 | [JsonConfig.md](JsonConfig.md) | the config file |
 | [API.md](API.md) | every HTTP endpoint |
 | [Networking.md](Networking.md) | net-bridge: NAT, DHCP, several guests, AppleTalk |
+| [MacFetch.md](MacFetch.md) | find, pin and verify original software and CDs |
 | [Provisioning.md](Provisioning.md) | disk images built from pinned installers: media, bakes, snapshots, images |
 | [MPW.md](MPW.md) | MPW and CodeWarrior's tools, headless on Executor |
 | [MacBrowser.md](MacBrowser.md) | the modern web inside System 7 (experimental) |

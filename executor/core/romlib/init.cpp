@@ -473,8 +473,12 @@ void Executor::InitPerProcessLowMem()
         JSetCrsr,
         JCrsrObscure,
         ExpandMem,
+        /* the GetNextEvent filter chain is the system's, not a process's
+           (not in 'lmem'): extensions put theirs in at startup (Date &
+           Time's menu bar clock draws from its filter) */
+        jGNEFilter,
         KeyMap
-        
+
         // if it ever becomes a LoMem global: DefDirID
      );
  
@@ -576,7 +580,7 @@ void Executor::InitPerProcessLowMem()
     LM(Key1Trans) = (Ptr)&stub_Key1Trans;
     LM(JIODone) = (Ptr)&stub_IODone;
     /* The end of the GetNextEvent filter chain; extensions put theirs in
-       front at startup, so a launch must keep what is there. */
+       front at startup, so a launch keeps what is there (kept above). */
     if(!LM(jGNEFilter) || LM(jGNEFilter) == (ProcPtr)-1)
         LM(jGNEFilter) = (ProcPtr)&stub_GNEFilterEnd;
     LM(Key2Trans) = (Ptr)&stub_Key2Trans;

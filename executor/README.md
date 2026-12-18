@@ -13,44 +13,35 @@ are MacPhoenix's, in `src/`.
 application or a browser, on Apple's free System 7.5.3 or Executor's own,
 with 18 freeware titles (where to download them, step by step).
 
-## Three ways to run it
+**[Build for WebAssembly](web/README.md)** · **[Build for Qt](frontends/desktop/README.md)**
+· **[Run the Go server](server/README.md)** · **[ROM emulator](../src/README.md)**
+
+## Where Executor runs
 
 | | What | Where it keeps things |
 |---|---|---|
 | `executor-desktop` | the desktop application: Qt 6 Widgets, Executor in-process ([frontends/desktop/README.md](frontends/desktop/README.md)) | the data folder: `~/.local/share/MacPhoenix/Executor` (Linux), `%AppData%\MacPhoenix\Executor` (Windows), or `--data DIR`; logs in its `logs/` |
 | `executor-standalone` | the tab (WebAssembly) and its server in one Go program: run it, open the page ([docs/executor/Standalone.md](../docs/executor/Standalone.md)) | the data directory: `~/.config/executor-web` (Linux), `~/Library/Application Support/executor-web` (macOS), `%AppData%\executor-web` (Windows), or `--data DIR`; disk images in its `images/`; the tab's logs in its `logs/` |
+| [Static website](web/README.md#serve-static-files) | the WebAssembly tab with `?local=1`, direct HFS boot, no Go server | OPFS and localStorage under the browser origin. Export disks before moving sites. |
 | `mac-phoenix --backend executor` | Executor behind MacPhoenix's web UI and HTTP API, as an IPC child (`frontends/phoenix/executor_child.cpp`) | `~/storage/executor` (Executor's own System; `--executor-data`), `~/storage/executor-systems/IMAGE` (Apple's, `--executor-system`); calls Executor lacks in `~/storage/executor/unimplemented.log`; the log on stderr |
 
-The desktop application and the tab run the same session code (`host/`)
-and offer the same choices: Executor's own System or an Apple System
-Folder from a disk image, disks put in and taken out live, PowerPC on or
-off, the screen size changed live, 2x drawing. Neither writes a disk
-image: the Mac's changes go to an overlay, in the same format in both.
+The desktop application and the tab share [session code](host/).
+Both support live disk changes, PowerPC execution, resizing and HiDPI
+drawing. The desktop and Go server use block overlays. The static site
+keeps a browser-local journal. See [storage](../docs/executor/Storage.md)
+before moving saves between environments.
 
 ### Linux
 
-```bash
-cmake -B build && cmake --build build -j4                      # mac-phoenix and executor-desktop
-./build/executor-desktop                                       # Executor's own System
-./build/executor-desktop --system ~/storage/web-library/boot-8.6.img --ppc
-cmake --build build --target executor-desktop-appimage        # Executor-x86_64.AppImage (tools/desktop/appimage.sh)
-./build/mac-phoenix --backend executor --executor-system 7.5.5.img   # web UI on :11000
+Follow the [desktop build](frontends/desktop/README.md#build-on-linux)
+or [browser build](web/README.md#build-the-tab) from the repository root.
+The native CMake build also includes the [MacPhoenix backend](../src/README.md#executor-behind-the-same-api).
+`-DEXECUTOR_DESKTOP=OFF` omits the Qt app and `-DBUILD_EXECUTOR=OFF`
+omits both native Executor targets. The WASM build uses its own build tree.
 
-source ~/emsdk/emsdk_env.sh
-emcmake cmake -B build-wasm && cmake --build build-wasm -j4   # the tab: build-wasm/executor/frontends/wasm
-make -C executor/server WASM_BUILD=$PWD/build-wasm            # executor/server/executor-standalone
-executor/server/executor-standalone --open                    # http://127.0.0.1:8090/
-```
-
-`-DEXECUTOR_SKIA=ON` (`tools/skia/fetch.sh` first; for the tab
-`tools/skia/build-wasm.sh`) adds the 2x drawing (docs/executor/HiDPI.md);
-without it 2x is the 1x screen scaled up. `-DEXECUTOR_DESKTOP=OFF` leaves
-the desktop application out (it is also left out without Qt 6 Widgets);
-`-DBUILD_EXECUTOR=OFF` leaves Executor out of mac-phoenix. Executor needs
-only a C++17 compiler: its generated sources are committed
-(`-DEXECUTOR_REGENERATE=ON` makes them again, with Ruby, Bison and Perl).
-A release of the server for six targets: `make -C executor/server dist`
-(Standalone.md, "A release"); the site with its library: docs/executor/WebSite.md.
+The core uses C++17. Generated sources are committed. Regenerating them
+with `-DEXECUTOR_REGENERATE=ON` requires Ruby, Bison and Perl. See
+[installation](../docs/Install.md) for platform dependencies.
 
 ### Windows
 
@@ -65,15 +56,15 @@ tools/windows/symbolize.sh crash-STAMP.txt   # a crash report's stack, named
 ```
 
 The zip's `README.txt` (`tools/windows/README.txt`) is the user's guide.
-Not yet on Windows: networking inside the Mac (`EXECUTOR_NET=none`), 2x
-drawing (no Skia), the gtests.
+Windows uses `EXECUTOR_NET=none` and omits the gtests. For 2× drawing,
+build Skia first as described in [packaging](frontends/desktop/README.md#packaging).
 
 ### macOS
 
 `make -C executor/server dist` cross-compiles `executor-standalone` for
 macOS (arm64 and amd64); the tab then runs in the Mac's browser. The
 desktop application is not built for macOS yet: what it would take is in
-frontends/desktop/README.md, "Packaging".
+[desktop packaging](frontends/desktop/README.md#packaging).
 
 ## Tests
 

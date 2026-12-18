@@ -359,17 +359,98 @@ void Executor::C_CopyMask(BitMap *src_bogo_map, BitMap *mask_bogo_map,
     TEMP_ALLOC_FREE(temp_mask_bits);
 }
 
+/* MacPhoenix: CopyDeepMask (Imaging With QuickDraw, "CopyDeepMask"): the
+   source drawn in the transfer mode and the port's colours, then through
+   the mask, which blends: where it is black the source, white the
+   destination as it was, a grey between, colour by colour (QuickTime
+   Player 4's title: a 1-bit source in the foreground colour through an
+   8-bit antialiased text mask). Done at 32 bits: the destination twice
+   (as it was, and with the source drawn on it), the mask, the blend; then
+   the result back through maskRgn and the port's clipping. */
+namespace
+{
+GWorldPtr deep_mask_world(const Rect &r)
+{
+    GUEST<GWorldPtr> gw = nullptr;
+    if(C_NewGWorld(&gw, 32, &r, nullptr, nullptr, (GWorldFlags)0) != noErr
+       && C_NewGWorld(&gw, 32, &r, nullptr, nullptr, useTempMem) != noErr)
+        return nullptr;
+    LockPixels(GetGWorldPixMap(gw));
+    return gw;
+}
+
+/* CopyBits into a world, its port current, drawn in these colours */
+void deep_mask_copy(BitMap *from, GWorldPtr to, const Rect *from_rect, const Rect &to_rect, INTEGER mode,
+                    RGBColor fg, RGBColor bk)
+{
+    C_SetGWorld((CGrafPtr)to, nullptr);
+    RGBForeColor(&fg);
+    RGBBackColor(&bk);
+    CopyBits(from, &((GrafPtr)to)->portBits, from_rect, &to_rect, mode, nullptr);
+}
+}
+
 void Executor::C_CopyDeepMask(BitMap *srcBits, BitMap *maskBits,
                                    BitMap *dstBits, const Rect *srcRect,
                                    const Rect *maskRect, const Rect *dstRect, INTEGER mode,
                                    RgnHandle maskRgn)
 {
-    warning_unimplemented("poorly implemented");
-
     if(ROMlib_text_output_disabled_p)
         /*-->*/ return;
+    if(!srcBits || !maskBits || !dstBits || !srcRect || !maskRect || !dstRect
+       || EmptyRect(dstRect) || EmptyRect(maskRect))
+        return;
 
-    C_CopyMask(srcBits, maskBits, dstBits, srcRect, maskRect, dstRect);
+    RGBColor black = { 0, 0, 0 }, white = { 0xFFFF, 0xFFFF, 0xFFFF };
+    Rect r;
+    SetRect(&r, 0, 0, RECT_WIDTH(dstRect), RECT_HEIGHT(dstRect));
+    GUEST<CGrafPtr> save_port;
+    GUEST<GDHandle> save_device;
+    C_GetGWorld(&save_port, &save_device);
+    RGBColor fg, bk;
+    GetForeColor(&fg);
+    GetBackColor(&bk);
+
+    GWorldPtr under = deep_mask_world(r), mix = deep_mask_world(r), mask = deep_mask_world(r);
+    if(!under || !mix || !mask)
+    {
+        for(GWorldPtr g : { under, mix, mask })
+            if(g)
+                C_DisposeGWorld(g);
+        C_CopyMask(srcBits, maskBits, dstBits, srcRect, maskRect, dstRect);
+        return;
+    }
+    deep_mask_copy(dstBits, under, dstRect, r, srcCopy, black, white);
+    deep_mask_copy(dstBits, mix, dstRect, r, srcCopy, black, white);
+    deep_mask_copy(srcBits, mix, srcRect, r, mode, fg, bk);
+    deep_mask_copy(maskBits, mask, maskRect, r, srcCopy, black, white);
+
+    PixMapHandle u = GetGWorldPixMap(under), x = GetGWorldPixMap(mix), m = GetGWorldPixMap(mask);
+    int urb = (*u)->rowBytes & ROWMASK, xrb = (*x)->rowBytes & ROWMASK, mrb = (*m)->rowBytes & ROWMASK;
+    uint8_t *ub = (uint8_t *)GetPixBaseAddr(u), *xb = (uint8_t *)GetPixBaseAddr(x),
+            *mb = (uint8_t *)GetPixBaseAddr(m);
+    int w = RECT_WIDTH(&r), h = RECT_HEIGHT(&r);
+    for(int y = 0; y < h; y++)
+    {
+        uint8_t *up = ub + y * urb, *xp = xb + y * xrb, *mp = mb + y * mrb;
+        for(int i = 0; i < w * 4; i++)
+        {
+            if((i & 3) == 0)
+                continue; /* the unused byte */
+            unsigned k = mp[i];
+            xp[i] = (xp[i] * (255 - k) + up[i] * k) / 255; /* truncated, as the G3 */
+        }
+    }
+
+    C_SetGWorld((CGrafPtr)save_port, (GDHandle)save_device);
+    RGBForeColor(&black);
+    RGBBackColor(&white);
+    CopyBits(&((GrafPtr)mix)->portBits, dstBits, &r, dstRect, srcCopy, maskRgn);
+    RGBForeColor(&fg);
+    RGBBackColor(&bk);
+
+    for(GWorldPtr g : { under, mix, mask })
+        C_DisposeGWorld(g);
 }
 
 /* MacPhoenix: $AB27, the bits bottleneck below CopyBits (QuickDraw.yaml):

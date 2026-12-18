@@ -379,6 +379,9 @@ static bool control_item_text(Handle h, ConstStringPtr set, StringPtr get)
 
 void Executor::C_SetDialogItemText(Handle item, ConstStringPtr text) /* IMI-422 */
 {
+    // Moria clears a field in the Open dialog with a nil Pascal string.
+    if(!text)
+        text = (ConstStringPtr)"";
     if(control_item_text(item, text, nullptr))
         return;
     if(item) /* put this test in for Golf 6.0's sake */

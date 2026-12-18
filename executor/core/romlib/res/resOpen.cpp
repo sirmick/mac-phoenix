@@ -6,17 +6,20 @@
 
 #include <base/common.h>
 #include <ResourceMgr.h>
+#include <ToolboxEvent.h>
+#include <Package.h>
 #include <MemoryMgr.h>
 #include <FileMgr.h>
 
 #include <res/resource.h>
 #include <mman/mman.h>
 #include <file/file.h>
-#include <osevent/osevent.h>
 #include <prefs/prefs.h>
 #include <rsys/process.h>
 #include <base/functions.impl.h>
 #include <algorithm>
+#include <cstdlib>
+#include <res/boot_trace.h>
 
 using namespace Executor;
 
@@ -26,7 +29,7 @@ Executor::HCreateResFile_helper(INTEGER vrefnum, LONGINT parid, ConstStringPtr n
 {
     INTEGER f;
     LONGINT lc;
-    empty_resource_template_t buf;
+    empty_resource_template_t buf = {};
 
     ROMlib_setreserr(HCreate(vrefnum, parid, name, creator, type)); /* ????
 								       might
@@ -254,6 +257,34 @@ decompress_setup(INTEGER rn, int32_t *dlenp, int32_t *final_sizep, int32_t *offs
     return retval;
 }
 
+static bool tracing_boot()
+{
+    static const bool enabled = std::getenv("EXECUTOR_BOOT_TRACE") != nullptr;
+    return enabled;
+}
+
+void Executor::trace_boot_maps(const char *stage)
+{
+    if(!tracing_boot())
+        return;
+    fprintf(stderr, "[boot] stage %s\n", stage);
+    unsigned packs = 0;
+    for(unsigned i = 0; i < std::size(LM(AppPacks)); ++i)
+        if(LM(AppPacks)[i])
+            packs |= 1u << i;
+    fprintf(stderr, "[boot] packs %02x patched GetResource=%d GetNextEvent=%d WaitNextEvent=%d\n",
+            packs, GetResource.isPatched(), GetNextEvent.isPatched(), WaitNextEvent.isPatched());
+    for(auto m = (resmaphand)LM(TopMapHndl); m; m = (resmaphand)(*m)->nextmap)
+    {
+        OSErr err;
+        auto f = PRNTOFPERR((*m)->resfn, &err);
+        if(f)
+            fprintf(stderr, "[boot] map %.*s\n", (int)f->fcname[0], (const char *)f->fcname + 1);
+        else
+            fprintf(stderr, "[boot] map synthetic\n");
+    }
+}
+
 /* ROMlib_mgetres: given a resource map handle and a
 	    resource reference pointer, ROMlib_mgetres returns a handle to
 	    the appropriate resource */
@@ -403,10 +434,16 @@ Executor::ROMlib_mgetres2(resmaphand map, resref *rr)
     Handle retval;
 
     retval = rr->rhand;
+    bool trace = tracing_boot() && (*map)->resfn == LM(SysMap) && LM(ResLoad)
+                 && !(retval && *retval);
+    auto type = trace ? resource_type_of(map, rr) : 0;
+    int id = rr->rid;
+    bool replacement = false;
     if(retval && *retval)
         ROMlib_setreserr(noErr);
     else if(Handle h = ROMlib_policy_load(map, rr))
     {
+        replacement = true;
         ROMlib_setreserr(noErr);
         HSetState(h, (RSRCBIT
                       | ((rr->ratr & resLocked) ? LOCKBIT : 0)
@@ -460,6 +497,18 @@ Executor::ROMlib_mgetres2(resmaphand map, resref *rr)
         }
         HSetState((Handle)map, state);
         LM(TheZone) = savezone;
+    }
+    if(trace && retval && *retval)
+    {
+        // Hash before the caller can relocate or patch this resource.
+        INTEGER saved = LM(MemErr);
+        int size = GetHandleSize(retval);
+        LM(MemErr) = saved;
+        uint32_t hash = 2166136261u;
+        for(int i = 0; i < size; ++i)
+            hash = (hash ^ (uint8_t)(*retval)[i]) * 16777619u;
+        fprintf(stderr, "[boot] system %08x %d %s %d %08x\n",
+                (unsigned)type, id, replacement ? "builtin" : "disk", size, hash);
     }
     return retval;
 }
@@ -535,8 +584,6 @@ void Executor::C_CloseResFile(INTEGER rn)
     INTEGER i, j;
     typref *tr;
     resref *rr;
-
-    invalidate_kchr_ptr();
 
     ROMlib_resTypesChanged();
     if(rn == REF0)
@@ -749,8 +796,6 @@ INTEGER Executor::C_HOpenResFile(INTEGER vref, LONGINT dirid, ConstStringPtr fn,
     resref *rr;
     HParamBlockRec pbr = {};
     OSErr err;
-
-    invalidate_kchr_ptr();
 
     ROMlib_setreserr(noErr);
 

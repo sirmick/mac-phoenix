@@ -128,16 +128,17 @@ and Ninja.
 source ~/emsdk/emsdk_env.sh
 tools/skia/build-wasm.sh
 emcmake cmake -B build-wasm -DCMAKE_BUILD_TYPE=Release -DEXECUTOR_SKIA=ON
-cmake --build build-wasm -j4 --target executor-web
+cmake --build build-wasm -j4 --target executor-web-page
 make -C executor/server WASM_BUILD="$PWD/build-wasm"
 ```
 
 Put the images in a folder with a one-line record for the System disk
-(its `tags` make the tab offer it as a System):
+(its `tags` make the tab offer it as a System, its `system` the desktop
+application):
 
 ```bash
 mkdir ~/MacDisks && cp System7_5_3.img Showcase.img ~/MacDisks/
-echo '{"title":"System 7.5.3","tags":["system"]}' > ~/MacDisks/System7_5_3.img.json
+echo '{"title":"System 7.5.3","tags":["system"],"system":"7.5.3"}' > ~/MacDisks/System7_5_3.img.json
 executor/server/executor-standalone --images ~/MacDisks --open
 ```
 

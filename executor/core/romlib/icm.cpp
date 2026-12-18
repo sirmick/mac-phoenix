@@ -29,6 +29,7 @@
 #include <ToolboxUtil.h>
 #include <StdFilePkg.h>
 #include <base/functions.impl.h>
+#include <base/traps.h>
 #include <quickdraw/cquick.h>
 #include <rsys/component.h>
 #include <rsys/quicktime.h>
@@ -1742,6 +1743,63 @@ OSErr Executor::C_GetCSequenceFrameNumber(ImageSequence seqID, GUEST<LONGINT> *f
     return noErr;
 }
 
+/* A GWorld in a QuickTime pixel format (Inside Macintosh: QuickTime):
+   the classic depths as NewGWorld takes them, the indexed greys with the
+   grey table of that depth. */
+OSErr Executor::C_QTNewGWorld(GUEST<GWorldPtr> *offscreenGWorld, OSType pixelFormat,
+                              const Rect *boundsRect, CTabHandle cTable, GDHandle aGDevice,
+                              GWorldFlags flags)
+{
+    int16_t depth;
+    CTabHandle ctab = cTable;
+    switch(pixelFormat)
+    {
+        case 1: case 2: case 4: case 8: case 16: case 32:
+            depth = pixelFormat;
+            break;
+        case 0x21: case 0x22: case 0x24: case 0x28: /* k1..k8IndexedGrayPixelFormat */
+            depth = pixelFormat - 0x20;
+            if(!ctab)
+                ctab = GetCTable(pixelFormat);
+            break;
+        default:
+        {
+            char what[96];
+            snprintf(what, sizeof what, "QTNewGWorld pixel format $%08x: answered paramErr",
+                     (unsigned)pixelFormat);
+            traps::log_unimplemented(what);
+            return paramErr;
+        }
+    }
+    return NewGWorld(offscreenGWorld, depth, boundsRect, ctab, aGDevice, flags);
+}
+
+/* The rectangle moved left to the strictest alignment of the screens it
+   crosses, its size kept: 16 bytes of pixels (the G3's 9.0.4 at 32 bits
+   moves 13 to 12; its video offers no other depth to measure). */
+void Executor::C_AlignScreenRect(Rect *rp, Ptr alignmentProc)
+{
+    if(alignmentProc)
+        traps::log_unimplemented("AlignScreenRect with an alignment procedure: the screens' alignment");
+    if(!rp)
+        return;
+    int align = 1;
+    for(GDHandle gd = GetDeviceList(); gd; gd = GetNextDevice(gd))
+    {
+        Rect sect;
+        if(!TestDeviceAttribute(gd, screenDevice) || !SectRect(rp, &(*gd)->gdRect, &sect))
+            continue;
+        int depth = (*(*gd)->gdPMap)->pixelSize;
+        if(depth > 0)
+            align = std::max(align, 128 / depth);
+    }
+    int left = rp->left;
+    int moved = left - ((left % align) + align) % align;
+    int dx = moved - left;
+    rp->left = rp->left + dx;
+    rp->right = rp->right + dx;
+}
+
 /* Image descriptions */
 
 OSErr Executor::C_GetImageDescriptionCTable(ImageDescriptionHandle desc, GUEST<CTabHandle> *ctable)
@@ -2365,7 +2423,6 @@ const IcmSelector icm_selectors[] = {
     { 0x59, 8, 2, "(private $59: after a band)" },
     { 0x60, 6, 2, "(private $60: lock a color translation)" },
     { 0x4B, 8, 2, "GetCSequenceKeyFrameRate" },
-    { 0x4C, 8, 0, "AlignScreenRect" },
     { 0x4D, 14, 0, "AlignWindow" },
     { 0x4E, 20, 0, "DragAlignedWindow" },
     { 0x4F, 30, 4, "DragAlignedGrayRgn" },
@@ -2412,7 +2469,6 @@ const IcmSelector icm_selectors[] = {
     { 0x7B, 8, 2, "CDSequenceSetSourceDataQueue" },
     { 0x7E, 12, 2, "ICMSequenceGetChainMember" },
     { 0x7F, 16, 2, "CDSequenceGetDataSource" },
-    { 0x80, 24, 2, "QTNewGWorld" },
     { 0x81, 24, 4, "QTUpdateGWorld" },
     { 0x83, 8, 2, "ICMGetPixelFormatInfo" },
     { 0x84, 12, 2, "GetGraphicsImporterForFileWithFlags" },

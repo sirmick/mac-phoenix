@@ -210,6 +210,11 @@ reads and writes them and no HFS+ path is needed.
 **7.6.1** (`make_boot_disk.py 7.6.1.img boot-7.6.1.img`): 262 MB → 19.4 MB,
 7.6 MB gzipped.
 
+The curated library adds `--keep "System Folder:Extensions:QuickTime™"`
+to this cut (21.1 MB total). Photoshop 4 uses a codec from this file to
+save a preview in 256 colours. Executor registers the components without
+running the INIT. The 8.6 cut remains unchanged. See [the library audit](CuratedQA.md).
+
 | Dropped | Why |
 |---|---|
 | Extensions not on the policy (Apple Guide and its additions, printer drivers, Desktop Printing, QuickTime™ and its parts, Apple's Open Transport and AppleShare, the Ethernet/Token Ring/video drivers, CFM-68K Runtime Enabler, ColorSync™, WorldScript, Energy Saver Extension, Network Extension, Modem Scripts, Printer Descriptions, ...) | Executor would move them to "Extensions (Disabled)" at startup; Open Transport, CFM and AppleScriptLib are Executor's own; Network Extension is AppleShare browsing (AppleTalk) |

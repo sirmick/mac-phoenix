@@ -2,7 +2,7 @@
 // a library disk opened on one of the site's systems, as tab_site.mjs
 // does, and then made to do its job, as a user would, through the keyboard
 // and mouse only: a document typed and saved, a script or a build run, a
-// game taken past its title screen. Each application gets a fresh load of
+// game start attempted (SMOKE, visual check needed). Each application gets a fresh load of
 // the page (the Finder again); one that crashes the tab gets a new tab.
 //
 //   node executor/tests/web/tab_m1.mjs DIR LIBRARY SYSTEM DISK
@@ -15,7 +15,7 @@
 // exactly their message): one that doesn't fails the cell, with what it
 // got to (M1.md keeps the table). M1_APPS=Name,Name: only those.
 // M1_QUERY: more of the page's query (debug=fslog, logtraps=NAME...).
-// M1_RESULTS=FILE: one JSON line per application appended. The canvas after
+// M1_RESULTS=FILE: append each result immediately (PASS, SMOKE, KNOWN or FAIL). The canvas after
 // each step goes to M1_SHOTS (default ~/storage/tmp/m1/shots) as
 // SYSTEM-NAME-STEP.png. M1_LOG=1: the Worker's console. M1_WINDOWS=1: the
 // window list (dialogs' text too) when a target fails. M1_DISKS=a.img,b.img:
@@ -25,6 +25,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { launch, newPage, firstFrame, request as ask, until } from './harness.mjs';
 import { startServer } from './server.mjs';
+import { startStatic } from './static.mjs';
 
 const [dir, library, system, diskName] = process.argv.slice(2);
 const SHOTS = process.env.M1_SHOTS || path.join(os.homedir(), 'storage/tmp/m1/shots');
@@ -41,13 +42,17 @@ const DOCUMENT = 'Hello from M1';
 // manual copy protection, EV Nova wants QuickTime 3 (M2), Ferazel's Wand
 // its CD.
 const KNOWN = {
-    'Pathways Into Darkness': /in the order they appear on the right side of page \d+ in your manual/,
+    'Pathways Into Darkness': /in the order they appear on the (?:left|right) side of page \d+ in your manual/,
     'EV Nova': /^Sorry, Nova requires Quicktime 3\.0 or newer\.$/,
     "Ferazel's Wand": /^Please insert the Ferazel's Wand CD and try again\.$/,
 };
+const checkedGames = new Set([
+    'SimTower', 'Glider PRO™', 'Master of Orion', 'SimEarth Color', 'SimAnt™ Color', 'Marathon ∞ 1.5',
+]);
 function game(name, app, system, start) {
     const known = KNOWN[name];
-    return { name, app, systems: [system], known, use: (t) => known ? t.stopsAt(known) : t.play(start) };
+    return { name, app, systems: [system], known, smoke: !checkedGames.has(name),
+             use: (t) => known ? t.stopsAt(known) : t.play(start) };
 }
 // Photoshop (4.0, 5.5): File > New (its dialog, titled New: any other dialog
 // is the alert that stopped it), the paintbrush (B) drawn across the image,
@@ -82,6 +87,11 @@ async function photoshop(t, doc) {
         throw new Error('nothing drawn');
     await t.saveAs(doc);
     await t.pause(3000);   // (the window repainted, for the last screenshot)
+    if (current === 'Adobe Photoshop® 4.0') {
+        // The Save and Open pop-ups share a menu resource. A stale Save
+        // list previously crashed the guest while building the Open dialog.
+        await t.reopenSaved(doc);
+    }
 }
 const TARGETS = {
     'productivity.img': [
@@ -92,6 +102,35 @@ const TARGETS = {
             await t.until(async () => (await t.windows()).some((w) => /^untitled/.test(w.title)), 20000, 'no untitled document');
             await t.type(DOCUMENT);
             await t.saveAs('M1 AW');
+        } },
+        { name: 'ClarisWorks', app: 'Productivity:ClarisWorks 4.0v4 ƒ:ClarisWorks', use: async (t) => {
+            // The initial save works even when an exchange loses the data fork.
+            // Close and reopen twice to force the second revision off disk.
+            const name = 'M1 CW';
+            const titled = async () => (await t.windows()).some((w) => w.title.startsWith(name));
+            await t.until(async () => (await t.windows()).some((w) => w.title === 'New Document'),
+                          20000, 'no New Document dialog');
+            await t.clickButton('OK');
+            await t.until(async () => (await t.windows()).some((w) => /^untitled/.test(w.title)),
+                          20000, 'no word processing document');
+            await t.type('First revision');
+            await t.saveAs(name);
+            for (let i = 0; i < 2; ++i) {
+                await t.key('Meta+KeyW');
+                await t.until(async () => !await titled(), 10000, 'document stayed open');
+                await t.key('Meta+KeyO');
+                await t.until(async () => (await t.windows()).some((w) => w.kind === DIALOG_KIND),
+                              10000, 'no Open dialog');
+                await t.type(name);
+                await t.key('Enter');
+                await t.until(titled, 10000, 'could not reopen revision ' + (i + 1));
+                if (!i) {
+                    await t.key('Enter');
+                    await t.type('Second revision');
+                    await t.key('Meta+KeyS');
+                    await t.pause(1000);
+                }
+            }
         } },
         { name: 'ClarisDraw 1.0v4', app: 'Productivity:ClarisDraw 1.0v4 ƒ:ClarisDraw 1.0v4', use: async (t) => {
             // no window at launch: File > New, the text tool (the palette's
@@ -186,6 +225,28 @@ const TARGETS = {
             await t.type(DOCUMENT);
             await t.until(async () => (await t.drawn()).some((s) => s.includes('Hello')), 10000, 'the text never drawn');
             await t.saveAs('M1 MW');
+
+            // Recalculate C1 and plot A1:C1. Works quotes every thousands
+            // separator in the format it passes to ExtendedToString.
+            await t.key('Meta+KeyN');
+            await t.until(async () => (await t.windows(true)).some(w => /Microsoft Works Startup/.test(said(w))),
+                          20000, 'no Works startup dialog after New');
+            await t.click(270, 169); // Spreadsheet
+            await t.key('Enter');
+            await t.until(async () => (await t.windows()).some(w => w.title.includes('(SS)')),
+                          20000, 'no spreadsheet');
+            await t.type('12\t18\t=A1+B1\n');
+            await t.pause(500);
+            await t.click(80, 111);
+            await t.type('25\n');
+            await t.pause(500);
+            await t.drag([[70, 111], [235, 111]], 200);
+            await t.drag([[287, 10], [287, 107]], 200); // Tools > Create New Chart
+            await t.until(async () => {
+                const text = await t.drawn();
+                return ['0.0', '21.5', '43.0'].every(label => text.includes(label));
+            }, 10000, 'missing numeric axis labels');
+            await t.shot('chart');
         } },
     ],
     'creative.img': [
@@ -218,12 +279,16 @@ const TARGETS = {
             // Untitled art 1 opens at launch; the rectangle tool (the
             // toolbox's sixth row, second column) dragged across it, Save As.
             // On the Quadra the toolbox's content is 49x241 at the left.
-            await t.until(async () => (await t.windows()).some((w) => /^Untitled art/.test(w.title)), 60000, 'no Untitled art');
-            const tools = (await t.windows()).find((w) => w.title === '' && w.rect[2] - w.rect[0] > 200 && w.rect[3] - w.rect[1] < 70);
-            if (!tools)
-                throw new Error('no toolbox');
-            const w = (await t.windows()).find((x) => /^Untitled art/.test(x.title));
-            const [top, left, bottom, right] = w.rect;
+            // A subsequent request may see Finder's windows. Take both
+            // rectangles from the same Illustrator window list.
+            let tools, art;
+            await t.until(async () => {
+                const windows = await t.windows();
+                art = windows.find(w => /^Untitled art/.test(w.title));
+                tools = windows.find(w => w.title === '' && w.rect[2] - w.rect[0] > 200 && w.rect[3] - w.rect[1] < 70);
+                return art && tools;
+            }, 60000, 'no Untitled art with toolbox');
+            const [top, left] = art.rect;
             const before = await sample();
             await t.click(tools.rect[1] + 36, tools.rect[0] + 98);
             await t.pause(500);
@@ -249,16 +314,15 @@ const TARGETS = {
             if (changed(before, await sample()) < 0.002)
                 throw new Error('nothing drawn');
             await t.saveAs('M1 FH');
+            // FreeHand binds File > Close to Command-Option-W.
+            await t.reopenSaved('M1 FH', 'Meta+Alt+KeyW');
         } },
-        // Known exception (M1.md): with the disk's Claris XTND System in the
-        // System Folder its Save dialog gets wrong keyDowns (7.6.1) or
-        // Executor traps in NewPixMap (8.6); natively, without XTND, the name
-        // types. Everything up to there must work; a save fails the cell.
-        { name: 'Canvas™ 5', app: 'Creative:Deneba Canvas 5.0.2 ƒ:Canvas™ 5', known: /^no window named M1 CV after saving$/, use: async (t) => {
+        { name: 'Canvas™ 5', app: 'Creative:Deneba Canvas 5.0.2 ƒ:Canvas™ 5',
+          use: async (t) => {
             // Untitled-1 opens at launch; the rectangle tool (the
             // toolbox's third row, left) dragged across the page, Save As.
             // The toolbox: 50x206 at the left, a drag bar, 24-pixel rows.
-            // Without QuickTime (the library's System has none) it says
+            // With a boot disk that lacks QuickTime it can say
             // "QuickTime extension is not installed. Tool will be disabled."
             // first, over its splash, in a window of its own (no dialog, no
             // title; its text isn't in the text feed): the front window,
@@ -290,15 +354,7 @@ const TARGETS = {
             await t.pause(1000);
             if (changed(before, await sample()) < 0.002)
                 throw new Error('nothing drawn');
-            try {
-                await t.saveAs('M1 CV');
-            } catch (e) {
-                if (!/^no window named M1 CV after saving$/.test(e.message))
-                    throw e;
-                await shot('known');
-                return;
-            }
-            throw new Error('saved: no longer a known exception (take known out, M1.md)');
+            await t.saveAs('M1 CV', 'Canvas 5.0 : M1 CV');
         } },
     ],
     'creative-8.img': [
@@ -330,6 +386,7 @@ const TARGETS = {
             await t.until(async () => (await t.windows()).some((w) => /^M1 AI8/.test(w.title)), 30000,
                           'no window named M1 AI8 after saving');
             await t.pause(3000);
+            await t.reopenSaved('M1 AI8');
         } },
         { name: 'Adobe® Photoshop® 5.5', app: 'Creative 8:Adobe Photoshop 5.5 ƒ:Adobe® Photoshop® 5.5',
           use: (t) => photoshop(t, 'M1 PS5') },
@@ -359,6 +416,7 @@ const TARGETS = {
             if (changed(before, await sample()) < 0.0005)
                 throw new Error('nothing typed');
             await t.saveAs('M1 PM');
+            await t.reopenSaved('M1 PM');
         } },
     ],
     'development.img': [
@@ -477,10 +535,33 @@ const TARGETS = {
             await t.until(async () => (await t.windows()).some((w) => /^STR .*from M1 RE/.test(w.title)), 20000, 'no STR editor');
             await t.key('Meta+KeyS');
         } },
-        { name: 'BBEdit Lite 4.1', app: 'Development:Tools ƒ:BBEdit Lite 4.1 ƒ:BBEdit Lite 4.1', use: async (t) => {
-            await t.until(async () => (await t.windows()).some((w) => w.title === 'untitled'), 20000, 'no untitled window');
+        { name: 'BBEdit Lite 4.1', app: 'Development:Tools ƒ:BBEdit Lite 4.1 ƒ:BBEdit Lite 4.1', use: async (t, target) => {
+            const untitled = async () => (await t.windows()).some((w) => w.title === 'untitled');
+            await t.until(untitled, 20000, 'no untitled window');
             await t.type(DOCUMENT);
-            await t.saveAs('M1 BB');
+            const name = 'M1 BB';
+            await t.saveAs(name);
+            await t.key('Meta+KeyQ');
+            await t.until(async () => await t.app() === 'Finder', 20000, 'BBEdit did not quit');
+            // Let the server persist the Development disk overlay. Open in
+            // a new worker so the text feed cannot contain the first edit.
+            await t.pause(3000);
+            await page.reload();
+            await firstFrame(page, 120000);
+            await t.until(async () => await t.app() === 'Finder', 60000, 'no Finder after reload');
+            const err = await request('launch', target.app, 60000);
+            if (err !== 0 && err !== '0')
+                throw new Error(`BBEdit relaunch: ${err}`);
+            await t.until(untitled, 30000, 'no untitled window after reload');
+            await t.key('Meta+KeyO');
+            await t.until(async () => (await t.windows()).some((w) => w.kind === DIALOG_KIND),
+                          20000, 'no Open dialog');
+            await t.type(name);
+            await t.key('Enter');
+            await t.until(async () => (await t.windows()).some((w) => w.title === name),
+                          20000, 'saved BBEdit file did not reopen');
+            await t.until(async () => (await t.drawn()).includes(DOCUMENT),
+                          10000, 'reopened BBEdit file did not contain the typed text');
         } },
     ],
     'tools-8.img': [
@@ -504,28 +585,29 @@ const TARGETS = {
         ['A-Train', 'A-Train ƒ:A-Train'], ['Apeiron', 'Apeiron 1.0.2 ƒ:Apeiron', [[426, 46]]], ['Avara', 'Avara 1.0.2 ƒ:Avara'],
         ['Bolo 0.99.7', 'Bolo 0.99.7 ƒ:Bolo 0.99.7'], ['Civilization™', 'Civilization 1.0.6 ƒ:Civilization™', ['Enter']],
         ['Exile v2.0.1', 'Exile 2.0.1 ƒ:Exile v2.0.1'], ['Exile II v2.0.3', 'Exile II 2.0.3 ƒ:Exile II v2.0.3'],
-        ['Lemmings', 'Lemmings 1.5.2 ƒ:Lemmings', [[136, 354]]], ['Maelstrom', 'Maelstrom 1.4.2 ƒ:Maelstrom', ['KeyP']],
-        ['Master of Orion', 'Master of Orion ƒ:Master of Orion', [[396, 278]]],
+        ['Lemmings', 'Lemmings 1.5.2 ƒ:Lemmings', [[136, 354], [300, 405]]], ['Maelstrom', 'Maelstrom 1.4.2 ƒ:Maelstrom', ['KeyP']],
+        ['Master of Orion', 'Master of Orion ƒ:Master of Orion', [[396, 278], 'Enter', 'Enter', 'Enter', 'Enter', 'Enter']],
         ['Pathways Into Darkness', 'Pathways into Darkness 1.1 ƒ:Pathways ƒ:Pathways Into Darkness'],
         ['MacPopulousII', 'Populous II ƒ:MacPopulousII:MacPopulousII', [[186, 240]]], ['Prince of Persia', 'Prince of Persia ƒ:Prince of Persia'],
-        ['SimEarth Color', 'SimEarth 2.0 ƒ:SimEarth Color'], ['SimLife™ Color', 'SimLife 1.0.1 ƒ:SimLife™ Color'],
+        ['SimEarth Color', 'SimEarth 2.0 ƒ:SimEarth Color', ['Meta+KeyN', [118, 253]]], ['SimLife™ Color', 'SimLife 1.0.1 ƒ:SimLife™ Color'],
         ['Spectre 1.1', 'Spectre 1.1 ƒ:Spectre 1.1', [[503, 139], 'KeyP']], ['Swoop', 'Swoop 1.0.2 ƒ:Swoop', ['KeyN']],
         ['Monkey Island', 'The Secret of Monkey Island ƒ:Monkey Island'],
         ['Civilization II', 'Civilization II ƒ:Civilization II', ['Enter', 'Enter']], ['Digital Messiah 2.0', 'Digital Messiah ƒ:Digital Messiah 2.0'],
-        ['Glider PRO™', 'Glider PRO 1.1.2 ƒ:Glider PRO™', ['Meta+KeyN']], ['Marathon ∞ 1.5', 'Marathon Infinity 1.5 ƒ:Marathon ∞ 1.5'],
-        ['Prince of Persia 2', 'Prince of Persia 2 ƒ:Prince of Persia 2'], ['SimAnt™ Color', 'SimAnt ƒ:SimAnt™ Color', [[474, 234]]],
+        ['Glider PRO™', 'Glider PRO 1.1.2 ƒ:Glider PRO™', ['Meta+KeyN']], ['Marathon ∞ 1.5', 'Marathon Infinity 1.5 ƒ:Marathon ∞ 1.5', [[183, 192], 'Enter']],
+        ['Prince of Persia 2', 'Prince of Persia 2 ƒ:Prince of Persia 2'], ['SimAnt™ Color', 'SimAnt ƒ:SimAnt™ Color', [[474, 234], [320, 240], [368, 152]]],
         ['SimTower', 'SimTower 1.2 ƒ:SimTower', [[320, 209]]], ['Warcraft II v.1.22', 'Warcraft II 1.22 ƒ:Warcraft II v.1.22', [[426, 341], 'Escape', 'Escape']],
     ].map(([name, app, start]) => game(name, `Games:${app}`, '7.6.1', start)),
     'games-ppc.img': [
         ['Marathon v1.2', 'Marathon 1.2 ƒ:Marathon v1.2', [[316, 156]]], ['Marathon 2', 'Marathon 2 ƒ:Marathon 2', [[144, 192]]],
         ['Escape Velocity', 'Escape Velocity 1.0.5 ƒ:Escape Velocity', [[200, 274], 'Enter', 'Enter', [440, 270]]], ['EV Override', 'EV Override 1.0.2 ƒ:EV Override', [[200, 272], 'Enter', 'Enter', [440, 270]]],
-        ['Ares', 'Ares 1.2.0 ƒ:Ares', [[320, 240], 'KeyS', 'Enter']],
+        // Start Tutorial Lesson 1 and dismiss the prologue.
+        ['Ares', 'Ares 1.2.0 ƒ:Ares', [[320, 240], 'KeyS', 'Enter', [320, 240]]],
         ['Bubble Trouble', 'Bubble Trouble 1.0.1 ƒ:Bubble Trouble', [[240, 242]]], ['Barrack', 'Barrack 1.0.4 ƒ:Barrack', [[130, 96]]],
         ['Chiral', 'Chiral 1.0.4 ƒ:Chiral', [[407, 94]]], ['Flashback', 'Flashback 1.0 ƒ:Flashback', ['Enter']],
         ['SimCity 2000® 1.2', 'SimCity 2000® Collection ƒ:SimCity 2000® 1.2', ['Enter']],
         ['Wolfenstein 3D™', 'Wolfenstein 3D 1.0.2 ƒ:Wolfenstein 3D™'],
         ['EV Nova', 'EV Nova 1.0.10 ƒ:EV Nova'], ["Ferazel's Wand", "Ferazel's Wand 1.0.3 ƒ:Ferazel's Wand"],
-        ['Slithereens', 'Slithereens 1.0.1 ƒ:Slithereens'], ['Mars Rising', 'Mars Rising 1.0.2 ƒ:Mars Rising', [[465, 86]]],
+        ['Slithereens', 'Slithereens 1.0.1 ƒ:Slithereens', [[420, 305]]], ['Mars Rising', 'Mars Rising 1.0.2 ƒ:Mars Rising', [[465, 86]]],
     ].map(([name, app, start]) => game(name, `Games PPC:${app}`, '8.6', start)).concat([
         { name: 'GameBox', app: 'Games PPC:GameBox Classic 1.2.0 ƒ:GameBox', systems: ['8.6'], use: async (t) => {
             // REALbasic: Welcome -> Continue, Choose Profile -> New, a
@@ -561,6 +643,11 @@ const only = process.env.M1_APPS ? process.env.M1_APPS.split(',') : null;
 const targets = TARGETS[diskName].filter((a) => (a.systems || ['7.6.1', '8.6']).includes(system)
                                                 && (!only || only.includes(a.name)));
 
+if (!targets.length) {
+    console.error(`No M1 targets for ${system} ${diskName} (M1_APPS=${process.env.M1_APPS || ''})`);
+    process.exit(1);
+}
+
 // A request, or null after ms: answered at the application's next event
 // call, so an application stuck (or crashed) answers nothing.
 const request = (op, arg, ms = 15000) => Promise.race([
@@ -580,7 +667,7 @@ const sample = () => Promise.race([page.evaluate(async () => {
 }), new Promise((r) => setTimeout(() => r(null), 15000))]).catch(() => null);
 const changed = (a, b) => !a || !b ? 0 : a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 8), 0) / a.length;
 
-let page = null, crashed = false, current = '';
+let page = null, crashed = false, current = '', pageError = '';
 async function shot(step) {
     const png = await Promise.race([page.evaluate(async () => {
         const p = await executor.request('pixels');
@@ -711,15 +798,32 @@ const t = {
     },
     // Save As: the Standard File dialog, the name typed (the field's text
     // is selected), the window then has the name.
-    async saveAs(name) {
+    async saveAs(name, title = name) {
         await t.key('Meta+KeyS');
         await t.until(async () => (await t.windows()).some((w) => w.kind === DIALOG_KIND), 20000, 'no Save dialog');
         await t.pause(1000);
         await t.type(name);
         await t.key('Enter');
-        const lower = name.toLowerCase();
+        const lower = title.toLowerCase();
         await t.until(async () => (await t.windows()).some((w) => w.title.toLowerCase().startsWith(lower)), 30000,
                       `no window named ${name} after saving`);
+    },
+    // These applications reopen in the folder used by Save As. Check
+    // the title after Open, including apps that append a zoom or suffix.
+    async reopenSaved(name, closeKey = 'Meta+KeyW') {
+        const titled = w => w.title.startsWith(name);
+        await t.key(closeKey);
+        await t.until(async () => !(await t.windows()).some(titled),
+                      15000, name + ' stayed open');
+        await t.key('Meta+KeyO');
+        await t.until(async () => (await t.windows()).some(w => w.kind === DIALOG_KIND),
+                      15000, 'no Open dialog after saving ' + name);
+        await t.type(name);
+        await t.key('Enter');
+        await t.until(async () => (await t.windows()).some(titled),
+                      15000, name + ' did not reopen');
+        // Illustrator and Photoshop publish the title before repainting.
+        await t.pause(1500);
     },
     // A control of the front dialog clicked by its title (a prefix:
     // "New" for "New..."), the dialog's items as Executor has them.
@@ -745,6 +849,10 @@ const t = {
     // Standard File's Open: from the Desktop, each name typed (type-select)
     // and opened.
     async sfOpen(names) {
+        // THINK C can be in front before Standard File has built its controls.
+        await t.until(async () => (await t.windows(true)).some((w) =>
+            w.kind === DIALOG_KIND && w.items?.some((i) => i.title === 'Desktop')),
+            20000, 'no Desktop button in Open dialog');
         await t.clickButton('Desktop');
         await t.pause(1500);
         for (const n of names) {
@@ -826,7 +934,10 @@ const t = {
         await t.pause(8000);
         const title = await sample();
         await shot('title');
-        for (let round = 0; round < 4; round++) {
+        // Infinity starts on its main menu. Clicking the middle first
+        // leaves it showing credits instead of starting the solo game.
+        const rounds = current === 'Marathon ∞ 1.5' ? 0 : 4;
+        for (let round = 0; round < rounds; round++) {
             const ws = await t.windows(true);
             const d = ws.find((w) => w.kind === DIALOG_KIND);
             if (failing(d))
@@ -841,12 +952,97 @@ const t = {
         }
         const menu = await sample();
         await shot('menu');
+        if (current === 'Avara') {
+            // Reaching the roster exercises PPCDispatch $0D. Start a local
+            // mission without connecting to another machine.
+            await t.until(async () => (await t.windows()).some(w => w.title === 'New Player'),
+                          10000, 'no New Player window');
+            await t.type('Pilot');
+            await t.click(78, 157); // Training Grounds
+            await t.pause(1100);
+            const roster = await sample();
+            await t.key('Meta+KeyR');
+            // The 3D viewport covers about half the screen. Avara paints
+            // its own status labels, so they may not be in the text feed.
+            await t.until(async () => changed(roster, await sample()) > 0.2,
+                          10000, 'roster never changed to the game view');
+        }
+        // A blank name exits SimCity with a custom window (kind 8),
+        // which the ordinary alert test cannot see. This is local to
+        // the test disk overlay.
+        const city = current === 'SimCity 2000® 1.2';
+        if (city && (await t.drawn()).includes('Owner Name:'))
+            await t.type('Executor QA');
         for (const k of start) {
             if (Array.isArray(k))
                 await t.click(...k);
             else
                 await t.key(k);
             await t.pause(3000);
+        }
+        if (current === 'Master of Orion') {
+            const year = n => t.until(async () => (await t.windows()).some(w => w.title.endsWith(', ' + n)),
+                                      20000, 'no galaxy map in ' + n);
+            await year(2300);
+            await t.click(564, 416); // Next Turn
+            await year(2301);
+        }
+        if (current === 'SimEarth Color') {
+            // Aquarium's simulated age appears in the World Map title.
+            const ages = new Set();
+            await t.until(async () => {
+                for (const text of await t.drawn())
+                    if (/^World Map : [0-9.]+ Million Years$/.test(text))
+                        ages.add(text);
+                return ages.size > 1;
+            }, 30000, 'the world clock never advanced');
+        }
+        if (current === 'SimAnt™ Color') {
+            const dialog = (await t.windows(true)).find(w => w.kind === DIALOG_KIND);
+            if (dialog && said(dialog).includes('Full Name:')) {
+                // Local test identity on the disposable disk. Cancel quits.
+                await t.type('Executor QA');
+                await t.clickButton('Done');
+                await t.pause(2000);
+                await t.click(320, 215); // dismiss the local name card
+            }
+            await t.pause(2000);
+            await t.shot('nest');
+            await t.key('Meta+KeyT');
+            await t.until(async () => (await t.drawn()).includes('Overall Quick Game Score'),
+                          15000, 'no colony status after Quick Game');
+        }
+        if (current === 'Marathon ∞ 1.5') {
+            // The game polls GetKeys. Hold M long enough to see it, then
+            // verify both transitions. The HUD stays up in the lower third.
+            await t.shot('solo');
+            const view = await sample();
+            const isMap = frame => {
+                if (!frame) return false;
+                const scene = frame.slice(0, frame.length * 2 / 3);
+                return scene.filter(pixel => pixel < 8).length > 0.9 * scene.length;
+            };
+            await page.keyboard.press('KeyM', { delay: 300 });
+            let map;
+            await t.until(async () => {
+                map = await sample();
+                return isMap(map) && changed(view, map) > 0.2;
+            }, 10000, 'automap did not replace the solo view');
+            await t.shot('map');
+            await page.keyboard.press('KeyM', { delay: 300 });
+            await t.until(async () => {
+                const frame = await sample();
+                return !isMap(frame) && changed(map, frame) > 0.2;
+            }, 10000, 'solo view did not return after closing the automap');
+        }
+        if (city) {
+            await t.click(320, 240);
+            await t.until(async () => {
+                const text = await t.drawn();
+                if (text.some((s) => s.includes('Failure to Register')))
+                    throw new Error('SimCity exited at local personalization');
+                return text.includes('Start New City');
+            }, 30000, 'no Start New City option');
         }
         await t.pause(3000);
         const then = await sample();
@@ -861,11 +1057,48 @@ const t = {
             throw new Error('still the title screen');
         if (start.length && changed(menu, then) < 0.05)
             throw new Error('the game never started');
+        if (current === 'Glider PRO™') {
+            // Slumberland starts in Welcome. GetKeys needs virtual Right
+            // ($7C), not the raw ADB code ($3C, virtual right Shift).
+            await t.until(async () => (await t.drawn()).includes('Welcome…'),
+                          10000, 'Slumberland did not start in Welcome');
+            await page.keyboard.down('ArrowRight');
+            try {
+                // The game can poll GetKeys without servicing a drawn-text
+                // request. Watch the framebuffer while the key is held.
+                await t.until(async () => changed(then, await sample()) > 0.35,
+                              10000, 'no room transition on Right');
+            } finally {
+                await page.keyboard.up('ArrowRight');
+            }
+            await shot('next-room');
+            await t.until(async () => {
+                const text = await t.drawn();
+                return text.includes('Come As You Are') || text.includes('Koo-Koo');
+            }, 20000, 'no destination room title after Right');
+        }
+        if (current === 'SimTower') {
+            // New Tower has $2,000,000 (drawn in hundreds). Drag out
+            // a lobby on the ground floor and check the debit.
+            const funds = async () => (await t.drawn()).filter((s) => /^\$\d+$/.test(s)).at(-1);
+            const before = await funds();
+            if (before !== '$20000')
+                throw new Error(`unexpected initial funds: ${before}`);
+            await t.click(150, 248);
+            await t.pause(500);
+            await t.drag([[255, 421], [370, 421]], 350);
+            await t.until(async () => {
+                const after = await funds();
+                return (await t.drawn()).includes('Lobby - $5000') && after && +after.slice(1) < +before.slice(1);
+            }, 10000, 'building a lobby did not change funds');
+            await shot('lobby');
+        }
     },
 };
 
 // ---- the run ----
-const server = await startServer(dir, { images: library, include: [boot, diskName, ...more] });
+const serve = new URLSearchParams(process.env.M1_QUERY).get('local') === '1' ? startStatic : startServer;
+const server = await serve(dir, { images: library, include: [boot, diskName, ...more] });
 if (!server) {
     console.log('SKIP: no go');
     process.exit(77);
@@ -883,6 +1116,7 @@ async function openTab(target) {
         page = context ? await context.newPage() : await newPage(browser, { log: !!process.env.M1_LOG });
         page.on('dialog', (d) => d.accept());
         page.on('crash', () => { crashed = true; });
+        page.on('pageerror', (e) => { pageError ||= e.message; });
         page.on('pageerror', (e) => console.log('[page error]', e.message));
         if (context && process.env.M1_LOG)
             page.on('worker', (w) => w.on('console', (m) => console.log('[worker]', m.text())));
@@ -894,10 +1128,11 @@ async function openTab(target) {
 }
 
 let failed = 0;
-const table = [];
+let known = 0, smoke = 0;
 try {
     for (const target of targets) {
         current = target.name;
+        pageError = '';
         const t0 = Date.now();
         let ok = false, why = '';
         try {
@@ -915,32 +1150,45 @@ try {
                              || (last === null && changed(desktop, await sample()) > 0.3), 90000, 500))
                 throw new Error(`not in front (${last})`);
             await shot('front');
-            await target.use(t);
+            await target.use(t, target);
+            if (crashed || pageError)
+                throw new Error(pageError || 'browser crash');
             ok = true;
         } catch (e) {
             why = crashed ? `the tab crashed (${e.message})` : e.message;
-            // what the page said of it (main.js: an Executor fatal, a trap)
-            const stopped = crashed ? null : await page.evaluate(() => window.executor.stopped).catch(() => null);
-            if (stopped)
-                why += ` (Executor stopped: ${stopped})`;
             if (!crashed && process.env.M1_WINDOWS)
                 for (const w of await t.windows(true).catch(() => []))
                     console.log(`  window "${w.title}" kind ${w.kind} [${w.rect}]${said(w) ? `: ${said(w).replace(/\s+/g, ' ')}` : ''}`);
         }
+        // A worker can abort while the browser still displays its last
+        // frame, even during a known save timeout. Check every outcome.
+        const stopped = crashed ? null : await page.evaluate(() => window.executor.stopped).catch(() => null);
         if (!crashed)
-            await shot(ok ? 'done' : 'failed');
+            await shot(ok && !stopped && !pageError ? 'done' : 'failed');
+        if (stopped || pageError || crashed) {
+            ok = false;
+            why = [...new Set([why, stopped, pageError, crashed && 'browser crash'].filter(Boolean))].join(' | ');
+        }
         failed += !ok;
         if (ok && target.known)
             why = `known exception (${target.known.source})`;
-        const line = `${ok ? 'PASS' : 'FAIL'} ${system} ${target.name}${why ? `: ${why}` : ''}`;
-        console.log(line);
-        table.push({ system, disk: diskName, app: target.name, ok, why, seconds: Math.round((Date.now() - t0) / 1000) });
+        const status = !ok ? 'FAIL' : target.known ? 'KNOWN' : target.smoke ? 'SMOKE' : 'PASS';
+        if (status === 'SMOKE')
+            smoke++;
+        if (status === 'KNOWN')
+            known++;
+        console.log(`${status} ${system} ${target.name}${why ? `: ${why}` : ''}`);
+        if (process.env.M1_RESULTS) {
+            const result = { system, disk: diskName, app: target.name, status, ok, why,
+                             seconds: Math.round((Date.now() - t0) / 1000) };
+            fs.appendFileSync(process.env.M1_RESULTS, JSON.stringify(result) + '\n');
+        }
     }
 } finally {
     await browser.close();
     server.stop();
+    if (server.api?.length)
+        throw new Error(`Unexpected local-mode API requests: ${server.api}`);
 }
-if (process.env.M1_RESULTS)
-    fs.appendFileSync(process.env.M1_RESULTS, table.map((r) => JSON.stringify(r) + '\n').join(''));
-console.log(failed ? `${failed} of ${table.length} not used` : `all ${table.length} used`);
+console.log(`${targets.length - failed - known - smoke} passed, ${smoke} game smoke checks, ${known} known exceptions, ${failed} failed`);
 process.exit(failed ? 1 : 0);

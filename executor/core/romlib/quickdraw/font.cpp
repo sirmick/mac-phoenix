@@ -1064,6 +1064,24 @@ static void newwidthtable(FMInput *fmip)
                FONDs has one, else the outline, else the nearest strike
                scaled (OutlinePreferred: the outline first) */
             INTEGER want = fmip->size;
+            /* MacPhoenix: text scaled by numer/denom (a picture drawn
+               larger) at the size it is drawn: that size's strike, else
+               the outline at it, as the G3 draws QuickTime Player 4's
+               title four times as large to antialias it (difftest
+               aamask); else, as before, the nearest strike stretched */
+            if(fmip->numer.v != fmip->denom.v && fmip->denom.v > 0)
+            {
+                LONGINT drawn = ((LONGINT)fmip->size * fmip->numer.v * 2 / fmip->denom.v + 1) / 2;
+                if(drawn > 0 && drawn <= 255 && drawn != fmip->size)
+                {
+                    FMInput at = *fmip;
+                    at.size = drawn;
+                    FHandle exact = best_fond_with_size(family, drawn, fmip->face);
+                    FHandle outline = find_fond(family, [](FHandle h) { return fond_has_outline(h); });
+                    if((!exact || C_GetOutlinePreferred()) && outline && use_outline(outline, family, &at))
+                        break;
+                }
+            }
             FHandle exact = best_fond_with_size(family, want, fmip->face);
             if(!exact || C_GetOutlinePreferred())
             {
@@ -1261,13 +1279,18 @@ FMOutPtr Executor::C_FMSwapFont(FMInput *fmip) /* IMI-223 */
                        bits (8.6: Palatino's condensed, $8155, is -341:
                        -1 at 9-18 points, -2 at 24) */
                     LONGINT sum = 0;
+                    /* at the size drawn: a strike of that size drawn
+                       unscaled (newwidthtable, text scaled by numer/denom) */
+                    LONGINT size = fmip->size;
+                    if(fmip->numer.h != fmip->denom.h && fmip->denom.h > 0 && WIDTHPTR->fSize > fmip->size)
+                        size = ((LONGINT)fmip->size * fmip->numer.h * 2 / fmip->denom.h + 1) / 2;
                     for(int i = 0; i < 7; i++)
                         if(style & (1 << i))
                         {
                             INTEGER prop = (*fond)->ffProperty[i + 1];
                             if(prop <= -4096 || prop >= 4096)
                                 prop = prop < 0 ? -(prop & 0x0FFF) : prop & 0x0FFF;
-                            sum += (LONGINT)prop * fmip->size;
+                            sum += (LONGINT)prop * size;
                         }
                     LM(ROMlib_fmo).extra = sum >= 0 ? (sum + 2048) / 4096 : -((-sum + 2048) / 4096);
                 }

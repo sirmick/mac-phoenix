@@ -295,6 +295,11 @@ Boolean C_IsThisASystemResourceMap(Handle map);PASCAL_SUBTRAP(IsThisASystemResou
 LIBRARY_ALSO(PrivateInterfaceLib, IsThisASystemResourceMap, InterfaceLib);
 
 
+// MacPhoenix. Private (selector -3; Apple's name and Boolean (short) shape from its glue in the G3 ROM, procInfo $2D8). The G3's 9.0.4 answers false and leaves ResErr noErr for every refNum it was asked (tests/guest/difftest/resid.c); 9.0.4's Finder calls it at startup.
+Boolean C_ResolveIDConflicts(INTEGER refNum);PASCAL_SUBTRAP(ResolveIDConflicts, 0xA822, 0x01FD, ResourceDispatch);
+LIBRARY_ALSO(PrivateInterfaceLib, ResolveIDConflicts, InterfaceLib);
+
+
 // MacPhoenix. Private in 7.5.5 (Apple's name from the 8.6 Finder's PrivateInterfaceLib imports): the resource map handle of an open resource file, 0 meaning the System file. Apple's version walks the map chain from TopMapHndl and sets ResErr to resFNotFound when the file isn't open. Finder calls it.
 Handle C_GetMap(INTEGER refNum);PASCAL_SUBTRAP(GetMap, 0xA822, 0x0000, ResourceDispatch);
 LIBRARY_ALSO(PrivateInterfaceLib, GetMap, InterfaceLib);

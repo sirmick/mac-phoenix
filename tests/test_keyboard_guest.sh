@@ -4,9 +4,8 @@
 #
 # Boots the emulator, launches MacPhoenixSuite (tests/guest/suite) with
 # only its keyboard section via BridgeAgent, waits for its "ready" marker,
-# then POSTs Mac ADB scancodes via /api/keypress to type "hello 123\n". The
-# app reads the keyDown events and writes the received character codes
-# back. We assert host-sent vs guest-received match.
+# then sends raw ADB codes for "hello 123", the arrows and Return via
+# /api/keypress. Check the character codes in the guest keyDown events.
 #
 # Usage:
 #   tests/test_keyboard_guest.sh [--timeout N] [--port N] [--rom PATH]
@@ -135,12 +134,11 @@ for i in $(seq 1 60); do
     sleep 1
 done
 [[ -f "$READY" ]] || { echo " timeout"; exit 1; }
-sleep 1  # ensure <STDIN> is fully blocking before we type
+sleep 1  # let the guest enter its event loop
 
-# Send the keystrokes: "hello 123" + Return.
-# Mac ADB scancodes (classic, NOT modern HIToolbox) — see the table in
-# client.js EVENT_CODE_TO_MAC. The expected ASCII-byte output is what
-# Sioux's text-input layer hands to <STDIN>.
+# The guest records the low byte of each keyDown. Arrows need the ADB
+# to virtual key conversion before KCHR translation. Without it these
+# raw codes act as modifiers in Executor and produce no character.
 #
 #   key       scancode  ASCII
 #   ---       --------  -----
@@ -153,9 +151,13 @@ sleep 1  # ensure <STDIN> is fully blocking before we type
 #   1         0x12       49
 #   2         0x13       50
 #   3         0x14       51
+#   Left      0x3b       28
+#   Right     0x3c       29
+#   Down      0x3d       31
+#   Up        0x3e       30
 #   Return    0x24      (line terminator, not in payload)
-EXPECTED="104,101,108,108,111,32,49,50,51"
-SCANCODES=(0x04 0x0e 0x25 0x25 0x1f 0x31 0x12 0x13 0x14 0x24)
+EXPECTED="104,101,108,108,111,32,49,50,51,28,29,31,30"
+SCANCODES=(0x04 0x0e 0x25 0x25 0x1f 0x31 0x12 0x13 0x14 0x3b 0x3c 0x3d 0x3e 0x24)
 
 press_key() {
     local code=$1

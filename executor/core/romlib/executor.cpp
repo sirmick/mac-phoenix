@@ -4,6 +4,7 @@
 
 //#define DEBUG
 
+#include <res/boot_trace.h>
 #include <base/common.h>
 
 #include <QuickDraw.h>
@@ -31,6 +32,7 @@
 #include <rsys/segment.h>
 #include <rsys/executor.h>
 #include <rsys/extensions.h>
+#include <rsys/version.h>
 #include <ToolboxEvent.h>
 #include <base/emustubs.h>
 #include <hfs/hfs.h>
@@ -85,6 +87,7 @@ void Executor::executor_main()
        They chain onto jGNEFilter, so its end is in place first. */
     LM(jGNEFilter) = (ProcPtr)&stub_GNEFilterEnd;
     ROMlib_load_extensions();
+    trace_boot_maps("extensions");
 
     /* ROMlib_WriteWhen(WriteInOSEvent); */
 
@@ -92,7 +95,14 @@ void Executor::executor_main()
     memcpy(LM(FinderName) + 1, BROWSER_NAME, LM(FinderName)[0]);
 
     CountAppFiles(&mess, out(count));
-    if(count > 0)
+    if(!count && ROMlib_path_overrides.count("DirectSystem"))
+    {
+        str255_from_c_string(thefile.fName, ROMlib_apple_system_file ? "Finder" : BROWSER_NAME);
+        str255assign(LM(FinderName), thefile.fName);
+        thefile.vRefNum = LM(BootDrive);
+        fName = thefile.fName;
+    }
+    else if(count > 0)
     {
         GetAppFiles(1, &thefile);
     

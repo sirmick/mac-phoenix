@@ -14,13 +14,9 @@
 // executor.web.input_86_firefox: the same in Firefox (TAB_BROWSER, harness.mjs)
 // at Windows laptops' 1.5 and 1.25):
 //   - the Mac's screen is the size asked for, and the page's is the Mac's;
-//   - the screen fits the window (shrunk when it is bigger) and fills what
-//     it can: a Mac pixel a CSS pixel or more, or as large as the room
-//     (1280x1024 at dpr 2 in 1440x900 had a device pixel each, a quarter
-//     of the room, the pointer 8 CSS pixels), and the
-//     pointer moved to a Mac pixel's centre on the page is at that pixel on
-//     the Mac (web_main.cpp's 'mouse'; within one when shrunk), at points
-//     across the screen;
+//   - the bitmap maps one-to-one to device pixels, with scrolling for
+//     oversized fixed screens. Check pointer positions across the Mac
+//     screen, including the corners after scrolling;
 //   - the pointer is 16 Mac pixels at the canvas's scale, shrunk with it
 //     (cursor.js);
 //   - a click on the Special menu's title opens it (Restart drawn), a
@@ -82,34 +78,40 @@ for (const cell of cells) {
         const W = mac.width, H = mac.height;
 
         // Where a Mac pixel's centre is on the page; null outside the window.
-        const box = await page.locator('#screen').boundingBox();
-        check(box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width + 0.5
-              && box.y + box.height <= viewport.height + 0.5,
-              `${tag}: the screen fits the window (${JSON.stringify(box)})`);
-        const [across, down] = await page.evaluate(() => room());
-        const most = Math.min(1, across / W, down / H);
-        // (within 5%: the status line's height changes after a fit)
-        check(box.width / W >= most * 0.95,
-              `${tag}: the screen fills the room it can (${(box.width / W).toFixed(2)} CSS pixels a Mac pixel, ${most.toFixed(2)} at least)`);
-        // (Playwright's Firefox truncates where it moves to a whole CSS
-        // pixel, 0.999 of one off at worst, over a Mac pixel and a half at
-        // dpr 1.5 shrunk: the nearest whole one. A real one's pointer
-        // events have device pixels.)
+        const screen = page.locator('#screen');
+        let box = await screen.boundingBox();
+        const scale = cell.dpr >= 1.5 ? 2 : 1;
+        check(Math.round(box.width * cell.dpr) === W * scale &&
+              Math.round(box.height * cell.dpr) === H * scale,
+              `${tag}: integer device pixels (${JSON.stringify(box)})`);
+        const reveal = async (x, y) => {
+            await page.$eval('#screen-box', (el, [x, y]) =>
+                el.scrollTo(x * el.scrollWidth - el.clientWidth / 2, y * el.scrollHeight - el.clientHeight / 2),
+                [x / W, y / H]);
+            box = await screen.boundingBox();
+        };
+        // Playwright's Firefox takes whole CSS coordinates, then snaps to
+        // device pixels. Aim between the two device samples of a 2× pixel
+        // so rounding doesn't put the pointer on the next pixel's edge.
         const near = firefox ? Math.round : (v) => v;
+        const offset = firefox && scale === 2 ? 0.25 : 0.5;
         const at = (x, y) => {
-            const px = near(box.x + (x + 0.5) * box.width / W), py = near(box.y + (y + 0.5) * box.height / H);
+            const px = near(box.x + (x + offset) * box.width / W);
+            const py = near(box.y + (y + offset) * box.height / H);
             return px >= 0 && py >= 0 && px < viewport.width && py < viewport.height ? [px, py] : null;
         };
         const points = [[3, 3], [W >> 1, H >> 1], [W - 4, H - 4], [W - 4, 3], [3, H - 4],
                         [Math.min(W, Math.floor((viewport.width - box.x) * W / box.width)) - 4, H >> 2]];
-        // Exact at a whole number of device pixels a Mac pixel; a screen
-        // shrunk to fit a smaller window has more Mac pixels than page ones.
+        // Whole CSS coordinates can skip a Mac pixel at less than 1 CSS px per pixel.
         const slack = box.width / W >= 1 ? 0 : 1;
         let misses = [];
         for (const [x, y] of points) {
+            await reveal(x, y);
             const p = at(x, y);
-            if (!p)
+            if (!p) {
+                misses.push(`(${x},${y}) unreachable`);
                 continue;
+            }
             await page.mouse.move(...p);
             const ok = await until(() => request(page, 'mouse')
                 .then((m) => Math.abs(m.x - x) <= slack && Math.abs(m.y - y) <= slack), 3000, 50);
@@ -135,10 +137,12 @@ for (const cell of cells) {
         check(got === want, `${tag}: the pointer is ${got} device pixels (${want}: 16 Mac pixels)`);
 
         // The Special menu's title.
-        const menus = await request(page, 'menus');
-        const special = menus.find((m) => m.title === 'Special');
+        await reveal(0, 0);
+        // Finder can publish the desktop before installing its menus.
+        const special = await until(() => request(page, 'menus')
+            .then(ms => ms.find(m => m.title === 'Special')), 15000);
         if (!special || !at(special.left + 12, 10))
-            check(false, `${tag}: the Special menu (${JSON.stringify(menus.map((m) => [m.title, m.left]))})`);
+            check(false, `${tag}: the Special menu`);
         else {
             // (Executor answers no request while it tracks the menu: the
             // strings it drew are asked for after the button is up.)
@@ -153,6 +157,7 @@ for (const cell of cells) {
 
         // The startup disk's icon, down the right edge (8.6's slots 64
         // apart from y 51; 7.x's drive icon the same), found by trying.
+        await reveal(W, 0);
         let opened = null;
         for (const y of [51, 115, 51, 115]) {
             const p = at(W - 47, y);

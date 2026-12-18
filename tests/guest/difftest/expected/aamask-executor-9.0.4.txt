@@ -1,0 +1,11 @@
+# aamask on Executor (9.0.4 System) against the G3 (9.0.4): known differences.
+# key-glob<TAB>reason. Remove a line when Executor matches (run.py lists those).
+
+# The text itself: Executor records the font by number (no $2C font name),
+# and rasterises Helvetica's outline at 48 points with its own scaler, a
+# pixel or so from Apple's in places and spacing; everything drawn from it
+# (the mask, the deep copies) inherits that. The blend and the shrink are
+# checked exactly on inputs of their own (blend.*, shrink.*).
+picture.pic.*	the picture's font record; the text's rasterisation
+dither.*	drawn from the text's rasterisation
+srccopy.*	drawn from the text's rasterisation

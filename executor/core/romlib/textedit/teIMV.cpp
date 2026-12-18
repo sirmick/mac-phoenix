@@ -200,6 +200,7 @@ int16_t Executor::get_style_index(TEStyleHandle te_style, TextStyle *attrs, int 
 
     ST_ELT_FONT(st_elt) = TS_FONT(attrs);
     ST_ELT_FACE(st_elt) = TS_FACE(attrs);
+    st_elt->filler = 0;
     ST_ELT_SIZE(st_elt) = TS_SIZE(attrs);
     ST_ELT_COLOR(st_elt) = TS_COLOR(attrs);
 
@@ -603,7 +604,7 @@ INTEGER Executor::C_TEGetOffset(Point pt, TEHandle te)
     return retval;
 }
 
-LONGINT Executor::C_TEGetPoint(INTEGER offset, TEHandle teh)
+Point Executor::C_TEGetPoint(INTEGER offset, TEHandle teh)
 {
     Point p;
     int ascent;
@@ -616,7 +617,7 @@ LONGINT Executor::C_TEGetPoint(INTEGER offset, TEHandle teh)
     lineno = TEP_CHAR_TO_LINENO(tep, offset);
     ascent = TEP_ASCENT_FOR_LINE(tep, lineno);
 
-    return ((int32_t)(p.v + ascent) << 16) + (int32_t)p.h;
+    return Point{int16_t(p.v + ascent), p.h};
 }
 
 /* MacPhoenix: TEDispatch $F, which 7.5.5's Drag Manager patch adds. The
@@ -810,7 +811,7 @@ void Executor::C_TEStylePaste(TEHandle te)
 }
 
 static void
-te_do_redraw(TEHandle te)
+te_do_redraw(TEHandle te, int16_t start, int16_t end)
 {
     int16_t cal_start, cal_end, sel_start, sel_end;
 
@@ -819,11 +820,11 @@ te_do_redraw(TEHandle te)
     sel_start = TE_SEL_START(te);
     sel_end = TE_SEL_END(te);
 
-    ROMlib_caltext(te, sel_start, 0, &cal_start, &cal_end);
-    if(cal_start > sel_start)
-        cal_start = sel_start;
-    if(cal_end < sel_end)
-        cal_end = sel_end;
+    ROMlib_caltext(te, start, 0, &cal_start, &cal_end);
+    if(cal_start > start)
+        cal_start = start;
+    if(cal_end < end)
+        cal_end = end;
 
     TE_DO_TEXT(te, cal_start, cal_end, teDraw);
     TE_DO_TEXT(te, sel_start, sel_end, teHilite);
@@ -887,7 +888,7 @@ void Executor::C_TESetStyle(int16_t mode, TextStyle *new_attrs, Boolean redraw,
     te_add_attrs_to_range(te, start, end, new_attrs, mode);
 
     if(redraw)
-        te_do_redraw(te);
+        te_do_redraw(te, start, end);
 
     TE_SLAM(te);
 }
@@ -971,7 +972,7 @@ void Executor::C_TEReplaceStyle(int16_t mode, TextStyle *attrs_to_replace,
     te_style_combine_runs(te_style);
 
     if(redraw)
-        te_do_redraw(te);
+        te_do_redraw(te, sel_start, sel_end);
 
     TE_SLAM(te);
 }
@@ -1140,8 +1141,32 @@ void Executor::C_TEUseStyleScrap(int32_t start, int32_t stop,
                               StScrpHandle newstyles, Boolean redraw,
                               TEHandle teh)
 {
-    ROMlib_hook(te_notsupported);
-    warning_unimplemented("");
+    if(!newstyles || !*newstyles || !TE_STYLIZED_P(teh))
+        return;
+
+    // SimpleText passes 32767 for the end of the document. Run offsets
+    // in its 'styl' resource are relative to the requested range.
+    start = std::max<int32_t>(0, start);
+    stop = std::min<int32_t>(stop, TE_LENGTH(teh));
+    Size bytes = GetHandleSize((Handle)newstyles);
+    if(start >= stop || bytes < (Size)sizeof(StScrpRec))
+        return;
+    int count = SCRAP_N_STYLES(newstyles);
+    if(count <= 0 || SCRAP_SIZE_FOR_N_STYLES(count) > (size_t)bytes)
+        return;
+
+    for(int i = 0; i < count; ++i)
+    {
+        ScrpSTElement run = *SCRAP_ST_ELT(newstyles, i);
+        int32_t from = run.scrpStartChar;
+        int32_t to = stop - start;
+        if(i + 1 < count)
+            to = std::min<int32_t>(to, SCRAP_ST_ELT(newstyles, i + 1)->scrpStartChar);
+        if(from >= 0 && from < to)
+            te_add_attrs_to_range(teh, start + from, start + to, SCRAP_ELT_TO_ATTR(&run), doAll);
+    }
+    if(redraw)
+        te_do_redraw(teh, start, stop);
 }
 
 void Executor::C_TECustomHook(int16_t sel, GUEST<ProcPtr> *addr, TEHandle te)

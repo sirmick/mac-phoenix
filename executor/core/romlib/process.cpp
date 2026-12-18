@@ -20,6 +20,9 @@
 #include <rsys/process.h>
 #include <mman/fullheap.h>
 #include <base/traps.h>
+#include <base/emustubs.h>
+#include <sound/soundopts.h>
+#include <rsys/ppc.h>
 #include <ScrapMgr.h>
 #include <FileMgr.h>
 #include <file/file.h>
@@ -378,7 +381,19 @@ static void load_switch_list()
         if(!len)
             break;
         uint32_t addr = data[i + 2] << 24 | data[i + 3] << 16 | data[i + 4] << 8 | data[i + 5];
-        lm_ranges.push_back({ addr, len });
+        // The desk scrap lives in the system heap. Keep its ScrapStuff
+        // and filename ($960..$97F) shared when switching applications,
+        // including when loading the initial low memory for a new one.
+        uint32_t end = addr + len;
+        if(addr < 0x980 && end > 0x960)
+        {
+            if(addr < 0x960)
+                lm_ranges.push_back({ addr, uint16_t(0x960 - addr) });
+            if(end > 0x980)
+                lm_ranges.push_back({ 0x980, uint16_t(end - 0x980) });
+        }
+        else
+            lm_ranges.push_back({ addr, len });
     }
     lm_ranges.push_back({ 0x2AA, 4 }); /* ApplZone */
     lm_ranges.push_back({ 0x130, 4 }); /* ApplLimit */
@@ -1103,6 +1118,11 @@ WindowPtr Executor::C_GetWindowLayer(WindowPtr w)
     return current_layer_record();
 }
 
+WindowPtr Executor::C_GetParent(WindowPtr w)
+{
+    return C_GetWindowLayer(w);
+}
+
 /* The layer with a visible window at pt, front first. */
 static Layer layer_with_window_at(Point pt)
 {
@@ -1648,6 +1668,8 @@ static void release_range(uint32_t lo, uint32_t hi)
     remove_tasks_in((Ptr)SYN68K_TO_US(lo), (Ptr)SYN68K_TO_US(hi));
     ProcessSerialNumber none = {};
     ROMlib_movies_process_exit(lo, hi);
+    ROMlib_sound_process_exit(lo, hi);
+    ROMlib_ppc_process_exit(lo, hi);
     ROMlib_components_process_exit(&none, lo, hi);
     ROMlib_ot_process_exit(lo, hi);
     ROMlib_cfm_process_exit(lo, hi);
@@ -1711,10 +1733,17 @@ static void exit_current()
     forget_process(me);
     ROMlib_hle_forget(&me->serial_number);
     ROMlib_movies_process_exit(part_lo, part_hi);
+    ROMlib_sound_process_exit(part_lo, part_hi);
+    ROMlib_ppc_process_exit(part_lo, part_hi);
     ROMlib_components_process_exit(&me->serial_number, part_lo, part_hi);
     ROMlib_ot_process_exit(part_lo, part_hi);
     ROMlib_cfm_process_exit(part_lo, part_hi);
     ROMlib_forget_ports_in(part_lo, part_hi);
+    /* A GetNextEvent filter it put in and left there (the chain is the
+       system's and outlives it): the chain ends there now. */
+    uint32_t gne = guest_cast<syn68k_addr_t>(LM(jGNEFilter));
+    if(gne >= part_lo && gne < part_hi)
+        LM(jGNEFilter) = (ProcPtr)&stub_GNEFilterEnd;
     /* The Toolbox's allocations it made in the System heap when its heap
        was full go with it (docs/executor/FullHeap.md). */
     ROMlib_full_heap_process_exit((uintptr_t)me, release_range);
@@ -3377,6 +3406,11 @@ OSErr Executor::C_AddAppleMenuItem(StringPtr name, int16_t sortGroup, int16_t fl
 OSErr Executor::C_RemoveAppleMenuItems(int32_t key)
 {
     return ROMlib_apple_menu_remove(key) ? noErr : paramErr;
+}
+
+OSErr Executor::C_DeleteAppleMenuItem(int32_t key)
+{
+    return C_RemoveAppleMenuItems(key);
 }
 
 /* ── Thread Manager (Threads.h, ThreadMgr.yaml) ──

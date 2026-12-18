@@ -735,7 +735,7 @@
 
 - function:
     name: TEGetPoint
-    return: LONGINT
+    return: Point
     args:
       - name: offset
         type: INTEGER

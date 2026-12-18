@@ -1,0 +1,76 @@
+Rank,Title,Disk,In launch list,Launch 7.6.1,Launch 8.6,M1 7.6.1,M1 8.6,Current result,Qt systems,Chromium systems,Observed,Next check
+1,Canvas™ 5,creative.img,yes,XPASS,XPASS,KNOWN,FAIL,PASS,7.6.1 + 8.6,7.6.1 + 8.6,Qt reopened recttest with both shapes on 7.6.1 and a second revision on 8.6. Chromium verified the saved title on both.,Reopen a saved drawing in Chromium after reload.
+2,FileMaker Pro,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1,"Qt edited Alice to Zoe, reopened, sorted Bob first and found Zoe alone. Chromium verified record entry.",Extend Chromium coverage to Sort and Find.
+3,Civilization II,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,"Founded Cardiff, advanced to 3950 BC and reloaded Cardiff.sav after restarting Qt. Chromium smoke only.",Play through the first research advance.
+4,Marathon 2,games-ppc.img,yes,,PASS,,SMOKE,PASS,8.6,8.6,Played Waterloo Waterpark. Saved at the level 14 pattern buffer and resumed there after restarting Qt. Command-Q during play no longer aborts. Chromium smoke only.,Check a second save over the first and resume.
+5,SimTower,games-68k.img,yes,PASS,,PASS,,PASS,7.6.1,7.6.1,"Built a lobby and reopened Skyline after restarting Qt. The lobby and $1,838,000 remained and the calendar advanced to the weekend. Chromium checked the lobby debit.",Build an elevator and verify tenants after reload.
+6,Lemmings,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Rescued at least eight of ten on Just Dig! and entered the second level. Chromium smoke only.,Check the level code after relaunch.
+7,Escape Velocity,games-ppc.img,yes,,PASS,,SMOKE,PASS,8.6,8.6,"Bought ten tons of food. Reopened the pilot with ten tons and 8,800 credits after restart. Sold for a balance of 10,000. Chromium smoke only.",Trade between two systems.
+8,Warcraft II v.1.22,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,"With the CD mounted, built a farm at Hillsbrad and reloaded Snowfarm with 400/400 health, 500 gold and 750 lumber. Chromium smoke only.",Reload after building the barracks.
+9,Glider PRO™,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Right Arrow moved the glider from Welcome to Come As You Are in Slumberland. Chromium also checked room navigation.,Check saved house progress after relaunch.
+10,Prince of Persia,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Crossed into the lower room on level 1. The fall reduced health from three to two. Chromium smoke only.,Reach the sword and verify combat controls.
+11,Monkey Island,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Picked up the meat in the kitchen and reopened Galley after restarting Qt. The meat remained in inventory. Chromium smoke only.,Use an inventory item and check the resulting state after reload.
+12,ClarisDraw 1.0v4,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1 + 8.6,Moved a grouped rectangle and ellipse. After restart one click selected both and Ungroup was available.,Ungroup and edit just one shape before resaving.
+13,Corel WordPerfect,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1 + 8.6,"Reopened bold and italic paragraphs, added a revision and verified text and styles after restart.",Print a document with mixed styles.
+14,Microsoft Works 4.0,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1 + 8.6,Recalculated 30 to 43 and reopened Totals with its chart and numeric labels. Chromium also verifies the chart scale.,Change a source cell in a reopened sheet and check the linked chart.
+15,ResEdit,development.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1 + 8.6,Duplicated STR 128 and shortened 129. Reopened without a damage warning and read both payloads from the resource fork.,Remove a named resource and verify the map and remaining names.
+16,CodeWarrior IDE 3.2,development.img,yes,XFAIL,PASS,PASS,PASS,PASS,7.6.1 + 8.6,7.6.1 + 8.6,"Built and ran a 68K console project, edited HelloWorld.c and rebuilt. Both systems printed Greetings World.",Reopen the project and build a PowerPC target.
+17,Adobe® Photoshop® 5.5,creative-8.img,yes,,PASS,,PASS,PASS,8.6,8.6,Reopened a layered PSD and disabled and enabled its selection mask. Verified the mask channel in the saved file.,Edit the mask after reopening and overwrite the PSD.
+18,Adobe Illustrator® 6.0,creative.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1 + 8.6,Moved a Bézier anchor and reopened Arch. Verified the edited control points in the saved artwork.,Edit a handle independently and verify the tangent after reopening.
+19,Adobe® PageMaker® 6.5,creative-8.img,yes,,PASS,,PASS,PASS,8.6,8.6,"Botany reopened with Flowers.tif linked on page 1, up to date and stored outside the publication.",Move the linked TIFF and verify relinking.
+20,FreeHand 5.5,creative.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1 + 8.6,Reopened Orbit after rotating a rectangle and ellipse 30 degrees. Inspector still identified one group.,Ungroup and edit the ellipse before another save.
+21,Adobe Illustrator® 8.0,creative-8.img,yes,,PASS,,PASS,PASS,8.6,8.6,Reopened Horizon with a closed Bézier path and Blue Horizon text. Verified path commands and text runs in the file.,Edit the reopened text and check a second revision.
+22,Aldus Persuasion 3.0,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1 + 8.6,Saved Compass and presented North then South in full screen before and after restarting Qt.,Check speaker notes and transitions on 8.6.
+23,Marathon ∞ 1.5,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Resumed Checkpoint at the level 32 pattern buffer and moved. Chromium toggled the first level automap.,Overwrite a checkpoint and verify the later position.
+24,Master of Orion,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,"Colonized Astra, saved in 2304, reloaded and advanced to 2305. Chromium verified the first turn.",Reopen a colony after changing production.
+25,SimAnt™ Color,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Expanded the black nest and resumed Burrow with the same tunnels. Chromium opened Quick Game status.,Check a second save after the colony expands further.
+26,SimEarth Color,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Reef restored the Aquarium terrain and time advanced to 35.5 million years. Chromium checked the world clock.,Save manual changes to terrain and reopen.
+27,Prince of Persia 2,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Ran and jumped from the palace roof into the adjacent tower view. The jump ended in a fall. Restarted the opening sequence.,Get past the guard to the left and land on the next roof.
+28,Bubble Trouble,games-ppc.img,yes,,PASS,,SMOKE,PASS,8.6,8.6,"Cleared levels 1 and 2. Level 3 started at 5,160 points. The mixer produced nonzero audio throughout the measured interval.",Check music and effects separately on a playback device.
+29,Ares,games-ppc.img,yes,,PASS,,SMOKE,PASS,8.6,8.6,"Completed Tutorial Lesson 1 with two simulated transports destroyed, no losses and 30 points.",Complete the targeting and autopilot lesson.
+30,Slithereens,games-ppc.img,yes,,XPASS,,SMOKE,PASS,8.6,8.6,"Steered on level 1 and reached 4,075 points, confirmed by the high-score screen.",Clear the first level and check the next maze.
+31,MPW Shell,development.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Build and run a small MPW tool from saved source
+32,THINK Project Manager,development.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Edit and rebuild a project after relaunch
+33,THINK Pascal 4.5,development.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Compile and run then correct a deliberate syntax error
+34,MacPerl,development.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Save and run a script that reads and writes a file
+35,BBEdit Lite 6.1,tools-8.img,yes,,XPASS,,PASS,QUEUED,,,,Edit two documents and reopen a revision
+36,TattleTech 2.84,utilities.img,yes,,PASS,,,QUEUED,,,,Inspect the memory and device panels and save a report
+37,Gestalt.appl 2.7.9,utilities.img,yes,PASS,PASS,,,QUEUED,,,,Compare reported Gestalt values with the current machine
+38,Serial MReader v0.03 PPC,internet.img,yes,,PASS,,,QUEUED,,,,Open a local saved article and scroll the entire document
+39,Serial MReader v0.03 68K,internet.img,yes,PASS,PASS,,,QUEUED,,,,Repeat the saved article test on 68K
+40,MR Browser 68K v0.39,internet.img,yes,,PASS,,,QUEUED,,,,Load a local test page and check navigation
+41,HLclient19.Classic,internet.img,yes,,PASS,,,QUEUED,,,,Inspect connection settings and cancel a local connection
+42,A-Train,games-68k.img,no,,,SMOKE,,QUEUED,,,,Lay track and reload a saved map
+43,Civilization™,games-68k.img,no,,,SMOKE,,QUEUED,,,,Found a city and advance two turns
+44,Marathon v1.2,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Test movement and weapon switching in a solo level
+45,Wolfenstein 3D™,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Complete the first room and verify a save slot
+46,SimLife™ Color,games-68k.img,no,,,SMOKE,,QUEUED,,,,Add organisms then reopen the simulation
+47,MacPopulousII,games-68k.img,no,,,SMOKE,,QUEUED,,,,Change terrain and resume a level
+48,Exile v2.0.1,games-68k.img,no,,,SMOKE,,QUEUED,,,,Create a party and save outside town
+49,Exile II v2.0.3,games-68k.img,no,,,SMOKE,,QUEUED,,,,Reload a party and verify inventory
+50,Apeiron,games-68k.img,no,,,SMOKE,,QUEUED,,,,Verify collision and scoring in a new game
+51,Spectre 1.1,games-68k.img,no,,,SMOKE,,QUEUED,,,,Start a battle and check steering and sound
+52,Swoop,games-68k.img,no,,,SMOKE,,QUEUED,,,,Check input and scoring through a wave
+53,Barrack,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Finish a round and verify the next board
+54,Chiral,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Clear a level and verify the score
+55,Flashback,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Check movement and inventory in the first scene
+56,Mars Rising,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Finish a wave and verify scoring
+57,Digital Messiah 2.0,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Inspect the first interactive scene and verify progression
+58,GameBox,games-ppc.img,yes,,PASS,,PASS,QUEUED,,,,Play a second game and switch back to the first
+59,EV Override,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Check QuickTime availability before starting a pilot
+60,EV Nova,games-ppc.img,yes,,XFAIL,,KNOWN,QUEUED,,,,Retest with the required QuickTime version
+61,Ferazel's Wand,games-ppc.img,yes,,XFAIL,,KNOWN,QUEUED,,,,Verify the CD prompt and retry with original media if available
+62,Pathways Into Darkness,games-68k.img,no,,,KNOWN,,QUEUED,,,,Verify manual prompt and continue only with the original manual
+63,MacBench® 5.0,utilities.img,yes,,BLOCKED,,,QUEUED,,,,Inspect the license prompt before benchmarking
+64,Microsoft Word,productivity.img,yes,,XFAIL,,,BLOCKED,8.6,,Office First Run accepted a local test identity and requested a CD key. Cancelled before activation.,Retest on an already personalized installation.
+65,SimCity 2000® 1.2,games-ppc.img,no,,,,SMOKE,PASS,8.6,,"Built a road, causeway, residential zone and coal plant. Reloading New City restored the September map and $15550 balance from a later month.","Connect power lines, grow the zone and check the next annual budget."
+66,Kid Pix,creative.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,,"Draw orange strokes, save, start a blank picture, reopen, add a blue line, undo, redraw, save under a new name and reopen. Colors and shapes survived. Quit to Finder.",Test stamps and sound then overwrite and reopen a picture
+67,HyperCard,development.img,yes,PASS,XPASS,PASS,PASS,PASS,7.6.1,7.6.1,Created a two-card stack. The count remained 2 after restarting Qt and reloading Chromium. Qt also recovered the name of card 2.,Edit an existing card script and verify its contents after relaunch on 8.6.
+68,Adobe Photoshop® 4.0,creative.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1 + 8.6,Saved and reopened a PSD after closing the document. Qt also reopened a layered PSD and toggled the Ink layer.,Repeat a layered Save As and Open cycle with a different format.
+69,Avara,games-68k.img,no,,,FAIL,,SMOKE,7.6.1,7.6.1,Reached New Player and started Training Grounds locally. No network session tested.,Complete a solo mission and verify the end-of-level results.
+70,Maelstrom,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,,"Dismiss shareware notice, start, fire, verify score and life changes, return to title, start a second game, quit to Finder.",Check high-score persistence and sound after relaunch
+71,AppleWorks,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,,"Save a word processing document, reopen, append a line, resave and reopen. Both lines present. Data fork 3925 bytes.",Try a spreadsheet and chart on 8.6
+72,Microsoft Excel,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,,Save 12 + 23 as a cell formula. Reopen and change A1 to 19. Reopen again and verify 42 plus the formula =A1+A2.,Test linked sheets and resave on 8.6
+73,ClarisWorks,productivity.img,yes,PASS,PASS,,,PASS,7.6.1 + 8.6,7.6.1 + 8.6,Word processing now preserves edits across a second save on both frontends. A third revision survived quitting and restarting Qt on each system.,Repeat with a styled document and verify both forks across volume remount.
+,BBEdit Lite 4.1,development.img,yes,PASS,PASS,PASS,PASS,DEMO,7.5.3,7.5.3,"BBEdit Lite 4.1 tested in the Finder demo. New documents, edits, clipboard and Finder open.",Check clipboard interoperability on 8.6
+,Bolo 0.99.7,games-68k.img,no,,,SMOKE,,DEMO,7.5.3,7.5.3,Bolo tested in the Finder demo. Qt practice driving and firing. Browser network selection only.,Recheck local practice on 7.6.1

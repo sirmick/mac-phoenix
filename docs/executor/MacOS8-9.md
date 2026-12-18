@@ -823,24 +823,43 @@ Next, in order:
 ## 9.0.4: what is open (2026-11-07)
 
 Measured on the 9.0.4 grids (G3 reference against Executor; the os904
-round's notes). Not started; kept here so they aren't lost.
+round's notes). Worked through since 2026-11-29; each row says where it
+stands.
 
-**Calls every 9.0.4 session makes at startup that Executor lacks.** Most
-are private: each needs its signature read from Apple's glue (the G3 ROM's
-PrivateInterfaceLib/InterfaceLib exports, or the System's dispatcher
-tables) and its answer measured on the G3 before it is written. They are
-logged as `[unimplemented]` now.
+**Calls every 9.0.4 session makes at startup** (the r4 grid, 2026-11-29).
+Most are private: each signature is read from Apple's glue (the G3 ROM's
+PrivateInterfaceLib/InterfaceLib exports: the trap-table slot, procInfo
+and selector it loads) and its answer measured on the G3 with a
+differential probe before it is written.
 
-| Call | Where | Note |
+| Call | What it is | State |
 |---|---|---|
-| `SetIconDevice` (and `GetIconDevice`) | PowerPC import (Icon Services, private) | |
-| `ResolveIDConflicts` | PowerPC import | |
-| `PPCOpenSync`, `PPCInformAsync`, `PPCCloseSync` | PPC Toolbox | `PPC.yaml` has its types only, no parameter blocks or functions; the 68k `_PPC` answers only `PPCInit` (IM: Interapplication Communication ch. 11) |
-| `GetSystemFont`, `GetParent`, `DeleteAppleMenuItem` | PrivateInterfaceLib | `DeleteAppleMenuItem` pairs with the `AddAppleMenuItem` Executor has (OSDispatch $31); its selector and arguments are unknown |
-| OSDispatch $75, HighLevelFSDispatch $15, FSDispatch $50 | 68k dispatchers, through Mixed Mode | answered `paramErr` |
-| `FragGetConnectionInfo` (7 items), `FragAddNotifyProc` (3) | CFM, private | |
-| `BrianBits` | Sherlock 2 | |
-| `DrawMBARString` | private | harmless |
+| `SetIconDevice`, `GetSystemFont`, `QDGet/SetPatternOrigin`, `GetVolumeVirtualMemoryInfo` | | done (2026-11-04) |
+| `DeleteAppleMenuItem` | OSDispatch $32, `RemoveAppleMenuItems` | done (2026-11-30): exported under that name |
+| `GetParent` | LayerDispatch -7, `GetWindowLayer` | done (2026-11-30): exported under that name |
+| `ResolveIDConflicts` | ResourceDispatch -3, Boolean (short refNum) | done (2026-11-30): false, ResErr noErr, as the G3 (difftest `resid`) |
+| `PPCOpenSync`, `PPCInformAsync` (and the rest of the PPC Toolbox) | `_PPC` $A0DD | done (2026-11-30): local ports, informs left pending, no sessions (`ppc.cpp`; difftest `ppc`) |
+| OSDispatch $75 (14 argument bytes), HighLevelFSDispatch $15 (4), FSDispatch $50, ComponentDispatch $23 (4) | the 9.0.4 Finder's own PowerPC code, through Mixed Mode; no public header names them, and no library glue loads them | open: answered `paramErr`, nothing visible fails |
+| `DrawMBARString` | MenuDispatch $08FB, OSErr (StringPtr, short, short): Executor's `DrawMenuBarMessage` | done (2026-11-30): exported under that name |
+| `FragGetConnectionInfo` (7 items), `FragAddNotifyProc` (3) | CFM, private (PrivateInterfaceLib re-exports them) | open |
+| `BrianBits` | Sherlock 2 | open |
+
+**QuickTime 4 (2026-11-30).** Route B on 9.0.4: QuickTime's private
+selectors $2E2, $18 and $D1 are answered as the G3 does
+(tests/guest/difftest/qtpriv.c); `QTNewGWorld`, `GetQuickTimePreference`
+(an empty atom container, as a fresh 9.0.4), the atom container reads,
+`GetMovieNaturalBoundsRect`, `QTMovieNeedsTimeTable`,
+`GetMaxLoadedTimeInMovie`, `SetMovieProgressProc` and the ICM's
+`AlignScreenRect` exist, measured with difftest qt4. PictureViewer runs;
+QuickTime Player opens its window with its title (antialiased through
+a picture drawn four times as large, CopyDeepMask through an 8-bit mask:
+difftest aamask) and time display as the G3's. Open: the G3 shows
+QuickTime's "Connection Speed" alert and the Pro nag at the Player's
+first launch (QuickTime's INIT, which route B doesn't run); private $273
+(answered paramErr); playing a movie in the Player is not tried yet (a
+movie opened from the Finder went to SimpleText, which drew an empty
+movie window); the QuickTime Settings panel stops at ComponentDispatch
+$36 (no size in the selector).
 
 **Smaller open items** (os904 round): General Controls draws a stray icon
 at about (285,190) (it draws in `initDev` while its window is still at

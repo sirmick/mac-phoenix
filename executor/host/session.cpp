@@ -18,6 +18,9 @@
 #include "hfs_sideload.h"
 
 #include <hfs/hfs.h>
+#include <res/boot_trace.h>
+#include <rsys/extensions.h>
+#include <SegmentLdr.h>
 #include <quickdraw/quick.h>
 
 #include <cstdio>
@@ -32,6 +35,7 @@ namespace {
 
 Setup setup_;
 Hooks hooks_;
+bool trace_finder;
 
 /* The disks there at the start whose additions wait for Executor's own
    System Folder (made as it starts): at the first event call. */
@@ -71,6 +75,8 @@ Options parse_args(int argc, char **argv)
             o.system_image = argv[++i];
         else if(a == "--additions" && i + 1 < argc)  /* a --disk's System Folder additions */
             o.additions.push_back(argv[++i]);
+        else if(a == "--direct-system")
+            c.direct_system = true;
         else if(a == "--ppc")
             c.prefer_ppc = true;  /* fat applications' PowerPC code too */
         else if(a == "--ram" && i + 1 < argc)
@@ -117,12 +123,15 @@ void prepare(Options &o, const Setup &setup, const Hooks &hooks)
 {
     setup_ = setup;
     hooks_ = hooks;
+    trace_finder = std::getenv("EXECUTOR_BOOT_TRACE") != nullptr;
     Config &c = o.config;
     c.ram_mb = setup.ram_mb;
     c.data_dir = setup.data_dir;
     /* The System's image stays a fixed disk (others may be removable). */
     ROMlib_fixed_image = o.system_image;
-    if(!o.system_image.empty())
+    if(c.direct_system)
+        c.ram_mb = setup.apple_ram_mb;
+    else if(!o.system_image.empty())
     {
         bool finder = false;
         std::string err;
@@ -152,6 +161,11 @@ void prepare(Options &o, const Setup &setup, const Hooks &hooks)
     }
     if(o.ram_mb > 0)
         c.ram_mb = o.ram_mb;
+    if(c.direct_system)
+    {
+        install_system_additions = [images = o.additions] { install_additions(images); };
+        return;
+    }
     /* The disks' System Folder additions asked for */
     for(const std::string &disk : o.additions)
         if(std::filesystem::exists(c.data_dir + "/System Folder/System"))
@@ -162,6 +176,13 @@ void prepare(Options &o, const Setup &setup, const Hooks &hooks)
 
 void event_call_begin()
 {
+    // Automation requests may run in a background process (Folder Actions
+    // on 8.6). Sample the map chain in Finder's own process instead.
+    if(trace_finder && pstring(LM(CurApName)) == "Finder")
+    {
+        trace_finder = false;
+        trace_boot_maps("idle");
+    }
     ROMlib_text_drawn = text_drawn;
     for(const std::string &path : additions_pending)
         add_to_system(path, true);

@@ -130,8 +130,11 @@ void load()
     parse_builtin();
 }
 
+} // namespace
+
 /* The type of a ref entry: find the type-list entry whose refs hold it. */
-ResType type_of(resmaphand map, resref *rr)
+
+ResType Executor::resource_type_of(resmaphand map, resref *rr)
 {
     INTEGER i, j;
     typref *tr;
@@ -142,7 +145,6 @@ ResType type_of(resmaphand map, resref *rr)
     EWALKTANDR(tr, r)
     return 0;
 }
-} // namespace
 
 /* Returns a loaded handle when the policy serves Executor's version of
    this System-map resource, nullptr to load Apple's bytes as usual. */
@@ -152,7 +154,7 @@ Handle Executor::ROMlib_policy_load(resmaphand map, resref *rr)
         return nullptr;
     std::call_once(loaded, load);
 
-    uint32_t type = type_of(map, rr);
+    uint32_t type = resource_type_of(map, rr);
     int id = rr->rid;
     auto p = policy.find({ type, id });
     if(p == policy.end())

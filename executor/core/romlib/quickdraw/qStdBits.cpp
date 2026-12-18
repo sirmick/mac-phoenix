@@ -546,6 +546,8 @@ ROMlib_real_copy_bits_helper(PixMap *src, PixMap *dst,
     TEMP_ALLOC_DECL(temp_depth_bits);
     TEMP_ALLOC_DECL(temp_scale_bits);
     TEMP_ALLOC_DECL(temp_overlap_bits);
+    TEMP_ALLOC_DECL(temp_shrink_full_bits);
+    TEMP_ALLOC_DECL(temp_shrink_avg_bits);
 
     the_gd = LM(TheGDevice);
     the_gd_pmap = GD_PMAP(the_gd);
@@ -587,6 +589,85 @@ ROMlib_real_copy_bits_helper(PixMap *src, PixMap *dst,
         // to copy the mask without setting a port
         fg_color = 1;
         bk_color = 0;
+    }
+
+    /* MacPhoenix: ditherCopy shrinking into an indexed destination
+       averages the source pixels each destination pixel covers (QuickTime
+       Player 4 antialiases its title so: a 1-bit picture four times the
+       size shrunk into an 8-bit world of greys; the G3's 9.0.4 gives a 4x4
+       cell with n of 16 pixels black the grey n/16, difftest aamask). The
+       source at 32 bits, averaged to the destination's size, is what is
+       dithered then. */
+    PixMap shrink_avg;
+    Rect shrink_avg_rect;
+    if(dither && dst_depth <= 8
+       && (RECT_WIDTH(src_rect) > RECT_WIDTH(dst_rect) || RECT_HEIGHT(src_rect) > RECT_HEIGHT(dst_rect))
+       && RECT_WIDTH(dst_rect) > 0 && RECT_HEIGHT(dst_rect) > 0)
+    {
+        int sw = RECT_WIDTH(src_rect), sh = RECT_HEIGHT(src_rect);
+        int dw = RECT_WIDTH(dst_rect), dh = RECT_HEIGHT(dst_rect);
+
+        /* the source rectangle at 32 bits */
+        PixMap full;
+        /* Canvas 5 shrinks an already 32-bit GWorld. convert_pixmap
+           requires a change of depth or colour space. Sample Mac RGB
+           directly, preserving the GWorld's origin and padded rows. */
+        if(src->pixelSize == 32 && pixmap_rgb_spec(src)->seed_x == mac_32bpp_rgb_spec.seed_x)
+            full = *src;
+        else
+        {
+            Rect widened = *src_rect;
+            int sub = src->pixelSize < 8 ? 8 / src->pixelSize - 1 : 0;
+            widened.left = ((src_rect->left - src->bounds.left) & ~sub) + src->bounds.left;
+            widened.right = (((src_rect->right - src->bounds.left) + sub) & ~sub) + src->bounds.left;
+            int rb = RECT_WIDTH(&widened) * 4;
+            void *bits;
+            TEMP_ALLOC_ALLOCATE(bits, temp_shrink_full_bits, rb * sh);
+            full.rowBytes = PIXMAP_DEFAULT_ROW_BYTES | rb;
+            full.baseAddr = (Ptr)bits;
+            pixmap_set_pixel_fields(&full, 32);
+            full.pmTable = PIXMAP_TABLE(the_gd_pmap);
+            convert_pixmap(src, &full, &widened, nullptr);
+        }
+
+        /* averaged: each destination pixel the mean of the source pixels
+           its share of the source covers */
+        int avg_rb = dw * 4;
+        void *avg_bits;
+        TEMP_ALLOC_ALLOCATE(avg_bits, temp_shrink_avg_bits, avg_rb * dh);
+        shrink_avg = full;
+        shrink_avg.rowBytes = PIXMAP_DEFAULT_ROW_BYTES | avg_rb;
+        shrink_avg.baseAddr = (Ptr)avg_bits;
+        SetRect(&shrink_avg_rect, 0, 0, dw, dh);
+        shrink_avg.bounds = shrink_avg_rect;
+        const uint8_t *fb = (const uint8_t *)(Ptr)full.baseAddr;
+        int full_rb = BITMAP_ROWBYTES(&full);
+        uint8_t *ab = (uint8_t *)avg_bits;
+        int x0 = src_rect->left - full.bounds.left, y0 = src_rect->top - full.bounds.top;
+        for(int y = 0; y < dh; y++)
+        {
+            int sy0 = y * sh / dh, sy1 = std::max(sy0 + 1, (y + 1) * sh / dh);
+            for(int x = 0; x < dw; x++)
+            {
+                int sx0 = x * sw / dw, sx1 = std::max(sx0 + 1, (x + 1) * sw / dw);
+                unsigned sum[3] = { 0, 0, 0 }, n = 0;
+                for(int yy = sy0; yy < sy1; yy++)
+                    for(int xx = sx0; xx < sx1; xx++)
+                    {
+                        const uint8_t *p = fb + (y0 + yy) * full_rb + (x0 + xx) * 4;
+                        sum[0] += p[1];
+                        sum[1] += p[2];
+                        sum[2] += p[3];
+                        n++;
+                    }
+                uint8_t *q = ab + y * avg_rb + x * 4;
+                q[0] = 0;
+                for(int c = 0; c < 3; c++)
+                    q[c + 1] = (sum[c] + n / 2) / n;
+            }
+        }
+        src = &shrink_avg;
+        src_rect = &shrink_avg_rect;
     }
 
     /* if the source and dest differ in depths, perform a depth
@@ -788,6 +869,8 @@ ROMlib_real_copy_bits_helper(PixMap *src, PixMap *dst,
     TEMP_ALLOC_FREE(temp_overlap_bits);
     TEMP_ALLOC_FREE(temp_scale_bits);
     TEMP_ALLOC_FREE(temp_depth_bits);
+    TEMP_ALLOC_FREE(temp_shrink_avg_bits);
+    TEMP_ALLOC_FREE(temp_shrink_full_bits);
 }
 
 #if 1
@@ -806,7 +889,10 @@ ROMlib_real_copy_bits(PixMap *src, PixMap *dst,
 {
     bool shrink_first_p;
 
-    if(src->pixelSize == dst->pixelSize)
+    /* ditherCopy into an indexed destination averages as it shrinks
+       (ROMlib_real_copy_bits_helper): no picking pixels first */
+    if(src->pixelSize == dst->pixelSize
+       || ((mode & ditherCopy) && mode < 2 * ditherCopy && dst->pixelSize <= 8))
         shrink_first_p = false;
     else
     {

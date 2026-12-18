@@ -601,29 +601,32 @@ void Executor::C_DrawDialog(DialogPtr dp) /* IMI-418 */
     INTEGER i, inum;
     itmp ip;
     GrafPtr gp;
-    SignedByte state;
 
     if(dp)
     {
         gp = qdGlobals().thePort;
         SetPort((GrafPtr)dp);
-        if(((DialogPeek)dp)->editField != -1)
-            TEDeactivate(((DialogPeek)dp)->textH);
+        DialogPeek dialog = (DialogPeek)dp;
+        if(dialog->editField != -1)
+            TEDeactivate(dialog->textH);
         DrawControls((WindowPtr)dp);
-        state = HGetState(((DialogPeek)dp)->items);
-        HSetState(((DialogPeek)dp)->items, state | LOCKBIT);
-        intp = (GUEST<INTEGER> *)*(((DialogPeek)dp)->items);
-        ip = (itmp)(intp + 1);
-        for(i = *intp, inum = 1; i-- >= 0; inum++, BUMPIP(ip))
+        // A dialogKind window may have controls but no item list, as
+        // during SimTower launch with the Finder shutdown warning.
+        Handle items = dialog->items;
+        if(items && *items)
         {
-            /* MacPhoenix: an item with a control of its own (the control
-               hierarchy) was drawn with the controls */
-            if(!ROMlib_dialog_item_control(dp, inum))
-                dialog_draw_item(dp, ip, inum);
+            HLockGuard lock(items);
+            intp = (GUEST<INTEGER> *)*items;
+            ip = (itmp)(intp + 1);
+            for(i = *intp, inum = 1; i-- >= 0; inum++, BUMPIP(ip))
+            {
+                // Items with their own controls were drawn above.
+                if(!ROMlib_dialog_item_control(dp, inum))
+                    dialog_draw_item(dp, ip, inum);
+            }
         }
-        if(((DialogPeek)dp)->editField != -1)
-            TEActivate(((DialogPeek)dp)->textH);
-        HSetState(((DialogPeek)dp)->items, state);
+        if(dialog->editField != -1)
+            TEActivate(dialog->textH);
         SetPort(gp);
     }
 }

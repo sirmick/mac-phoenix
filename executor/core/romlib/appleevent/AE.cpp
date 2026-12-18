@@ -163,6 +163,36 @@ static OSErr send_direct(AppleEvent *evt, AppleEvent *reply, bool want_reply)
     return retval;
 }
 
+// Finder sends the direct object of 'odoc' as an unfactored list.
+// Its wire header is a count and a zero prefix length, followed by
+// even-padded descriptors. Build a normal list before exposing it to apps.
+static void put_wire_list(AppleEvent *evt, AEKeyword key, const uint8_t *p, Size size)
+{
+    if(size < 8 || *(const GUEST<uint32_t> *)(p + 4) != 0)
+        return;
+    uint32_t count = *(const GUEST<uint32_t> *)p;
+    AEDescList list;
+    if(AECreateList(nullptr, 0, false, &list) != noErr)
+        return;
+    Size at = 8;
+    for(uint32_t i = 0; i < count; ++i)
+    {
+        if(size - at < 8)
+            break;
+        const auto *item = (const inline_desc_t *)(p + at);
+        uint32_t n = item->size;
+        at += 8;
+        if(n > (uint32_t)((size - at) & ~1)
+           || item->type == typeAEList || item->type == typeAERecord
+           || AEPutPtr(&list, 0, item->type, p + at, n) != noErr)
+            break;
+        at += n + (n & 1);
+    }
+    if(at == size && PARAM_COUNT(DESC_DATA(&list)) == count)
+        AEPutParamDesc(evt, key, &list);
+    AEDisposeDesc(&list);
+}
+
 OSErr Executor::C_AEProcessAppleEvent(EventRecord *evtrec)
 {
     GUEST<AEEventID> event_id_s;
@@ -214,8 +244,7 @@ OSErr Executor::C_AEProcessAppleEvent(EventRecord *evtrec)
     /* MacPhoenix: a message in Apple's wire format ('aevt', version 1.1,
        attributes, ';;;;', parameters: keyword, type, size, data) -- what
        the Process Manager and Finder post (launch parameters, 'amis') and
-       Apple's own PACK 8 sends. Rebuild it as one of ours. Parameters that
-       are lists or records aren't decoded yet. */
+       Apple's own PACK 8 sends. Rebuild it as one of ours. */
     if(evt_data_size >= 12 && *(GUEST<OSType> *)*evt_data == "aevt"_4)
     {
         /* its address is the sender, a TargetID, as 8.6's Apple Event
@@ -233,28 +262,32 @@ OSErr Executor::C_AEProcessAppleEvent(EventRecord *evtrec)
             DisposeHandle(evt_data);
             AE_RETURN_ERROR(err);
         }
-        HLockGuard guard(evt_data);
-        const uint8_t *m = (const uint8_t *)*evt_data;
-        int32_t size = evt_data_size, off = 8;
-        bool params = false;
-        while(off + 4 <= size)
         {
-            uint32_t key = (m[off] << 24) | (m[off + 1] << 16) | (m[off + 2] << 8) | m[off + 3];
-            if(key == ";;;;"_4)
+            HLockGuard guard(evt_data);
+            const uint8_t *m = (const uint8_t *)*evt_data;
+            int32_t size = evt_data_size, off = 8;
+            bool params = false;
+            while(off + 4 <= size)
             {
-                params = true;
-                off += 4;
-                continue;
+                uint32_t key = (m[off] << 24) | (m[off + 1] << 16) | (m[off + 2] << 8) | m[off + 3];
+                if(key == ";;;;"_4)
+                {
+                    params = true;
+                    off += 4;
+                    continue;
+                }
+                if(off + 12 > size)
+                    break;
+                uint32_t type = (m[off + 4] << 24) | (m[off + 5] << 16) | (m[off + 6] << 8) | m[off + 7];
+                int32_t len = (m[off + 8] << 24) | (m[off + 9] << 16) | (m[off + 10] << 8) | m[off + 11];
+                if(len < 0 || len > size - off - 12)
+                    break;
+                if(params && type == typeAEList)
+                    put_wire_list(rebuilt, key, m + off + 12, len);
+                else if(params && type != typeAERecord)
+                    AEPutParamPtr(rebuilt, key, type, (Ptr)(m + off + 12), len);
+                off += 12 + ((len + 1) & ~1);
             }
-            if(off + 12 > size)
-                break;
-            uint32_t type = (m[off + 4] << 24) | (m[off + 5] << 16) | (m[off + 6] << 8) | m[off + 7];
-            int32_t len = (m[off + 8] << 24) | (m[off + 9] << 16) | (m[off + 10] << 8) | m[off + 11];
-            if(len < 0 || off + 12 + len > size)
-                break;
-            if(params && type != "list"_4 && type != "reco"_4)
-                AEPutParamPtr(rebuilt, key, type, (Ptr)(m + off + 12), len);
-            off += 12 + ((len + 1) & ~1);
         }
         DisposeHandle(evt_data);
         *evt = *rebuilt;

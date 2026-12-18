@@ -43,22 +43,17 @@ void Executor::C_InsetRect(Rect *r, INTEGER dh, INTEGER dv)
 
 Boolean Executor::C_SectRect(const Rect *s1, const Rect *s2, Rect *dest)
 {
-    if(s1->top < s2->bottom
-       && s2->top < s1->bottom
-       && s1->left < s2->right
-       && s2->left < s1->right)
-    {
-        dest->top = std::max(s1->top, s2->top);
-        dest->left = std::max(s1->left, s2->left);
-        dest->bottom = std::min(s1->bottom, s2->bottom);
-        dest->right = std::min(s1->right, s2->right);
-        return !EmptyRect(dest);
-    }
-    else
+    Rect intersection = {
+        std::max(s1->top, s2->top), std::max(s1->left, s2->left),
+        std::min(s1->bottom, s2->bottom), std::min(s1->right, s2->right)
+    };
+    if(EmptyRect(&intersection))
     {
         *dest = {};
         return false;
     }
+    *dest = intersection;
+    return true;
 }
 
 Boolean Executor::C_EmptyRect(const Rect *r)

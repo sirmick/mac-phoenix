@@ -1,0 +1,26 @@
+{
+ "note": "NIH Image 1.62 (NIH, 1997; public domain, a US government work), fat 68k/PowerPC. The archive is Compact Pro in BinHex, which StuffIt Expander 4 can't open without Expander Enhancer: taken on the host and copied by the guest",
+ "kind": "copy",
+ "os": "tools-7.6.1",
+ "media": [
+  {
+   "file": "nih-image162_fat.hqx",
+   "take": "NIH Image 1.62 f",
+   "as": "NIH Image 1.62"
+  }
+ ],
+ "expect": [
+  "NIH Image 1.62"
+ ],
+ "launch": [
+  "NIH Image 1.62:NIH Image 1.62"
+ ],
+ "steps": [
+  {
+   "copy": {
+    "from": "{media}:NIH Image 1.62",
+    "to": "{target}:"
+   }
+  }
+ ]
+}

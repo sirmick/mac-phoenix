@@ -5,6 +5,7 @@ add_library(executor-host STATIC
     session.h
     internal.h
     session.cpp
+    additions.cpp
     images.cpp
     requests.cpp
     frames.cpp
