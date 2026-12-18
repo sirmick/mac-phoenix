@@ -904,6 +904,22 @@ TEST(QuickDraw, PaintRoundRect_TooSmall)
 }
 
 #ifdef EXECUTOR
+// Canvas disposes the current preview world before making the next icon.
+TEST(QuickDraw, DisposeCurrentGWorld)
+{
+    GUEST<CGrafPtr> port;
+    GUEST<GDHandle> device;
+    GetGWorld(&port, &device);
+    GWorldPtr gw = nullptr;
+    Rect r = { 0, 0, 32, 32 };
+    ASSERT_EQ(noErr, NewGWorld(PTR(gw), 8, &r, nullptr, nullptr, 0));
+    SetGWorld(gw, nullptr);
+    EXPECT_NE(GetMainDevice(), GetGDevice());
+    DisposeGWorld(gw);
+    EXPECT_EQ(GetMainDevice(), GetGDevice());
+    SetGWorld(port, device);
+}
+
 /* useTempMem: the pixels go where TempNewHandle puts things (8.6: outside
    the application heap; the 8.6 Finder's window offscreens filled its
    1 MB partition when they went in it). */
