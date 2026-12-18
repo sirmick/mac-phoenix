@@ -318,8 +318,10 @@ int main(int argc, char **argv)
     });
     c.writable_images = true;
     Executor::ROMlib_ejectable_images = true;
+    // Navigation Services on 8.6 asks volume -1 for its Desktop Folder.
+    // Give the startup disk that slot even when other images were supplied.
     if(direct)
-        c.disks.push_back(o.system_image);
+        c.disks.insert(c.disks.begin(), o.system_image);
     else if(!system.isEmpty() && !mountedNow.contains(system))
         c.locked_disks.push_back(system.toStdString());
     c.unimplemented_log = (data + "/unimplemented.log").toStdString();

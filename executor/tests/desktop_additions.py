@@ -39,7 +39,7 @@ def boot(os_version, machine, step, disks, launch=None, conflict=False):
     folder.mkdir(exist_ok=True)
     log = folder / (step + ".log")
     args = [binary, "--direct-system", "--system", work / f"boot-{os_version}.img",
-            "--data", folder / "data", "--size", "800x600", "--scale", "1",
+            "--data", folder / "data", "--request", "volumes", "--size", "800x600", "--scale", "1",
             "--screenshot", folder / (step + ".png"), "--screenshot-delay", "3", "--quit"]
     if os_version == "8.6":
         args.append("--ppc")
@@ -60,6 +60,7 @@ def boot(os_version, machine, step, disks, launch=None, conflict=False):
         if proc.returncode != 1 or "[additions] conflicting" not in text or "installed," in text:
             raise RuntimeError(log)
     elif (proc.returncode or "Finder is in its event loop" not in text
+          or 'request volumes: ["Macintosh HD"' not in text
           or (op and f"request {op} {marker}: 0" not in text)
           or (launch and f"request launch {launch}: 0" not in text)):
         raise RuntimeError(log)
