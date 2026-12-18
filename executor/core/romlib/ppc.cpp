@@ -87,6 +87,13 @@ bool local_location(LocationNamePtr loc)
 }
 }
 
+// Local PPC has no network login. On a 7.6.1 Quadra, selector 13
+// returns -923 and leaves both the name and user reference untouched.
+OSErr Executor::PPCGetDefaultUser(Ptr)
+{
+    return notLoggedInErr;
+}
+
 OSErr Executor::PPCInit()
 {
     return noErr;

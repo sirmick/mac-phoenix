@@ -175,4 +175,7 @@ OSErr IPCKillListPorts(IPCListPortsPBPtr pb);REGISTER_SUBTRAP2(IPCKillListPorts,
 LIBRARY_ALSO(InterfaceLib, IPCKillListPorts, InterfaceLib);
 
 
+OSErr PPCGetDefaultUser(Ptr args);REGISTER_SUBTRAP2_UNEXPORTED(PPCGetDefaultUser, 0xA0DD, 0x000D, PPCDispatch, D0(A0));
+
+
 } /* namespace Executor */

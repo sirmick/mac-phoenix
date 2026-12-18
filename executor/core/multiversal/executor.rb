@@ -549,7 +549,8 @@ class ExecutorGenerator < Generator
                 @out << "(" << (args1.map {|arg| decl(arg["type"])}).join(", ") << ")"
                 @out << ", "
             else
-                @out << "REGISTER_#{sub}TRAP#{two}(#{name}, #{trap_sel_disp}, "
+                suffix = sub == "SUB" && two == "2" && fun["export"] == false ? "_UNEXPORTED" : ""
+                @out << "REGISTER_#{sub}TRAP#{two}#{suffix}(#{name}, #{trap_sel_disp}, "
             end
             unless fun["variants"] && fun["variants"].include?(nil)
                 handle_regcall_conv(fun)

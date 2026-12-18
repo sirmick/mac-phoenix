@@ -5,6 +5,7 @@
 #include <PowerCore.h>
 #include <base/builtinlibs.h>
 #include <AppleEvents.h>
+#include <PPC.h>
 #include <TextEdit.h>
 #include <WindowMgr.h>
 #include <appleevent/apple_events.h>
@@ -116,6 +117,21 @@ TEST_F(CPU, execute68K)
     });
 
     EXPECT_EQ(42, EM_D0);
+}
+
+TEST_F(CPU, GetDefaultUserWithoutNetworkLogin)
+{
+    // Avara's 68K glue points A0 at the name and userRef output pointers.
+    LONGS[16] = BASE + 128;
+    LONGS[17] = BASE + 192;
+    LONGS[32] = LONGS[48] = 0xa5a5a5a5;
+    EM_A0 = BASE + 64;
+    auto sp = EM_A7;
+    m68k({ 0x700d, 0xa0dd, 0x4e75 });
+    EXPECT_EQ(notLoggedInErr, (int16_t)EM_D0);
+    EXPECT_EQ(sp, EM_A7);
+    EXPECT_EQ(0xa5a5a5a5u, (uint32_t)LONGS[32]);
+    EXPECT_EQ(0xa5a5a5a5u, (uint32_t)LONGS[48]);
 }
 
 TEST_F(CPU, executePPC)

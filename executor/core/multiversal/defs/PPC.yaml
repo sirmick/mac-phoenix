@@ -919,3 +919,20 @@
     selector: 0x000B
     returnreg: D0
     library: InterfaceLib
+
+# The 68K glue passes the address of its two Pascal arguments in A0.
+# This is not the CFM signature of GetDefaultUser.
+- only-for: Executor
+  function:
+    name: PPCGetDefaultUser
+    return: OSErr
+    args:
+      - name: args
+        type: Ptr
+        register: A0
+    executor: true
+    export: false
+    trap: 0xA0DD
+    dispatcher: PPCDispatch
+    selector: 0x000D
+    returnreg: D0
