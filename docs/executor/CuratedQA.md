@@ -15,7 +15,37 @@ covers only the action and systems in the row. QUEUED means this pass has
 yet to exercise that title. Keep the baseline columns intact when updating
 the current result, systems, observations, next check and rank.
 
-## First seven workflows
+## 18 December follow-up
+
+**Start with HyperCard stack persistence.** On 7.6.1, create a separate
+stack, add a second card, and use the message box to run
+`answer the number of cards`. It returned 2. Quit HyperCard, restart Qt
+with the same overlays and reopen the stack. The same command returned 1.
+Naming the new card before quitting gave the same result. Compare the
+stack on disk to the Quadra before attributing this to the File Manager.
+
+**Photoshop 4.0 on 7.6.1** opens its file dialog after launch. After
+drawing, saving a PSD, and closing the document, Command-O triggered
+a guest privilege violation at $91460000. This reproduced with a single
+background and with a second layer. FileMaker, Word and SimCity results
+are in the CSV.
+
+**ClarisWorks overwrite fixed.** During a cross-folder exchange HFS
+left open forks pointing at the old parent, so close could fail with
+−127. Qt now reopens three revisions across a restart on 7.6.1 and 8.6.
+The second revision had 3637 data bytes and 462 resource bytes on both.
+Chromium reopened both lines on each system. The new M1 target uses the
+New Document dialog's OK item and checks two save and reopen cycles.
+The native regression checks both fork contents and the old document.
+
+**Canvas 8.6 save fixed.** Canvas disposed the active graphics device
+between preview icons. Executor now switches to the main device before
+freeing that device. Qt saved and reopened a drawing twice with the
+default previews. M1 checks the full Canvas window title on 8.6. The
+7.6.1 filename issue remains a known exception in M1 and reproduced
+in Qt with the disk additions installed.
+
+## First seven workflows before the fixes
 
 Tested at 0fc09a54f using Qt at 800×600, scale 2, with fresh direct HFS
 overlays, the selected disk's additions and 128 MiB RAM. The ClarisWorks
@@ -159,6 +189,5 @@ individual reruns gave the following results.
   consecutive runs after the fix.
 - All 28 client unit tests and the standalone Go server tests passed.
 
-The two confirmed M1 failures above remain open. Start with Avara's
-PPCDispatch call and keep the Canvas 8.6 worker error visible until
-its save path is fixed.
+The 18 December follow-up above supersedes these historical failures.
+Avara still needs a Quadra trace of the PPCDispatch call.

@@ -95,6 +95,35 @@ const TARGETS = {
             await t.type(DOCUMENT);
             await t.saveAs('M1 AW');
         } },
+        { name: 'ClarisWorks', app: 'Productivity:ClarisWorks 4.0v4 ƒ:ClarisWorks', use: async (t) => {
+            // The initial save works even when an exchange loses the data fork.
+            // Close and reopen twice to force the second revision off disk.
+            const name = 'M1 CW';
+            const titled = async () => (await t.windows()).some((w) => w.title.startsWith(name));
+            await t.until(async () => (await t.windows()).some((w) => w.title === 'New Document'),
+                          20000, 'no New Document dialog');
+            await t.clickButton('OK');
+            await t.until(async () => (await t.windows()).some((w) => /^untitled/.test(w.title)),
+                          20000, 'no word processing document');
+            await t.type('First revision');
+            await t.saveAs(name);
+            for (let i = 0; i < 2; ++i) {
+                await t.key('Meta+KeyW');
+                await t.until(async () => !await titled(), 10000, 'document stayed open');
+                await t.key('Meta+KeyO');
+                await t.until(async () => (await t.windows()).some((w) => w.kind === DIALOG_KIND),
+                              10000, 'no Open dialog');
+                await t.type(name);
+                await t.key('Enter');
+                await t.until(titled, 10000, 'could not reopen revision ' + (i + 1));
+                if (!i) {
+                    await t.key('Enter');
+                    await t.type('Second revision');
+                    await t.key('Meta+KeyS');
+                    await t.pause(1000);
+                }
+            }
+        } },
         { name: 'ClarisDraw 1.0v4', app: 'Productivity:ClarisDraw 1.0v4 ƒ:ClarisDraw 1.0v4', use: async (t) => {
             // no window at launch: File > New, the text tool (the palette's
             // second), a click on the page, typed, saved
@@ -252,11 +281,9 @@ const TARGETS = {
                 throw new Error('nothing drawn');
             await t.saveAs('M1 FH');
         } },
-        // Known exception (M1.md): with the disk's Claris XTND System in the
-        // System Folder its Save dialog gets wrong keyDowns (7.6.1) or
-        // Executor traps in NewPixMap (8.6); natively, without XTND, the name
-        // types. Everything up to there must work; a save fails the cell.
-        { name: 'Canvas™ 5', app: 'Creative:Deneba Canvas 5.0.2 ƒ:Canvas™ 5', known: /^no window named M1 CV after saving$/, use: async (t) => {
+        // On 7.6.1 with Claris XTND, typing in the Save dialog corrupts the name.
+        { name: 'Canvas™ 5', app: 'Creative:Deneba Canvas 5.0.2 ƒ:Canvas™ 5',
+          known: system === '7.6.1' && /^no window named M1 CV after saving$/, use: async (t) => {
             // Untitled-1 opens at launch; the rectangle tool (the
             // toolbox's third row, left) dragged across the page, Save As.
             // The toolbox: 50x206 at the left, a drag bar, 24-pixel rows.
@@ -293,14 +320,15 @@ const TARGETS = {
             if (changed(before, await sample()) < 0.002)
                 throw new Error('nothing drawn');
             try {
-                await t.saveAs('M1 CV');
+                await t.saveAs('M1 CV', 'Canvas 5.0 : M1 CV');
             } catch (e) {
-                if (!/^no window named M1 CV after saving$/.test(e.message))
+                if (system !== '7.6.1' || !/^no window named M1 CV after saving$/.test(e.message))
                     throw e;
                 await shot('known');
                 return;
             }
-            throw new Error('saved: no longer a known exception (take known out, M1.md)');
+            if (system === '7.6.1')
+                throw new Error('saved: no longer a known exception (take known out, M1.md)');
         } },
     ],
     'creative-8.img': [
@@ -741,13 +769,13 @@ const t = {
     },
     // Save As: the Standard File dialog, the name typed (the field's text
     // is selected), the window then has the name.
-    async saveAs(name) {
+    async saveAs(name, title = name) {
         await t.key('Meta+KeyS');
         await t.until(async () => (await t.windows()).some((w) => w.kind === DIALOG_KIND), 20000, 'no Save dialog');
         await t.pause(1000);
         await t.type(name);
         await t.key('Enter');
-        const lower = name.toLowerCase();
+        const lower = title.toLowerCase();
         await t.until(async () => (await t.windows()).some((w) => w.title.toLowerCase().startsWith(lower)), 30000,
                       `no window named ${name} after saving`);
     },

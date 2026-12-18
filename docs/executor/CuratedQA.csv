@@ -1,76 +1,76 @@
 Rank,Title,Disk,In launch list,Launch 7.6.1,Launch 8.6,M1 7.6.1,M1 8.6,Current result,Qt systems,Chromium systems,Observed,Next check
-1,ClarisWorks,productivity.img,yes,PASS,PASS,,,DATA LOSS,7.6.1 + 8.6,7.6.1 + 8.6,"Word processing: save, close, reopen, append a line, save and reopen. Unexpected end of file on both systems. Qt HFS data fork 0 bytes. Also fails without intermediate close on 7.6.1. Save As under a new name preserved both files on Qt 7.6.1.",Check HFS file exchange and verify two successive revisions on both systems
-2,Canvas™ 5,creative.img,yes,XPASS,XPASS,KNOWN,FAIL,CRASH,7.6.1 + 8.6,8.6,"Draw shapes, save. 8.6 crashes in C_NewPixMap. In Qt clearing Use Preview Icon alone allowed save and reopen. Clearing Create Preview alone still crashed. On 7.6.1 filename corrupted on disk, shapes reopened with both previews off.",Trace preview icon creation and retest filename entry on 7.6.1
+1,HyperCard,development.img,yes,PASS,XPASS,PASS,PASS,PERSISTENCE RISK,7.6.1,,HyperTalk evaluated 6*7. A new stack had two cards before quitting and one after relaunch. Repeated after naming the second card.,Compare card count and saved stack bytes with the Quadra before and after quitting.
+2,Adobe Photoshop® 4.0,creative.img,yes,PASS,PASS,PASS,PASS,CRASH,7.6.1,,"After saving and closing either a flat or layered image, File > Open triggers guest trap 8 at $91460000. Open on fresh launch works.",Check the Open dialog callback and current graphics state after closing a saved document.
 3,Avara,games-68k.img,no,,,FAIL,,ABORT,7.6.1,,Choose Not Yet at the shareware notice. Executor aborts at PPCDispatch selector $0D before play.,Compare PPCDispatch selector 0D with the Quadra at roster setup
-4,FileMaker Pro,productivity.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Edit a record twice and reopen a sorted find result
-5,Microsoft Word,productivity.img,yes,,XFAIL,,,QUEUED,,,,Check First Run and reopen a formatted document
-6,Adobe Photoshop® 4.0,creative.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Edit two layers and compare their pixels after reopening a PSD
-7,HyperCard,development.img,yes,PASS,XPASS,PASS,PASS,QUEUED,,,,Add a card and a script then reopen and run the script
-8,SimCity 2000® 1.2,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Build a powered zone and reopen a growing city
-9,Civilization II,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Found a city and reload after ending a turn
-10,Marathon 2,games-ppc.img,yes,,PASS,,SMOKE,QUEUED,,,,Play a solo level and save at a pattern buffer
-11,SimTower,games-68k.img,yes,PASS,,PASS,,QUEUED,,,,Run the lobby through a day and reopen the saved tower
-12,Lemmings,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Finish level one and verify the next level begins
-13,Escape Velocity,games-ppc.img,yes,,PASS,,SMOKE,QUEUED,,,,Trade cargo and reopen a pilot after landing
-14,Warcraft II v.1.22,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Build a farm and resume a saved scenario
-15,Glider PRO™,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Start a house and navigate between rooms
-16,Prince of Persia,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Complete the first room and verify health after a fall
-17,Monkey Island,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Pick up an item then save and restore the inventory
-18,ClarisDraw 1.0v4,productivity.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Move grouped objects and resave a drawing
-19,Corel WordPerfect,productivity.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Reopen styled paragraphs and resave a revision
-20,Microsoft Works 4.0,productivity.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Recalculate a spreadsheet and reopen a chart
-21,ResEdit,development.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Edit a duplicate resource and verify its bytes after relaunch
-22,CodeWarrior IDE 3.2,development.img,yes,XFAIL,PASS,PASS,PASS,QUEUED,,,,Build a project and rerun after editing its source
-23,Adobe® Photoshop® 5.5,creative-8.img,yes,,PASS,,PASS,QUEUED,,,,Save a masked layer and reopen it on 8.6
-24,Adobe Illustrator® 6.0,creative.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Edit a Bezier path and reopen the artwork
-25,Adobe® PageMaker® 6.5,creative-8.img,yes,,PASS,,PASS,QUEUED,,,,Place an image and reopen the publication with its links
-26,FreeHand 5.5,creative.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Group and transform shapes then reopen the drawing
-27,Adobe Illustrator® 8.0,creative-8.img,yes,,PASS,,PASS,QUEUED,,,,Reopen a document with paths and text
-28,Aldus Persuasion 3.0,productivity.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Save and present a two-slide deck
-29,Marathon ∞ 1.5,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Play a level and restore a saved game
-30,Master of Orion,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Colonize a planet and reload the next turn
-31,SimAnt™ Color,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Expand a colony and resume a saved game
-32,SimEarth Color,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Advance the simulation and reopen the world
-33,Prince of Persia 2,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Verify movement and transitions between rooms
-34,Bubble Trouble,games-ppc.img,yes,,PASS,,SMOKE,QUEUED,,,,Complete a level and verify score and audio
-35,Ares,games-ppc.img,yes,,PASS,,SMOKE,QUEUED,,,,Issue orders and finish a training mission
-36,Slithereens,games-ppc.img,yes,,XPASS,,SMOKE,QUEUED,,,,Verify controls and progression through a level
-37,MPW Shell,development.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Build and run a small MPW tool from saved source
-38,THINK Project Manager,development.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Edit and rebuild a project after relaunch
-39,THINK Pascal 4.5,development.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Compile and run then correct a deliberate syntax error
-40,MacPerl,development.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Save and run a script that reads and writes a file
-41,BBEdit Lite 6.1,tools-8.img,yes,,XPASS,,PASS,QUEUED,,,,Edit two documents and reopen a revision
-42,TattleTech 2.84,utilities.img,yes,,PASS,,,QUEUED,,,,Inspect the memory and device panels and save a report
-43,Gestalt.appl 2.7.9,utilities.img,yes,PASS,PASS,,,QUEUED,,,,Compare reported Gestalt values with the current machine
-44,Serial MReader v0.03 PPC,internet.img,yes,,PASS,,,QUEUED,,,,Open a local saved article and scroll the entire document
-45,Serial MReader v0.03 68K,internet.img,yes,PASS,PASS,,,QUEUED,,,,Repeat the saved article test on 68K
-46,MR Browser 68K v0.39,internet.img,yes,,PASS,,,QUEUED,,,,Load a local test page and check navigation
-47,HLclient19.Classic,internet.img,yes,,PASS,,,QUEUED,,,,Inspect connection settings and cancel a local connection
-48,A-Train,games-68k.img,no,,,SMOKE,,QUEUED,,,,Lay track and reload a saved map
-49,Civilization™,games-68k.img,no,,,SMOKE,,QUEUED,,,,Found a city and advance two turns
-50,Marathon v1.2,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Test movement and weapon switching in a solo level
-51,Wolfenstein 3D™,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Complete the first room and verify a save slot
-52,SimLife™ Color,games-68k.img,no,,,SMOKE,,QUEUED,,,,Add organisms then reopen the simulation
-53,MacPopulousII,games-68k.img,no,,,SMOKE,,QUEUED,,,,Change terrain and resume a level
-54,Exile v2.0.1,games-68k.img,no,,,SMOKE,,QUEUED,,,,Create a party and save outside town
-55,Exile II v2.0.3,games-68k.img,no,,,SMOKE,,QUEUED,,,,Reload a party and verify inventory
-56,Apeiron,games-68k.img,no,,,SMOKE,,QUEUED,,,,Verify collision and scoring in a new game
-57,Spectre 1.1,games-68k.img,no,,,SMOKE,,QUEUED,,,,Start a battle and check steering and sound
-58,Swoop,games-68k.img,no,,,SMOKE,,QUEUED,,,,Check input and scoring through a wave
-59,Barrack,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Finish a round and verify the next board
-60,Chiral,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Clear a level and verify the score
-61,Flashback,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Check movement and inventory in the first scene
-62,Mars Rising,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Finish a wave and verify scoring
-63,Digital Messiah 2.0,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Inspect the first interactive scene and verify progression
-64,GameBox,games-ppc.img,yes,,PASS,,PASS,QUEUED,,,,Play a second game and switch back to the first
-65,EV Override,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Check QuickTime availability before starting a pilot
-66,EV Nova,games-ppc.img,yes,,XFAIL,,KNOWN,QUEUED,,,,Retest with the required QuickTime version
-67,Ferazel's Wand,games-ppc.img,yes,,XFAIL,,KNOWN,QUEUED,,,,Verify the CD prompt and retry with original media if available
-68,Pathways Into Darkness,games-68k.img,no,,,KNOWN,,QUEUED,,,,Verify manual prompt and continue only with the original manual
-69,MacBench® 5.0,utilities.img,yes,,BLOCKED,,,QUEUED,,,,Inspect the license prompt before benchmarking
-70,Kid Pix,creative.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,,"Draw orange strokes, save, start a blank picture, reopen, add a blue line, undo, redraw, save under a new name and reopen. Colors and shapes survived. Quit to Finder.",Test stamps and sound then overwrite and reopen a picture
-71,Maelstrom,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,,"Dismiss shareware notice, start, fire, verify score and life changes, return to title, start a second game, quit to Finder.",Check high-score persistence and sound after relaunch
-72,AppleWorks,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,,"Save a word processing document, reopen, append a line, resave and reopen. Both lines present. Data fork 3925 bytes.",Try a spreadsheet and chart on 8.6
-73,Microsoft Excel,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,,Save 12 + 23 as a cell formula. Reopen and change A1 to 19. Reopen again and verify 42 plus the formula =A1+A2.,Test linked sheets and resave on 8.6
+4,Canvas™ 5,creative.img,yes,XPASS,XPASS,KNOWN,FAIL,PARTIAL,7.6.1 + 8.6,7.6.1 + 8.6,8.6 saves with both previews enabled. Qt reopened a second revision. On 7.6.1 typing still corrupts the name in Save As.,Compare XTND dialog key events on the Quadra and Executor on 7.6.1.
+5,FileMaker Pro,productivity.img,yes,PASS,PASS,PASS,PASS,PARTIAL,7.6.1,,"Created a Name field and two records. Edited Alice to Zoe, reopened, sorted Bob first. Find showed unexpected input and no matching record.",Trace keystrokes in Find mode and compare a pasted query.
+6,Civilization II,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Found a city and reload after ending a turn
+7,Marathon 2,games-ppc.img,yes,,PASS,,SMOKE,QUEUED,,,,Play a solo level and save at a pattern buffer
+8,SimTower,games-68k.img,yes,PASS,,PASS,,QUEUED,,,,Run the lobby through a day and reopen the saved tower
+9,Lemmings,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Finish level one and verify the next level begins
+10,Escape Velocity,games-ppc.img,yes,,PASS,,SMOKE,QUEUED,,,,Trade cargo and reopen a pilot after landing
+11,Warcraft II v.1.22,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Build a farm and resume a saved scenario
+12,Glider PRO™,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Start a house and navigate between rooms
+13,Prince of Persia,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Complete the first room and verify health after a fall
+14,Monkey Island,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Pick up an item then save and restore the inventory
+15,ClarisDraw 1.0v4,productivity.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Move grouped objects and resave a drawing
+16,Corel WordPerfect,productivity.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Reopen styled paragraphs and resave a revision
+17,Microsoft Works 4.0,productivity.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Recalculate a spreadsheet and reopen a chart
+18,ResEdit,development.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Edit a duplicate resource and verify its bytes after relaunch
+19,CodeWarrior IDE 3.2,development.img,yes,XFAIL,PASS,PASS,PASS,QUEUED,,,,Build a project and rerun after editing its source
+20,Adobe® Photoshop® 5.5,creative-8.img,yes,,PASS,,PASS,QUEUED,,,,Save a masked layer and reopen it on 8.6
+21,Adobe Illustrator® 6.0,creative.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Edit a Bezier path and reopen the artwork
+22,Adobe® PageMaker® 6.5,creative-8.img,yes,,PASS,,PASS,QUEUED,,,,Place an image and reopen the publication with its links
+23,FreeHand 5.5,creative.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Group and transform shapes then reopen the drawing
+24,Adobe Illustrator® 8.0,creative-8.img,yes,,PASS,,PASS,QUEUED,,,,Reopen a document with paths and text
+25,Aldus Persuasion 3.0,productivity.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Save and present a two-slide deck
+26,Marathon ∞ 1.5,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Play a level and restore a saved game
+27,Master of Orion,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Colonize a planet and reload the next turn
+28,SimAnt™ Color,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Expand a colony and resume a saved game
+29,SimEarth Color,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Advance the simulation and reopen the world
+30,Prince of Persia 2,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Verify movement and transitions between rooms
+31,Bubble Trouble,games-ppc.img,yes,,PASS,,SMOKE,QUEUED,,,,Complete a level and verify score and audio
+32,Ares,games-ppc.img,yes,,PASS,,SMOKE,QUEUED,,,,Issue orders and finish a training mission
+33,Slithereens,games-ppc.img,yes,,XPASS,,SMOKE,QUEUED,,,,Verify controls and progression through a level
+34,MPW Shell,development.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Build and run a small MPW tool from saved source
+35,THINK Project Manager,development.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Edit and rebuild a project after relaunch
+36,THINK Pascal 4.5,development.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Compile and run then correct a deliberate syntax error
+37,MacPerl,development.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Save and run a script that reads and writes a file
+38,BBEdit Lite 6.1,tools-8.img,yes,,XPASS,,PASS,QUEUED,,,,Edit two documents and reopen a revision
+39,TattleTech 2.84,utilities.img,yes,,PASS,,,QUEUED,,,,Inspect the memory and device panels and save a report
+40,Gestalt.appl 2.7.9,utilities.img,yes,PASS,PASS,,,QUEUED,,,,Compare reported Gestalt values with the current machine
+41,Serial MReader v0.03 PPC,internet.img,yes,,PASS,,,QUEUED,,,,Open a local saved article and scroll the entire document
+42,Serial MReader v0.03 68K,internet.img,yes,PASS,PASS,,,QUEUED,,,,Repeat the saved article test on 68K
+43,MR Browser 68K v0.39,internet.img,yes,,PASS,,,QUEUED,,,,Load a local test page and check navigation
+44,HLclient19.Classic,internet.img,yes,,PASS,,,QUEUED,,,,Inspect connection settings and cancel a local connection
+45,A-Train,games-68k.img,no,,,SMOKE,,QUEUED,,,,Lay track and reload a saved map
+46,Civilization™,games-68k.img,no,,,SMOKE,,QUEUED,,,,Found a city and advance two turns
+47,Marathon v1.2,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Test movement and weapon switching in a solo level
+48,Wolfenstein 3D™,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Complete the first room and verify a save slot
+49,SimLife™ Color,games-68k.img,no,,,SMOKE,,QUEUED,,,,Add organisms then reopen the simulation
+50,MacPopulousII,games-68k.img,no,,,SMOKE,,QUEUED,,,,Change terrain and resume a level
+51,Exile v2.0.1,games-68k.img,no,,,SMOKE,,QUEUED,,,,Create a party and save outside town
+52,Exile II v2.0.3,games-68k.img,no,,,SMOKE,,QUEUED,,,,Reload a party and verify inventory
+53,Apeiron,games-68k.img,no,,,SMOKE,,QUEUED,,,,Verify collision and scoring in a new game
+54,Spectre 1.1,games-68k.img,no,,,SMOKE,,QUEUED,,,,Start a battle and check steering and sound
+55,Swoop,games-68k.img,no,,,SMOKE,,QUEUED,,,,Check input and scoring through a wave
+56,Barrack,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Finish a round and verify the next board
+57,Chiral,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Clear a level and verify the score
+58,Flashback,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Check movement and inventory in the first scene
+59,Mars Rising,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Finish a wave and verify scoring
+60,Digital Messiah 2.0,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Inspect the first interactive scene and verify progression
+61,GameBox,games-ppc.img,yes,,PASS,,PASS,QUEUED,,,,Play a second game and switch back to the first
+62,EV Override,games-ppc.img,no,,,,SMOKE,QUEUED,,,,Check QuickTime availability before starting a pilot
+63,EV Nova,games-ppc.img,yes,,XFAIL,,KNOWN,QUEUED,,,,Retest with the required QuickTime version
+64,Ferazel's Wand,games-ppc.img,yes,,XFAIL,,KNOWN,QUEUED,,,,Verify the CD prompt and retry with original media if available
+65,Pathways Into Darkness,games-68k.img,no,,,KNOWN,,QUEUED,,,,Verify manual prompt and continue only with the original manual
+66,MacBench® 5.0,utilities.img,yes,,BLOCKED,,,QUEUED,,,,Inspect the license prompt before benchmarking
+67,Microsoft Word,productivity.img,yes,,XFAIL,,,BLOCKED,8.6,,Office First Run accepted a local test identity and requested a CD key. Cancelled before activation.,Retest on an already personalized installation.
+68,SimCity 2000® 1.2,games-ppc.img,no,,,,SMOKE,PASS,8.6,,"Built a road, causeway, residential zone and coal plant. Reloading New City restored the September map and $15550 balance from a later month.","Connect power lines, grow the zone and check the next annual budget."
+69,Kid Pix,creative.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,,"Draw orange strokes, save, start a blank picture, reopen, add a blue line, undo, redraw, save under a new name and reopen. Colors and shapes survived. Quit to Finder.",Test stamps and sound then overwrite and reopen a picture
+70,Maelstrom,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,,"Dismiss shareware notice, start, fire, verify score and life changes, return to title, start a second game, quit to Finder.",Check high-score persistence and sound after relaunch
+71,AppleWorks,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,,"Save a word processing document, reopen, append a line, resave and reopen. Both lines present. Data fork 3925 bytes.",Try a spreadsheet and chart on 8.6
+72,Microsoft Excel,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,,Save 12 + 23 as a cell formula. Reopen and change A1 to 19. Reopen again and verify 42 plus the formula =A1+A2.,Test linked sheets and resave on 8.6
+73,ClarisWorks,productivity.img,yes,PASS,PASS,,,PASS,7.6.1 + 8.6,7.6.1 + 8.6,Word processing now preserves edits across a second save on both frontends. A third revision survived quitting and restarting Qt on each system.,Repeat with a styled document and verify both forks across volume remount.
 ,BBEdit Lite 4.1,development.img,yes,PASS,PASS,PASS,PASS,DEMO,7.5.3,7.5.3,"BBEdit Lite 4.1 tested in the Finder demo. New documents, edits, clipboard and Finder open.",Check clipboard interoperability on 8.6
 ,Bolo 0.99.7,games-68k.img,no,,,SMOKE,,DEMO,7.5.3,7.5.3,Bolo tested in the Finder demo. Qt practice driving and firing. Browser network selection only.,Recheck local practice on 7.6.1
