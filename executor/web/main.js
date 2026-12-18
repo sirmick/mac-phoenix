@@ -60,7 +60,7 @@ function machine() {
     [width, height] = Settings.get('display.fit_window') ? windowSize()
         : Settings.get('machine.screen').split('x').map(Number);
     asked = [width, height];
-    macReported = null;
+    macReported = frameSize = null;
     scale = scaleFor(Settings.get('display.scale'));
 }
 // The scale for the setting V (0: Auto, from the display). Executor scales
@@ -1201,13 +1201,18 @@ async function start(resetDisk = null) {
             if (JSON.stringify(imageState) !== before)
                 storedFiles().then(showFiles);
         } else if (m.type === 'screen') {
+            macReported = [m.width, m.height];
+            frameSize = m.frameWidth ? [m.frameWidth, m.frameHeight] : null;
+            if (m.width === width && m.height === height) {
+                displayChanged('frame');
+                return;
+            }
             // The Mac's screen isn't what the settings asked for (an
             // application changed it): fit and map clicks with the real one.
             console.log(`[web] the Mac's screen: ${m.width}x${m.height}`);
             width = m.width;
             height = m.height;
             window.executor.screen = { width, height };
-            macReported = [m.width, m.height];
             fitCanvas();
             cursor.apply();
             displayChanged('mac size');
@@ -1467,7 +1472,7 @@ const HiDpiBar = (() => {
 // maps to, the Mac's own mouse after it). Executor logs its mode changes
 // ('[display] mode', qGDevice.cpp). ?diag or Ctrl+Alt+D: the same over the
 // screen, live. On change only: nothing per frame.
-let asked = [width, height], macReported = null, fitScale = 1, sampleClicks = 0, lastClick = '';
+let asked = [width, height], macReported = null, frameSize = null, fitScale = 1, sampleClicks = 0, lastClick = '';
 const build = { server: '', executor: '' };
 const agent = (() => {
     const ua = navigator.userAgent;
@@ -1487,12 +1492,24 @@ const r2 = (v) => Math.round(v * 100) / 100;
 function displayState() {
     const dpr = window.devicePixelRatio || 1;
     const r = canvas && canvas.getBoundingClientRect();
+    const sharpness = Settings.get('display.scale');
+    const screenSetting = Settings.get('display.fit_window') ? 'Auto' : Settings.get('machine.screen');
+    const deviceW = r && Math.round(r.width * dpr), deviceH = r && Math.round(r.height * dpr);
     return {
         browser: agent.browser, os: agent.os, dpr, zoom: window.visualViewport ? r2(visualViewport.scale) : null,
         inner: `${innerWidth}x${innerHeight}`, outer: `${outerWidth}x${outerHeight}`,
         screen: `${screen.width}x${screen.height}`,
         canvas_css: r ? `${r2(r.width)}x${r2(r.height)} at ${r2(r.left)},${r2(r.top)}` : null,
-        canvas_device: r ? `${Math.round(r.width * dpr)}x${Math.round(r.height * dpr)}` : null,
+        canvas_device: r ? `${deviceW}x${deviceH}` : null,
+        canvas_bitmap: canvas ? `${canvas.width}x${canvas.height}` : null,
+        selected: screenSetting,
+        sharpness: sharpness ? `${sharpness}×` : 'Auto',
+        sharpness_target: scaleFor(sharpness),
+        sharpness_override: params.has('scale'),
+        frame: frameSize && frameSize.join('x'),
+        render_scale: frameSize && r2(frameSize[0] / macReported[0]),
+        output_scale: frameSize && r ? [r2(deviceW / frameSize[0]), r2(deviceH / frameSize[1])] : null,
+        smoothing: !!Settings.get('display.smoothing'),
         fit: r2(fitScale),                      // device pixels a Mac pixel
         mac_asked: asked.join('x'), mac: macReported ? macReported.join('x') : null, hidpi: scale,
         cursor_px: cursor ? cursor.px || null : null,
@@ -1525,6 +1542,8 @@ window.addEventListener('resize', () => displayChanged('resize'));
 document.addEventListener('fullscreenchange', () => displayChanged('fullscreen'));
 Settings.on('display.fit_window', () => displayChanged('fit'));
 Settings.on('machine.screen', () => displayChanged('settings'));
+Settings.on('display.scale', () => displayChanged('sharpness'));
+Settings.on('display.smoothing', () => displayChanged('smoothing'));
 window.visualViewport && visualViewport.addEventListener('resize', () => displayChanged('zoom'));
 
 function showBuild() {
@@ -1556,33 +1575,86 @@ async function sampleClick(e, at) {
 
 // The overlay: ?diag, Ctrl+Alt+D.
 const Diag = (() => {
-    let el = null, timer = 0;
+    const button = document.getElementById('diag-button');
+    const panel = document.createElement('aside');
+    panel.id = 'diag';
+    panel.setAttribute('aria-label', 'Display information');
+    panel.innerHTML = `<header><strong>Display info</strong>
+        <button type="button">Copy</button><button type="button" aria-label="Close display info">×</button></header>
+        <dl></dl><details><summary>Details</summary><pre></pre></details>`;
+    const [copy, close] = panel.querySelectorAll('button');
+    const list = panel.querySelector('dl'), details = panel.querySelector('pre');
+    const size = value => value ? value.replace('x', ' × ') : 'Waiting…';
+    let timer, report;
     function update() {
-        if (!el)
+        if (!panel.isConnected)
             return;
         const s = displayState();
         delete s.ua;
-        el.textContent = Object.entries(s).map(([k, v]) => `${k}: ${v}`).join('\n')
-            + `\nserver: ${build.server || '?'}\nexecutor: ${build.executor || '?'}`
-            + (lastClick ? `\nclick: ${lastClick}` : '')
-            + '\nkeys: Ctrl+Alt+D this overlay; Ctrl+Alt+S a screenshot to the server\'s log,'
-            + '\n  also with the mouse button down (a menu open, a drag): the note after';
+        const rows = [
+            ['Selected size', size(s.selected)],
+            ['Requested', size(s.mac_asked)],
+            ['Mac screen', size(s.mac)],
+            ['Sharpness', s.sharpness + (s.sharpness === 'Auto' ? ` → ${s.sharpness_target}×` : '')
+                + (s.sharpness_override ? ' (URL)' : '')],
+            ['HiDPI frame', s.frame ? `${size(s.frame)} · ${s.render_scale}×` : 'Waiting…'],
+            ['Canvas bitmap', size(s.canvas_bitmap)],
+            ['Canvas CSS px', size(s.canvas_css?.split(' at ')[0])],
+            ['On-screen device px', size(s.canvas_device)],
+            ['Browser rescale', s.output_scale ? [...new Set(s.output_scale)].map(n => n + '×').join(' / ') : 'Waiting…'],
+            ['Device pixel ratio', s.dpr],
+            ['Smooth scaling', s.smoothing ? 'On' : 'Off'],
+        ];
+        if (!list.children.length)
+            for (const [label] of rows) {
+                const dt = document.createElement('dt');
+                dt.textContent = label;
+                list.append(dt, document.createElement('dd'));
+            }
+        rows.forEach(([, value], i) => {
+            const cell = list.children[i * 2 + 1];
+            if (cell.textContent !== String(value)) cell.textContent = value;
+        });
+        const raw = Object.entries(s).map(([k, v]) => `${k}: ${v}`).join('\n')
+            + `\nserver: ${local ? 'browser storage' : build.server || '?'}\nexecutor: ${build.executor || '?'}`
+            + (lastClick ? `\nclick: ${lastClick}` : '');
+        report = rows.map(([k, v]) => `${k}: ${v}`).join('\n') + '\n\n' + raw;
+        const text = raw + '\nCtrl+Alt+D toggles this panel. Ctrl+Alt+S takes a screenshot.';
+        if (details.textContent !== text) details.textContent = text;
     }
-    function toggle(on = !el) {
-        if (on && !el) {
-            el = document.createElement('pre');
-            el.id = 'diag';
-            el.style.cssText = 'position:fixed;right:8px;bottom:8px;z-index:1000;margin:0;padding:6px 8px;'
-                + 'background:rgba(0,0,0,.75);color:#cfc;font:11px/1.35 monospace;pointer-events:none;white-space:pre-wrap;max-width:40em';
-            document.body.append(el);
-            timer = setInterval(update, 1000);      // (the canvas moves without an event, at times)
-            update();
-        } else if (!on && el) {
-            el.remove();
-            el = null;
+    function mount() {
+        (document.fullscreenElement || document.body).append(panel);
+        update();
+    }
+    function toggle(on = !panel.isConnected) {
+        button.setAttribute('aria-pressed', String(on));
+        if (on) {
+            mount();
             clearInterval(timer);
+            timer = setInterval(update, 1000);
+        } else {
+            panel.remove();
+            clearInterval(timer);
+            canvas?.focus();
         }
     }
+    button.addEventListener('click', () => toggle());
+    close.addEventListener('click', () => toggle(false));
+    copy.addEventListener('click', async () => {
+        update();
+        try {
+            await navigator.clipboard.writeText(report);
+            copy.textContent = 'Copied';
+        } catch {
+            panel.querySelector('details').open = true;
+            window.getSelection().selectAllChildren(details);
+            copy.textContent = 'Select & copy';
+        }
+        setTimeout(() => { copy.textContent = 'Copy'; }, 2000);
+    });
+    document.addEventListener('fullscreenchange', () => {
+        if (panel.isConnected) mount();
+    });
     addEventListener('keydown', (e) => {
         if (e.ctrlKey && e.altKey && e.code === 'KeyD') {
             toggle();

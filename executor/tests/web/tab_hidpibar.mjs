@@ -124,6 +124,10 @@ try {
         document.getElementById('res-box').nextElementSibling === document.getElementById('hidpi-box')),
           'the box is in the bar, after the screen size');
     check(await canvasIs(1280, 960), 'start: the canvas is 1280x960');
+    await page.click('#diag-button');
+    const report = async () => page.locator('#diag dl').innerText();
+    check(await until(async () => (await report()).includes('Auto → 2×') &&
+          (await report()).includes('1280 × 960 · 2×'), 5000), 'display info reports automatic 2× rendering');
     await fromOutlines('start');
     await clicks('start, 2x');
     await page.locator('#bar').screenshot({ path: path.join(out, 'tab_hidpibar_bar.png') }).catch(() => {});
@@ -135,6 +139,17 @@ try {
     b = await box();
     check(!b.checked && /Now 1×/.test(b.title), `untick: the box (${b.title.split('\n')[1]})`);
     await page.waitForTimeout(1000);
+    check(await until(async () => (await report()).includes('640 × 480 · 1×'), 5000),
+          'display info follows a sharpness-only change');
+    const state = await page.evaluate(() => displayState());
+    // Fit can enlarge the 640×480 Mac beyond 640×480 CSS pixels.
+    const rect = await page.locator('#screen').boundingBox();
+    const device = [rect.width, rect.height].map(n => Math.round(n * 2));
+    check(state.frame === '640x480' && state.canvas_bitmap === state.frame &&
+          state.canvas_device === device.join('x') &&
+          state.output_scale[0] === device[0] / 640 && state.output_scale[1] === device[1] / 480,
+          `display info distinguishes the 1× bitmap from the fitted display (${state.canvas_device})`);
+    await page.click('#diag-button');
     await sameAs1x('untick');
     await clicks('1x');
     await page.locator('#screen').screenshot({ path: path.join(out, 'tab_hidpibar_1x.png') });

@@ -44,15 +44,17 @@ self.Module = {
     // one after another (web_main.cpp).
     onRects(width, height, rects, rgba, macWidth, macHeight) {
         const t0 = performance.now();
-        if (canvas.width !== width || canvas.height !== height) {
+        const resized = canvas.width !== width || canvas.height !== height;
+        if (resized) {
             canvas.width = width;
             canvas.height = height;
         }
-        // The Mac's screen, when it isn't what the page was told (the page
-        // fits the canvas and maps clicks with it).
-        if (macWidth !== Module.screen.width || macHeight !== Module.screen.height) {
+        // Report the first frame and changes to either the Mac mode or
+        // the presentation size. Sharpness alone can resize the latter.
+        if (!Module.stats.frames || resized || macWidth !== Module.screen.width || macHeight !== Module.screen.height) {
             Module.screen = { width: macWidth, height: macHeight };
-            postMessage({ type: 'screen', width: macWidth, height: macHeight });
+            postMessage({ type: 'screen', width: macWidth, height: macHeight,
+                          frameWidth: width, frameHeight: height });
         }
         let at = 0, pixels = 0;
         for (let i = 0; i < rects.length; i += 4) {

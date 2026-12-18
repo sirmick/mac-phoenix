@@ -101,9 +101,25 @@ WxHxBPP -> WxHxBPP (cause)`, the cause `boot`, `SetDepth`, `DM`
 (DMSetDisplayMode), `driver` (the video driver's SwitchMode) or `request`
 (the page's resize). The first three clicks after a change: `[display]
 click`, where on the page, the Mac point it maps to and the Mac's mouse
-after it. `?diag` or Ctrl+Alt+D shows the same over the screen, and the
-keys (Ctrl+Alt+S: a screenshot, also with the mouse button down;
-Settings.md).
+after it.
+
+Open **Display info** in the toolbar, use Ctrl+Alt+D or load with
+`?diag`. **Copy** includes the visible measurements and the diagnostic
+fields under **Details**. In local mode this works without a server log.
+
+| Reading | How to interpret it |
+|---|---|
+| Selected size / Requested / Mac screen | The screen setting (including Auto), the last requested Mac size and the logical size the worker actually drew. An application can change the last one. |
+| Sharpness | The effective setting and, for Auto, the target integer scale based on the current device pixel ratio. URL overrides are marked. |
+| HiDPI frame / Canvas bitmap | The renderer's output dimensions and the canvas element's backing dimensions in pixels. The worker reports its first frame and changes to either logical or render dimensions. |
+| Canvas CSS px / On-screen device px | The measured layout rectangle and its estimated device pixels, rounded after multiplying by the device pixel ratio. Pinch zoom is reported separately in Details. |
+| Browser rescale | On-screen device pixels divided by render pixels. 1× means a one-to-one size match. Below 1× the image shrinks, above 1× it enlarges. Separate values are horizontal then vertical. |
+
+For example, at device pixel ratio 1.5, a 1440×822 Mac displayed at
+1440×822 CSS pixels occupies about 2160×1233 device pixels. Auto
+Sharpness requests 2×, producing a 2880×1644 frame. The readout shows
+0.75× browser rescaling even with HiDPI enabled. Ctrl+Alt+S captures
+the rendered image before browser scaling (see Settings.md).
 
 Tests: `executor_tests --gtest_filter='DisplayMode.*'`
 (`executor/tests/displaymode.cpp`); the tab cells `executor.web.dynres`,
