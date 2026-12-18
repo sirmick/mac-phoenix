@@ -112,6 +112,54 @@ TEST_F(HFSUnmountTest, CatalogChangesUpdateFinderDates)
     LM(Time) = now;
 }
 
+// ClarisWorks saves into a temporary folder and exchanges files before
+// closing either data fork. Each close must flush to the new catalog key.
+TEST_F(HFSUnmountTest, ExchangeWithOpenForksAcrossFolders)
+{
+    HParamBlockRec dir{};
+    dir.fileParam.ioNamePtr = name("Temp");
+    dir.fileParam.ioVRefNum = vref;
+    dir.fileParam.ioDirID = 2;
+    ASSERT_EQ(noErr, PBDirCreate(&dir, false));
+    FSSpec draft{}, document{};
+    draft.vRefNum = document.vRefNum = vref;
+    draft.parID = dir.fileParam.ioDirID;
+    document.parID = 2;
+    memcpy(draft.name, "\5Draft", 6);
+    memcpy(document.name, "\6Letter", 7);
+    ASSERT_EQ(noErr, FSpCreate(&draft, "BOBO"_4, "CWWP"_4, 0));
+    ASSERT_EQ(noErr, FSpCreate(&document, "BOBO"_4, "CWWP"_4, 0));
+
+    GUEST<INTEGER> oldFile, newFile, resource;
+    ASSERT_EQ(noErr, FSpOpenDF(&document, fsRdWrPerm, &oldFile));
+    ASSERT_EQ(noErr, FSpOpenDF(&draft, fsRdWrPerm, &newFile));
+    ASSERT_EQ(noErr, FSpOpenRF(&draft, fsRdWrPerm, &resource));
+    GUEST<LONGINT> size = 3;
+    ASSERT_EQ(noErr, FSWrite(oldFile, &size, (Ptr)"old"));
+    size = 7;
+    ASSERT_EQ(noErr, FSWrite(newFile, &size, (Ptr)"revised"));
+    size = 4;
+    ASSERT_EQ(noErr, FSWrite(resource, &size, (Ptr)"icon"));
+    ASSERT_EQ(noErr, FSpExchangeFiles(&draft, &document));
+    EXPECT_EQ(noErr, FSClose(oldFile));
+    EXPECT_EQ(noErr, FSClose(newFile));
+    EXPECT_EQ(noErr, FSClose(resource));
+
+    auto check = [&](FSSpec& spec, bool rsrc, const char *expected) {
+        GUEST<INTEGER> ref;
+        ASSERT_EQ(noErr, rsrc ? FSpOpenRF(&spec, fsRdPerm, &ref)
+                              : FSpOpenDF(&spec, fsRdPerm, &ref));
+        char buf[16] = {};
+        GUEST<LONGINT> n = strlen(expected);
+        EXPECT_EQ(noErr, FSRead(ref, &n, buf));
+        EXPECT_STREQ(expected, buf);
+        EXPECT_EQ(noErr, FSClose(ref));
+    };
+    check(document, false, "revised");
+    check(document, true, "icon");
+    check(draft, false, "old");
+}
+
 TEST_F(HFSUnmountTest, OpenFileIsBusy)
 {
     ASSERT_EQ(noErr, HCreate(vref, 2, name("Open"), "TEXT"_4, "ttxt"_4));
