@@ -35,6 +35,21 @@ labels at 2×. The bitmap icons, text layout and click targets stay in place.
 
 ## Get started
 
+**[Download the self-contained browser demo](https://github.com/sirmick/mac-phoenix/releases/download/demo-808506085/MacPhoenix-Site.zip)** (11 MB).
+Try Note Pad, NIH Image, GNU Chess and GNU Go on Executor’s own System.
+No Mac ROM or extra disk image required.
+
+Extract the ZIP and run this command inside the extracted folder
+(use `py -3` instead of `python3` on Windows).
+
+```sh
+python3 -m http.server 8091 --bind 127.0.0.1
+```
+
+Open [the demo](http://127.0.0.1:8091/) in Chromium or Chrome.
+Your changes stay in that browser profile at that address.
+Use **Disks → Download** to keep a copy.
+
 | Choose a setup | Where the Mac runs |
 | --- | --- |
 | [Executor desktop](#executor-on-the-desktop) | On your Linux or Windows computer. Start here if you have an application disk. |
