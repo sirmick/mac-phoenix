@@ -15,6 +15,37 @@ covers only the action and systems in the row. QUEUED means this pass has
 yet to exercise that title. Keep the baseline columns intact when updating
 the current result, systems, observations, next check and rank.
 
+## 18 December publishing and illustration checks
+
+Qt used a separate direct HFS overlay for each application at 800×600.
+All three documents reopened after a process restart. Readback from
+the committed overlay blocks provided a second check on the file contents.
+
+Chromium M1 closes each saved document, waits for its title to disappear,
+opens it by name and checks that the title returns. This covers FreeHand
+on both systems and PageMaker and Illustrator 8 on 8.6. The browser
+uses a text publication and simple rectangles. The checks below exercise
+the richer Qt documents.
+
+**PageMaker 6.5 on 8.6.** Place Flowers.tif from Extras > Tutorial >
+Lesson 2 as an independent graphic. In Links Manager, select the file,
+open Options and clear Store copy in publication. Save Botany and reopen
+it. Links Manager showed the grayscale TIFF on page 1 as up to date and
+the copy option remained off. The publication contained the source name
+and the path to Lesson 2.
+
+**FreeHand 5.5 on 7.6.1.** Group a rectangle and an ellipse, rotate the
+group 30 degrees in the Transform palette and save Orbit. The rotated
+shapes reopened as one group in the Inspector. The AGD1 data fork
+contained Group, Rectangle and Oval records. File > Close uses
+Command-Option-W.
+
+**Illustrator 8.0 on 8.6.** Draw a closed path with three smooth anchors
+and add Blue Horizon with the type tool. Save Horizon in Illustrator 8
+format. The reopened drawing showed both objects. The saved layer
+contained two cubic segments, a closing curve and the title split across
+three text runs.
+
 ## 18 December development and artwork checks
 
 These Qt runs used direct HFS and disposable overlays. The application

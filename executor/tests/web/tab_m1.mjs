@@ -87,16 +87,7 @@ async function photoshop(t, doc) {
     if (current === 'Adobe Photoshop® 4.0') {
         // The Save and Open pop-ups share a menu resource. A stale Save
         // list previously crashed the guest while building the Open dialog.
-        await t.key('Meta+KeyW');
-        await t.until(async () => !(await t.windows()).some((w) => w.title.startsWith(doc)),
-                      15000, 'document stayed open');
-        await t.key('Meta+KeyO');
-        await t.until(async () => (await t.windows()).some((w) => w.kind === DIALOG_KIND),
-                      15000, 'no Open dialog after Save');
-        await t.type(doc);
-        await t.key('Enter');
-        await t.until(async () => (await t.windows()).some((w) => w.title.startsWith(doc)),
-                      15000, 'saved PSD did not reopen');
+        await t.reopenSaved(doc);
     }
 }
 const TARGETS = {
@@ -320,6 +311,8 @@ const TARGETS = {
             if (changed(before, await sample()) < 0.002)
                 throw new Error('nothing drawn');
             await t.saveAs('M1 FH');
+            // FreeHand binds File > Close to Command-Option-W.
+            await t.reopenSaved('M1 FH', 'Meta+Alt+KeyW');
         } },
         { name: 'Canvas™ 5', app: 'Creative:Deneba Canvas 5.0.2 ƒ:Canvas™ 5',
           use: async (t) => {
@@ -390,6 +383,7 @@ const TARGETS = {
             await t.until(async () => (await t.windows()).some((w) => /^M1 AI8/.test(w.title)), 30000,
                           'no window named M1 AI8 after saving');
             await t.pause(3000);
+            await t.reopenSaved('M1 AI8');
         } },
         { name: 'Adobe® Photoshop® 5.5', app: 'Creative 8:Adobe Photoshop 5.5 ƒ:Adobe® Photoshop® 5.5',
           use: (t) => photoshop(t, 'M1 PS5') },
@@ -419,6 +413,7 @@ const TARGETS = {
             if (changed(before, await sample()) < 0.0005)
                 throw new Error('nothing typed');
             await t.saveAs('M1 PM');
+            await t.reopenSaved('M1 PM');
         } },
     ],
     'development.img': [
@@ -808,6 +803,23 @@ const t = {
         const lower = title.toLowerCase();
         await t.until(async () => (await t.windows()).some((w) => w.title.toLowerCase().startsWith(lower)), 30000,
                       `no window named ${name} after saving`);
+    },
+    // These applications reopen in the folder used by Save As. Check
+    // the title after Open, including apps that append a zoom or suffix.
+    async reopenSaved(name, closeKey = 'Meta+KeyW') {
+        const titled = w => w.title.startsWith(name);
+        await t.key(closeKey);
+        await t.until(async () => !(await t.windows()).some(titled),
+                      15000, name + ' stayed open');
+        await t.key('Meta+KeyO');
+        await t.until(async () => (await t.windows()).some(w => w.kind === DIALOG_KIND),
+                      15000, 'no Open dialog after saving ' + name);
+        await t.type(name);
+        await t.key('Enter');
+        await t.until(async () => (await t.windows()).some(titled),
+                      15000, name + ' did not reopen');
+        // Illustrator and Photoshop publish the title before repainting.
+        await t.pause(1500);
     },
     // A control of the front dialog clicked by its title (a prefix:
     // "New" for "New..."), the dialog's items as Executor has them.
