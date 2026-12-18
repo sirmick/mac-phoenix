@@ -66,9 +66,26 @@ The native regression checks both fork contents and the old document.
 **Canvas 8.6 save fixed.** Canvas disposed the active graphics device
 between preview icons. Executor now switches to the main device before
 freeing that device. Qt saved and reopened a drawing twice with the
-default previews. M1 checks the full Canvas window title on 8.6. The
-7.6.1 filename issue remains a known exception in M1 and reproduced
-in Qt with the disk additions installed.
+default previews. M1 checks the full Canvas window title on both systems.
+
+**Canvas Save and FileMaker Find fixed on 7.6.1.** Both failures started
+during Command-S (Sort in FileMaker). Executor cached the address of a
+shared KCHR resource. Once unlocked, its data could move while the cached
+address stayed behind. In Canvas the S key translated to zero on release
+and kept repeating. In FileMaker the map moved down 16 bytes and Shift-Z
+produced 6. Removing fonts or extensions changed whether the bug appeared.
+
+The Quadra reference used a bootable 7.6.1 image and copies of the same
+application disks, without installing their additions. ExpandMem+$0E
+pointed to $20970 throughout Save As and Sort/Find. All 1,422 bytes there
+matched Executor's original keyboard layout. Executor now keeps the active
+layout in a separate system heap block for both the Script Manager and
+ExpandMem. Opening and closing resource files leaves it in place.
+
+With all disk additions installed, Qt saved and reopened recttest with a
+rectangle and an ellipse. FileMaker reopened two records, sorted Bob first
+and found Zoe alone. Chromium M1 verified Canvas Save on both systems and
+FileMaker record entry on 7.6.1. Find was exercised in Qt and on the Quadra.
 
 ## First seven workflows before the fixes
 

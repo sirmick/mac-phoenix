@@ -1,6 +1,6 @@
 Rank,Title,Disk,In launch list,Launch 7.6.1,Launch 8.6,M1 7.6.1,M1 8.6,Current result,Qt systems,Chromium systems,Observed,Next check
-1,Canvas™ 5,creative.img,yes,XPASS,XPASS,KNOWN,FAIL,PARTIAL,7.6.1 + 8.6,7.6.1 + 8.6,8.6 saves with both previews enabled. Qt reopened a second revision. On 7.6.1 typing still corrupts the name in Save As.,Compare XTND dialog key events on the Quadra and Executor on 7.6.1.
-2,FileMaker Pro,productivity.img,yes,PASS,PASS,PASS,PASS,PARTIAL,7.6.1,,"Created a Name field and two records. Edited Alice to Zoe, reopened, sorted Bob first. Find showed unexpected input and no matching record.",Trace keystrokes in Find mode and compare a pasted query.
+1,Canvas™ 5,creative.img,yes,XPASS,XPASS,KNOWN,FAIL,PASS,7.6.1 + 8.6,7.6.1 + 8.6,Qt reopened recttest with both shapes on 7.6.1 and a second revision on 8.6. Chromium verified the saved title on both.,Reopen a saved drawing in Chromium after reload.
+2,FileMaker Pro,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1,"Qt edited Alice to Zoe, reopened, sorted Bob first and found Zoe alone. Chromium verified record entry.",Extend Chromium coverage to Sort and Find.
 3,Civilization II,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Found a city and reload after ending a turn
 4,Marathon 2,games-ppc.img,yes,,PASS,,SMOKE,QUEUED,,,,Play a solo level and save at a pattern buffer
 5,SimTower,games-68k.img,yes,PASS,,PASS,,QUEUED,,,,Run the lobby through a day and reopen the saved tower

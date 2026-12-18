@@ -14,7 +14,6 @@
 #include <res/resource.h>
 #include <mman/mman.h>
 #include <file/file.h>
-#include <osevent/osevent.h>
 #include <prefs/prefs.h>
 #include <rsys/process.h>
 #include <base/functions.impl.h>
@@ -586,8 +585,6 @@ void Executor::C_CloseResFile(INTEGER rn)
     typref *tr;
     resref *rr;
 
-    invalidate_kchr_ptr();
-
     ROMlib_resTypesChanged();
     if(rn == REF0)
     {
@@ -799,8 +796,6 @@ INTEGER Executor::C_HOpenResFile(INTEGER vref, LONGINT dirid, ConstStringPtr fn,
     resref *rr;
     HParamBlockRec pbr = {};
     OSErr err;
-
-    invalidate_kchr_ptr();
 
     ROMlib_setreserr(noErr);
 

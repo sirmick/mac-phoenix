@@ -295,9 +295,8 @@ const TARGETS = {
                 throw new Error('nothing drawn');
             await t.saveAs('M1 FH');
         } },
-        // On 7.6.1 with Claris XTND, typing in the Save dialog corrupts the name.
         { name: 'Canvas™ 5', app: 'Creative:Deneba Canvas 5.0.2 ƒ:Canvas™ 5',
-          known: system === '7.6.1' && /^no window named M1 CV after saving$/, use: async (t) => {
+          use: async (t) => {
             // Untitled-1 opens at launch; the rectangle tool (the
             // toolbox's third row, left) dragged across the page, Save As.
             // The toolbox: 50x206 at the left, a drag bar, 24-pixel rows.
@@ -333,16 +332,7 @@ const TARGETS = {
             await t.pause(1000);
             if (changed(before, await sample()) < 0.002)
                 throw new Error('nothing drawn');
-            try {
-                await t.saveAs('M1 CV', 'Canvas 5.0 : M1 CV');
-            } catch (e) {
-                if (system !== '7.6.1' || !/^no window named M1 CV after saving$/.test(e.message))
-                    throw e;
-                await shot('known');
-                return;
-            }
-            if (system === '7.6.1')
-                throw new Error('saved: no longer a known exception (take known out, M1.md)');
+            await t.saveAs('M1 CV', 'Canvas 5.0 : M1 CV');
         } },
     ],
     'creative-8.img': [
