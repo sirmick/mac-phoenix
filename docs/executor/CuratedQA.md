@@ -15,6 +15,43 @@ covers only the action and systems in the row. QUEUED means this pass has
 yet to exercise that title. Keep the baseline columns intact when updating
 the current result, systems, observations, next check and rank.
 
+## 18 December game workflows
+
+Tested the curated disks in Qt at 800×600 with 128 MiB and separate
+direct HFS overlays. Restart means a new Qt process using the same data
+directory. The 68K games used 7.6.1 and the PowerPC games used 8.6.
+Chromium M1 also verified that building a SimTower lobby debited funds
+and ran smoke checks on the other four. Save and reload results below
+are from Qt.
+
+**Civilization II.** Start a small world and accept Warlord. At the next
+dialog the game calls SectRect with (6,6,7,4) and (0,0,132,116) in
+top, left, bottom, right order. Executor returned false with a width of
+−2. The guest subsequently overwrote its stack with repeated $29 bytes.
+A Retro68 probe on the Quadra 650 returned false and four zeros for
+inverted, zero-width and edge-touching rectangles. The fixed Executor
+matched all five probe cases, including a positive intersection.
+Founded Cardiff in 4000 BC and reloaded Cardiff.sav in 3950 BC.
+
+**Marathon 2.** Command-Q during Waterloo Waterpark reached MenuKey with
+a shortcut in a submenu without a path to the menu bar. The search now
+returns no selection for a missing parent or a cycle. The regression also
+checks a reachable submenu. To repeat the save test, Command-Option-click
+Begin New Game, choose level 14 and use Tab at the pattern buffer in the
+starting corridor. Continue Saved Game restored the same panel and map
+after restart. This tests a checkpoint independently of campaign progress.
+
+**SimTower.** Build a ground-floor lobby, save Skyline and restart.
+Launching while the Finder shutdown warning was present could reach
+DrawDialog with no item list. Dismissing the warning crashed the host.
+DrawDialog now draws controls and skips missing items. The saved lobby
+reopened with $1,838,000 and the simulation reached the weekend.
+
+**Lemmings and Escape Velocity.** Assign diggers on Just Dig! and check
+that the second level starts. In Escape Velocity buy ten tons of food
+on Levo at 120 each, leave, quit and relaunch. The pilot retained the
+cargo and 8,800 credits. Selling on Levo restored 10,000 credits.
+
 ## 18 December follow-up
 
 **HyperCard stack persistence fixed on 7.6.1.** Create a stack, add a

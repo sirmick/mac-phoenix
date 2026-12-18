@@ -1,11 +1,11 @@
 Rank,Title,Disk,In launch list,Launch 7.6.1,Launch 8.6,M1 7.6.1,M1 8.6,Current result,Qt systems,Chromium systems,Observed,Next check
 1,Canvas™ 5,creative.img,yes,XPASS,XPASS,KNOWN,FAIL,PASS,7.6.1 + 8.6,7.6.1 + 8.6,Qt reopened recttest with both shapes on 7.6.1 and a second revision on 8.6. Chromium verified the saved title on both.,Reopen a saved drawing in Chromium after reload.
 2,FileMaker Pro,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1,"Qt edited Alice to Zoe, reopened, sorted Bob first and found Zoe alone. Chromium verified record entry.",Extend Chromium coverage to Sort and Find.
-3,Civilization II,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Found a city and reload after ending a turn
-4,Marathon 2,games-ppc.img,yes,,PASS,,SMOKE,QUEUED,,,,Play a solo level and save at a pattern buffer
-5,SimTower,games-68k.img,yes,PASS,,PASS,,QUEUED,,,,Run the lobby through a day and reopen the saved tower
-6,Lemmings,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Finish level one and verify the next level begins
-7,Escape Velocity,games-ppc.img,yes,,PASS,,SMOKE,QUEUED,,,,Trade cargo and reopen a pilot after landing
+3,Civilization II,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,"Founded Cardiff, advanced to 3950 BC and reloaded Cardiff.sav after restarting Qt. Chromium smoke only.",Play through the first research advance.
+4,Marathon 2,games-ppc.img,yes,,PASS,,SMOKE,PASS,8.6,8.6,Played Waterloo Waterpark. Saved at the level 14 pattern buffer and resumed there after restarting Qt. Command-Q during play no longer aborts. Chromium smoke only.,Check a second save over the first and resume.
+5,SimTower,games-68k.img,yes,PASS,,PASS,,PASS,7.6.1,7.6.1,"Built a lobby and reopened Skyline after restarting Qt. The lobby and $1,838,000 remained and the calendar advanced to the weekend. Chromium checked the lobby debit.",Build an elevator and verify tenants after reload.
+6,Lemmings,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Rescued at least eight of ten on Just Dig! and entered the second level. Chromium smoke only.,Check the level code after relaunch.
+7,Escape Velocity,games-ppc.img,yes,,PASS,,SMOKE,PASS,8.6,8.6,"Bought ten tons of food. Reopened the pilot with ten tons and 8,800 credits after restart. Sold for a balance of 10,000. Chromium smoke only.",Trade between two systems.
 8,Warcraft II v.1.22,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Build a farm and resume a saved scenario
 9,Glider PRO™,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Start a house and navigate between rooms
 10,Prince of Persia,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Complete the first room and verify health after a fall
