@@ -76,6 +76,8 @@ const titles = (page) => request(page, 'windows').then((ws) => ws.filter((w) => 
 
 try {
     const page = await newPage(browser, { log: !!process.env.TAB_LOG, scale: DPR });
+    // The whole 2× desktop needs 854×640 CSS pixels at DPR 1.5, plus the toolbar.
+    await page.setViewportSize({ width: 960, height: 768 });
     await page.goto(`${origin}/?disk=disks/${encodeURIComponent(system)}&system=${encodeURIComponent(system)}`);
     const env = await page.evaluate(() => ({ secure: window.isSecureContext, dpr: devicePixelRatio }));
     check(!env.secure && env.dpr === DPR, `not a secure context, devicePixelRatio ${env.dpr}`);
