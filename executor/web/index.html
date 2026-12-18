@@ -32,6 +32,8 @@
   #res:disabled { cursor: default; color: #999; }
   /* The HiDPI box (main.js HiDpiBar): display.scale 2 or 1. */
   #bar #hidpi-box.disabled { cursor: default; color: #999; }
+  /* Keep Auto at the same size while the first frame replaces the loading message. */
+  #status { min-height: 1lh; }
   #status.lost { background: #543; color: #fda; border-radius: 4px; padding: 4px 10px; }
   /* Sized by main.js: a whole number of device pixels a guest pixel. */
   canvas { background: #000; image-rendering: pixelated; outline: none; }

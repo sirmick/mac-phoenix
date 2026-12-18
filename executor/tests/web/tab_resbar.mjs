@@ -88,6 +88,18 @@ try {
     let want = await page.evaluate(() => windowSize());
     check(await sized(...want), `Auto: the Mac's screen is the room, ${want.join('x')}`);
     check(!!await barIs('fit', `Auto · ${want[0]} × ${want[1]}`), `Auto: the bar says Auto · ${want.join(' × ')}`);
+    // During boot the status line is empty until the first frame. An
+    // extra line of guest pixels here forces a fractional downscale.
+    const loadingSize = await page.evaluate(() => {
+        const status = document.getElementById('status');
+        const saved = status.textContent;
+        status.textContent = '';
+        const size = windowSize();
+        status.textContent = saved;
+        return size;
+    });
+    check(loadingSize[0] === want[0] && loadingSize[1] === want[1],
+          'Auto: clearing the status line during boot keeps the same screen size');
     await page.setViewportSize({ width: 1000, height: 800 });
     want = await page.evaluate(() => windowSize());
     check(await sized(...want), `Auto, the window resized: the Mac follows, ${want.join('x')}`);
