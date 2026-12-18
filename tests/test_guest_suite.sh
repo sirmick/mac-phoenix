@@ -11,7 +11,7 @@
 #   tests/test_guest_suite.sh [--timeout 60] [--port 18094] [--disk path]
 #                             [--rom path] [--os-version 7.5.5|7.6.1|9.0.4]
 #                             [--network MODE] [--backend uae|kpx|executor]
-#                             [--script NAME.pl] [--results FILE]
+#                             [--script NAME.pl] [--results FILE] [--quadra-pmmu]
 #                             [--sections "disk extfs ..."] [--app SUITE.bin]
 #                             [--image NAME]
 #                             [--executor-debug memcheck,...]
@@ -86,7 +86,7 @@ while [[ $# -gt 0 ]]; do
         --rom) ROM_OVERRIDE="$2"; shift 2 ;;
         --backend) BACKEND="$2"; shift 2 ;;
         --core|--executor-cpu) CORE="$2"; shift 2 ;;   # CPU core: uae | mame-68k; kpx | mame-ppc
-        --jit|--no-jit|--idlewait|--no-idlewait) EXTRA_FLAGS+=("$1"); shift ;;
+        --quadra-pmmu|--jit|--no-jit|--idlewait|--no-idlewait) EXTRA_FLAGS+=("$1"); shift ;;
         --executor-debug) EXTRA_FLAGS+=("$1" "$2"); shift 2 ;;   # Executor's --debug options (memcheck,...)
         --watch) EXTRA_FLAGS+=("$1" "$2"); shift 2 ;;            # write watchpoint on guest memory (Executor)
         --executor-logtraps) EXTRA_FLAGS+=("$1"); shift ;;       # Executor logs every trap call

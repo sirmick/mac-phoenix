@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(PMMUProbe C)
+add_application(PMMUProbe probe.c CREATOR "PMMU")
+target_compile_options(PMMUProbe PRIVATE -m68040)
+add_application(PMMUAlias alias.c CREATOR "PAls")
+target_compile_options(PMMUAlias PRIVATE -m68040)

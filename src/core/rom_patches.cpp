@@ -1636,7 +1636,7 @@ static bool patch_rom_ii(void)
 }
 
 // ROM patches for 32-bit clean Mac-II ROMs (version $067c)
-static bool patch_rom_32(void)
+static bool patch_rom_32(uint32 root)
 {
 	uint16 *wp;
 	uint8 *bp;
@@ -1707,23 +1707,24 @@ static bool patch_rom_32(void)
 	*wp++ = htons(M68K_NOP);
 	*wp = htons(M68K_NOP);
 
-	// Don't init VIAs
+	// The skipped VIA init gives us 30 bytes to load the 040 page tables.
 	wp = (uint16 *)(ROMBaseHost + 0xc6);
-	*wp++ = htons(M68K_NOP);
-	*wp++ = htons(M68K_NOP);
-	*wp++ = htons(M68K_NOP);
-	*wp++ = htons(M68K_NOP);
-	*wp++ = htons(M68K_NOP);
-	*wp++ = htons(M68K_NOP);
-	*wp++ = htons(M68K_NOP);
-	*wp++ = htons(M68K_NOP);
-	*wp++ = htons(M68K_NOP);
-	*wp++ = htons(M68K_NOP);
-	*wp++ = htons(M68K_NOP);
-	*wp++ = htons(M68K_NOP);
-	*wp++ = htons(M68K_NOP);
-	*wp++ = htons(M68K_NOP);
-	*wp = htons(M68K_NOP);
+	if (root) {
+		*wp++ = htons(0x2f00); // move.l d0,-(sp)
+		*wp++ = htons(0x203c); // move.l #root,d0
+		*wp++ = htons(root >> 16);
+		*wp++ = htons(root & 0xffff);
+		*wp++ = htons(0x4e7b); *wp++ = htons(0x0807); // movec d0,srp
+		*wp++ = htons(0x4e7b); *wp++ = htons(0x0806); // movec d0,urp
+		*wp++ = htons(0xf518); // pflusha
+		*wp++ = htons(0x203c); // move.l #$8000,d0 (enable, 4 KiB pages)
+		*wp++ = 0;
+		*wp++ = htons(0x8000);
+		*wp++ = htons(0x4e7b); *wp++ = htons(0x0003); // movec d0,tc
+		*wp++ = htons(0x201f); // move.l (sp)+,d0
+	}
+	while (wp < (uint16 *)(ROMBaseHost + 0xe4))
+		*wp++ = htons(M68K_NOP);
 
 	// Fake CPU type test
 	wp = (uint16 *)(ROMBaseHost + 0x7c0);
@@ -1771,7 +1772,7 @@ static bool patch_rom_32(void)
 		*bp = 0x60;						// bra
 	}
 
-	// Patch InitMMU (don't init MMU)
+	// Patch InitMMU (skip Apple's tables for the physical Quadra)
 	static const uint8 init_mmu3_dat[] = {0x0c, 0x2e, 0x00, 0x01, 0xff, 0xe6, 0x66, 0x0c, 0x4c, 0xed, 0x03, 0x87, 0xff, 0xe8};
 	if (ROMSize <= 0x80000) {
 		if ((base = find_rom_data(0x4000, 0x50000, init_mmu3_dat, sizeof(init_mmu3_dat))) == 0) return false;
@@ -2122,8 +2123,8 @@ static bool patch_rom_32(void)
 		*wp = htons(M68K_RTS);
 	}
 
-	// Don't use PTEST instruction on 68040/060
-	if (ROMSize > 0x80000) {
+	// Keep the original BlockMove and SANE PTEST paths with active translation.
+	if (ROMSize > 0x80000 && !root) {
 
 		// BlockMove()
 		static const uint8 bmove_dat[] = {0x20, 0x5f, 0x22, 0x5f, 0x0c, 0x38, 0x00, 0x04, 0x01, 0x2f};
@@ -2308,9 +2309,13 @@ static bool patch_rom_32(void)
 	return true;
 }
 
-// Original PatchROM implementation for UAE backend (deprecated)
-static bool PatchROM_UAE(void)
+bool m68k::PatchROM(uint32 root)
 {
+	// Test ROMs have no Mac boot code to patch.
+	if (::ROMSize <= 65536) {
+		fprintf(stderr, "[PatchROM] Detected test ROM (size %d), skipping patches\n", ::ROMSize);
+		return true;
+	}
 
 	// Print some information about the ROM
 	if (PrintROMInfo)
@@ -2327,7 +2332,7 @@ static bool PatchROM_UAE(void)
 				return false;
 			break;
 		case ROM_VERSION_32:
-			if (!patch_rom_32())
+			if (!patch_rom_32(root))
 				return false;
 			break;
 		default:
@@ -2349,20 +2354,4 @@ static bool PatchROM_UAE(void)
 	// Clear caches as we loaded and patched code
 	FlushCodeCache(ROMBaseHost, ROMSize);
 	return true;
-}
-
-// ========================================
-// Main PatchROM Dispatcher
-// ========================================
-// Selects the appropriate PatchROM implementation based on CPU backend
-bool m68k::PatchROM(void)
-{
-	// Check if this is a test ROM (very small size)
-	if (::ROMSize <= 65536) {
-		// Test ROM - skip patching
-		fprintf(stderr, "[PatchROM] Detected test ROM (size %d), skipping patches\n", ::ROMSize);
-		return true;
-	}
-
-	return PatchROM_UAE();
 }
