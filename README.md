@@ -4,6 +4,19 @@
 desktop window, without a Mac ROM.** Start with the included System and
 launcher, or supply an Apple System Folder to use the Finder.
 
+## [▶ Launch System 7.5.3 with Finder in your browser](https://sirmick.github.io/mac-phoenix/?finder)
+
+Double-click **MacPhoenix** on the desktop to explore the apps and games.
+Toggle **HiDPI** to see Executor redraw Finder’s menus and labels at 2×.
+
+[![System 7.5.3 running in MacPhoenix with the apps disk open. Click to launch Finder.](executor/docs/showcase/finder-753-demo.png)](https://sirmick.github.io/mac-phoenix/?finder)
+
+Your browser downloads the 100 MiB [System 7.5.3 disk](https://github.com/mihaip/infinite-mac/blob/d7bb2575f69eacf02f26bf67838f975e1bde7840/Images/System%207.5.3%20HD.dsk)
+directly from [Infinite Mac](https://infinitemac.org/). Changes stay in this browser.
+Choose **Special → Shut Down** before closing the tab.
+
+**[Try Executor Classic without an Apple disk](https://sirmick.github.io/mac-phoenix/?classic)** · [Download Classic for offline use](https://github.com/sirmick/mac-phoenix/releases/download/demo-808506085/MacPhoenix-Site.zip) (11 MB)
+
 **[Build for the browser (WebAssembly)](executor/web/README.md)**
  · **[Build the desktop app (Qt 6)](executor/frontends/desktop/README.md)**
  · **[Run a ROM-based Mac](src/README.md)**
@@ -12,9 +25,7 @@ launcher, or supply an Apple System Folder to use the Finder.
 
 ## Try Executor
 
-**[Launch the browser demo](https://sirmick.github.io/mac-phoenix/)** · [Download the offline ZIP](https://github.com/sirmick/mac-phoenix/releases/download/demo-808506085/MacPhoenix-Site.zip) (11 MB)
-
-Try Note Pad, NIH Image, GNU Chess and GNU Go on Executor’s own System.
+[Executor Classic](https://sirmick.github.io/mac-phoenix/?classic) includes Note Pad, NIH Image, GNU Chess and GNU Go on Executor’s own System.
 No Mac ROM or extra disk image required. Changes stay in your browser
 profile. Use **Disks → Download** to keep a copy.
 
