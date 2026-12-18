@@ -48,7 +48,7 @@ const KNOWN = {
 };
 function game(name, app, system, start) {
     const known = KNOWN[name];
-    return { name, app, systems: [system], known, smoke: name !== 'SimTower',
+    return { name, app, systems: [system], known, smoke: name !== 'SimTower' && name !== 'Glider PRO™',
              use: (t) => known ? t.stopsAt(known) : t.play(start) };
 }
 // Photoshop (4.0, 5.5): File > New (its dialog, titled New: any other dialog
@@ -957,6 +957,26 @@ const t = {
             throw new Error('still the title screen');
         if (start.length && changed(menu, then) < 0.05)
             throw new Error('the game never started');
+        if (current === 'Glider PRO™') {
+            // Slumberland starts in Welcome. GetKeys needs virtual Right
+            // ($7C), not the raw ADB code ($3C, virtual right Shift).
+            await t.until(async () => (await t.drawn()).includes('Welcome…'),
+                          10000, 'Slumberland did not start in Welcome');
+            await page.keyboard.down('ArrowRight');
+            try {
+                // The game can poll GetKeys without servicing a drawn-text
+                // request. Watch the framebuffer while the key is held.
+                await t.until(async () => changed(then, await sample()) > 0.35,
+                              10000, 'no room transition on Right');
+            } finally {
+                await page.keyboard.up('ArrowRight');
+            }
+            await shot('next-room');
+            await t.until(async () => {
+                const text = await t.drawn();
+                return text.includes('Come As You Are') || text.includes('Koo-Koo');
+            }, 20000, 'no destination room title after Right');
+        }
         if (current === 'SimTower') {
             // New Tower has $2,000,000 (drawn in hundreds). Drag out
             // a lobby on the ground floor and check the debit.

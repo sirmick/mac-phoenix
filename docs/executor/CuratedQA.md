@@ -52,6 +52,35 @@ that the second level starts. In Escape Velocity buy ten tons of food
 on Levo at 120 each, leave, quit and relaunch. The pilot retained the
 cargo and 8,800 credits. Selling on Levo restored 10,000 credits.
 
+### Second game pass on 7.6.1
+
+**Warcraft II v.1.22.** The curated disk has the application and data.
+Single Player needs the CD. Use [macfetch](../MacFetch.md) to search
+for `Warcraft_II.toast` and fetch the exact archive `Warcraft_II.toast_.sit` (MD5
+`fa362de4b5d66550c40797e5d7ae628b`). Extract with unar and add
+`--cdrom "Warcraft II.toast"` to the Qt launch. Check for the volume
+Warcraft II CD. In the human campaign at Hillsbrad, have a peasant
+build a farm. Save via the game menu, restart with the CD, then Load
+from the game menu. Snowfarm restored the new farm at 400/400 with
+500 gold and 750 lumber. The regular Chromium smoke check uses no CD.
+
+**Glider PRO and Prince of Persia.** Qt and the web tab passed raw ADB
+codes straight to the Event Manager. Right Arrow ($3C) acted as right
+Shift, leaving GetKeys without the virtual Right bit ($7C). The Phoenix
+child already translated these codes. All three now translate once in
+`executor_host::key`. The guest keyboard test compares the four arrow
+characters on the Quadra and Executor. In Slumberland, holding Right
+moved the glider from Welcome to Come As You Are. Chromium M1 checks the
+room title and also accepts Koo-Koo if the glider has moved on. In Prince
+of Persia, run right to the lower ledge, then back left through the loose
+floor. The next room showed two health points out of three.
+
+**Monkey Island.** Enter the Scumm Bar, wait for the cook to leave the
+kitchen and pick up the meat from the table. Save with Game > Save,
+restart Qt and use Game > Open. Galley restored the kitchen and the
+meat in inventory. Chromium checked startup for this game and Prince
+of Persia.
+
 ## 18 December follow-up
 
 **HyperCard stack persistence fixed on 7.6.1.** Create a stack, add a

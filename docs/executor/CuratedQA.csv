@@ -6,10 +6,10 @@ Rank,Title,Disk,In launch list,Launch 7.6.1,Launch 8.6,M1 7.6.1,M1 8.6,Current r
 5,SimTower,games-68k.img,yes,PASS,,PASS,,PASS,7.6.1,7.6.1,"Built a lobby and reopened Skyline after restarting Qt. The lobby and $1,838,000 remained and the calendar advanced to the weekend. Chromium checked the lobby debit.",Build an elevator and verify tenants after reload.
 6,Lemmings,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Rescued at least eight of ten on Just Dig! and entered the second level. Chromium smoke only.,Check the level code after relaunch.
 7,Escape Velocity,games-ppc.img,yes,,PASS,,SMOKE,PASS,8.6,8.6,"Bought ten tons of food. Reopened the pilot with ten tons and 8,800 credits after restart. Sold for a balance of 10,000. Chromium smoke only.",Trade between two systems.
-8,Warcraft II v.1.22,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Build a farm and resume a saved scenario
-9,Glider PRO™,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Start a house and navigate between rooms
-10,Prince of Persia,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Complete the first room and verify health after a fall
-11,Monkey Island,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Pick up an item then save and restore the inventory
+8,Warcraft II v.1.22,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,"With the CD mounted, built a farm at Hillsbrad and reloaded Snowfarm with 400/400 health, 500 gold and 750 lumber. Chromium smoke only.",Reload after building the barracks.
+9,Glider PRO™,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Right Arrow moved the glider from Welcome to Come As You Are in Slumberland. Chromium also checked room navigation.,Check saved house progress after relaunch.
+10,Prince of Persia,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Crossed into the lower room on level 1. The fall reduced health from three to two. Chromium smoke only.,Reach the sword and verify combat controls.
+11,Monkey Island,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Picked up the meat in the kitchen and reopened Galley after restarting Qt. The meat remained in inventory. Chromium smoke only.,Use an inventory item and check the resulting state after reload.
 12,ClarisDraw 1.0v4,productivity.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Move grouped objects and resave a drawing
 13,Corel WordPerfect,productivity.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Reopen styled paragraphs and resave a revision
 14,Microsoft Works 4.0,productivity.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Recalculate a spreadsheet and reopen a chart
