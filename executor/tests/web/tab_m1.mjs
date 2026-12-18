@@ -600,13 +600,14 @@ const TARGETS = {
     'games-ppc.img': [
         ['Marathon v1.2', 'Marathon 1.2 ƒ:Marathon v1.2', [[316, 156]]], ['Marathon 2', 'Marathon 2 ƒ:Marathon 2', [[144, 192]]],
         ['Escape Velocity', 'Escape Velocity 1.0.5 ƒ:Escape Velocity', [[200, 274], 'Enter', 'Enter', [440, 270]]], ['EV Override', 'EV Override 1.0.2 ƒ:EV Override', [[200, 272], 'Enter', 'Enter', [440, 270]]],
-        ['Ares', 'Ares 1.2.0 ƒ:Ares', [[320, 240], 'KeyS', 'Enter']],
+        // Start Tutorial Lesson 1 and dismiss the prologue.
+        ['Ares', 'Ares 1.2.0 ƒ:Ares', [[320, 240], 'KeyS', 'Enter', [320, 240]]],
         ['Bubble Trouble', 'Bubble Trouble 1.0.1 ƒ:Bubble Trouble', [[240, 242]]], ['Barrack', 'Barrack 1.0.4 ƒ:Barrack', [[130, 96]]],
         ['Chiral', 'Chiral 1.0.4 ƒ:Chiral', [[407, 94]]], ['Flashback', 'Flashback 1.0 ƒ:Flashback', ['Enter']],
         ['SimCity 2000® 1.2', 'SimCity 2000® Collection ƒ:SimCity 2000® 1.2', ['Enter']],
         ['Wolfenstein 3D™', 'Wolfenstein 3D 1.0.2 ƒ:Wolfenstein 3D™'],
         ['EV Nova', 'EV Nova 1.0.10 ƒ:EV Nova'], ["Ferazel's Wand", "Ferazel's Wand 1.0.3 ƒ:Ferazel's Wand"],
-        ['Slithereens', 'Slithereens 1.0.1 ƒ:Slithereens'], ['Mars Rising', 'Mars Rising 1.0.2 ƒ:Mars Rising', [[465, 86]]],
+        ['Slithereens', 'Slithereens 1.0.1 ƒ:Slithereens', [[420, 305]]], ['Mars Rising', 'Mars Rising 1.0.2 ƒ:Mars Rising', [[465, 86]]],
     ].map(([name, app, start]) => game(name, `Games PPC:${app}`, '8.6', start)).concat([
         { name: 'GameBox', app: 'Games PPC:GameBox Classic 1.2.0 ƒ:GameBox', systems: ['8.6'], use: async (t) => {
             // REALbasic: Welcome -> Continue, Choose Profile -> New, a

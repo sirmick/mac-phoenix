@@ -15,6 +15,33 @@ covers only the action and systems in the row. QUEUED means this pass has
 yet to exercise that title. Keep the baseline columns intact when updating
 the current result, systems, observations, next check and rank.
 
+## 18 December arcade and strategy checks
+
+Qt ran these tests at 800×600 on disposable direct HFS overlays with
+keyboard and mouse input. Chromium M1 coverage remains at smoke level.
+
+**Prince of Persia 2 on 7.6.1.** After the window breaks, hold Right
+and Up. The prince left the first room and appeared at the left edge
+of the adjacent tower scene. The jump fell short. Command-N restarted
+the opening. This verifies movement and the room change only.
+
+**Bubble Trouble on 8.6.** Use arrows to position the fish and Space
+to push bubbles. Level 2 started at 2,206 points and level 3 at 5,160.
+A temporary meter in Qt's audio push path measured the left channel
+after resampling to 48 kHz. All 41 one-second intervals from mixer
+seconds 930 through 970 had nonzero samples, including the transitions.
+The host used a null playback device. Listening quality remains untested.
+
+**Ares on 8.6.** Continue past the QuickTime warning, start Tutorial
+Lesson 1 and follow the ship computer prompts. Exercise zoom, steering,
+thrust, warp and both weapons. The results screen confirmed completion
+in 7:27 with two simulated transports destroyed, zero losses and 30 points.
+
+**Slithereens on 8.6.** Turn off Use Input Sprocket, confirm the arrow
+keys in Configure Controls and start a one-player game. The green player
+turned through the maze and the score increased. The high-score screen
+confirmed 4,075 points on level 1. Level 2 remains unverified.
+
 ## 18 December game saves on System 7.6.1
 
 Each Qt test used an independent direct HFS overlay and a new process

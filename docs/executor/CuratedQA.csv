@@ -25,10 +25,10 @@ Rank,Title,Disk,In launch list,Launch 7.6.1,Launch 8.6,M1 7.6.1,M1 8.6,Current r
 24,Master of Orion,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,"Colonized Astra, saved in 2304, reloaded and advanced to 2305. Chromium verified the first turn.",Reopen a colony after changing production.
 25,SimAnt™ Color,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Expanded the black nest and resumed Burrow with the same tunnels. Chromium opened Quick Game status.,Check a second save after the colony expands further.
 26,SimEarth Color,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Reef restored the Aquarium terrain and time advanced to 35.5 million years. Chromium checked the world clock.,Save manual changes to terrain and reopen.
-27,Prince of Persia 2,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Verify movement and transitions between rooms
-28,Bubble Trouble,games-ppc.img,yes,,PASS,,SMOKE,QUEUED,,,,Complete a level and verify score and audio
-29,Ares,games-ppc.img,yes,,PASS,,SMOKE,QUEUED,,,,Issue orders and finish a training mission
-30,Slithereens,games-ppc.img,yes,,XPASS,,SMOKE,QUEUED,,,,Verify controls and progression through a level
+27,Prince of Persia 2,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Ran and jumped from the palace roof into the adjacent tower view. The jump ended in a fall. Restarted the opening sequence.,Get past the guard to the left and land on the next roof.
+28,Bubble Trouble,games-ppc.img,yes,,PASS,,SMOKE,PASS,8.6,8.6,"Cleared levels 1 and 2. Level 3 started at 5,160 points. The mixer produced nonzero audio throughout the measured interval.",Check music and effects separately on a playback device.
+29,Ares,games-ppc.img,yes,,PASS,,SMOKE,PASS,8.6,8.6,"Completed Tutorial Lesson 1 with two simulated transports destroyed, no losses and 30 points.",Complete the targeting and autopilot lesson.
+30,Slithereens,games-ppc.img,yes,,XPASS,,SMOKE,PASS,8.6,8.6,"Steered on level 1 and reached 4,075 points, confirmed by the high-score screen.",Clear the first level and check the next maze.
 31,MPW Shell,development.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Build and run a small MPW tool from saved source
 32,THINK Project Manager,development.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Edit and rebuild a project after relaunch
 33,THINK Pascal 4.5,development.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Compile and run then correct a deliberate syntax error
