@@ -1,5 +1,37 @@
 # MacPhoenix demo disk
 
+## Public browser demos
+
+[Finder](https://sirmick.github.io/mac-phoenix/?finder) starts System 7.5.3.
+Open **MacPhoenix** for the applications and games. The browser fetches the
+[100 MiB system disk from Infinite Mac](https://github.com/mihaip/infinite-mac/blob/d7bb2575f69eacf02f26bf67838f975e1bde7840/Images/System%207.5.3%20HD.dsk)
+and checks its SHA-256 against `library.json`. The demo ZIP contains no
+Apple system disk. Choose **Special → Shut Down** before closing Finder.
+
+[Classic](https://sirmick.github.io/mac-phoenix/?classic) boots Executor’s
+own System. Each edition needs its own apps disk. When we shared one,
+Finder’s changes prevented Classic from booting. Saves follow the disk
+digest and browser origin. Export them with **Disks → Download** before
+clearing site data or changing the base image.
+
+### Release handoff · 18 December 2026
+
+The [Pages workflow](../../.github/workflows/demo.yml) verifies and deploys
+[demo-ac410acd2](https://github.com/sirmick/mac-phoenix/releases/tag/demo-ac410acd2).
+The merge into main and subsequent cache fix did not redeploy Pages.
+The release includes the Shared Library Manager fix that lets the unmodified
+disk boot. Chromium launched both editions in one profile. At 1.5 device
+pixel ratio, Auto chose 1116×540 and HiDPI displayed 2232×1080 device pixels.
+
+On main, all 62 browser checks passed across runs. The 7.6.1 Photoshop
+save test needs the [updated QuickTime image](../../docs/executor/CuratedQA.md#reproduce).
+The separate PowerPC ROM test timed out after `tcp_nonblocking` on repeated
+runs ([issue 66](../../docs/executor/STRAGGLERS.md)). Resume with
+`ctest --test-dir build -R '^ot_retro68_ppc_rom_761$' -V` and compare
+the async TCP callback with the passing 9.0.4 ROM run.
+
+## Locally assembled editions
+
 The private **Finder showcase** runs System 7.5.3. Double-click **Start Here**
 at the upper left to open the desk. Close the window or press Command-Q
 to return to Finder. SimpleText replaces Files on the Apps page.
