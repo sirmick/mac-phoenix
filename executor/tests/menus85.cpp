@@ -173,3 +173,30 @@ TEST(Menus85, HierarchicalMenuListHeader)
     DisposeMenu(file);
     DisposeMenu(sub);
 }
+
+TEST(Menus85, ShortcutNeedsAPathToTheMenuBar)
+{
+    MenuHandle sub = NewMenu(251, (StringPtr)"\3Sub");
+    AppendMenu(sub, (StringPtr)"\4Quit");
+    SetItemCmd(sub, 1, 'Q');
+    InsertMenu(sub, -1);
+    EXPECT_EQ(0, MenuKey('q'));
+
+    MenuHandle parent = NewMenu(250, (StringPtr)"\4File");
+    AppendMenu(parent, (StringPtr)"\4More");
+    SetItemCmd(parent, 1, 0x1b);
+    SetItemMark(parent, 1, 251);
+    InsertMenu(parent, 0);
+    EXPECT_EQ((251 << 16) | 1, MenuKey('q'));
+    DeleteMenu(250);
+
+    InsertMenu(parent, -1);
+    AppendMenu(sub, (StringPtr)"\4Loop");
+    SetItemCmd(sub, 2, 0x1b);
+    SetItemMark(sub, 2, 250);
+    EXPECT_EQ(0, MenuKey('q'));
+    DeleteMenu(250);
+    DeleteMenu(251);
+    DisposeMenu(parent);
+    DisposeMenu(sub);
+}

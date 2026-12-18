@@ -1582,56 +1582,40 @@ void Executor::C_FlashMenuBar(INTEGER mid)
     MBDFCALL(mbHilite, 0, l);
 }
 
+// An application can leave submenus installed while their parent is
+// absent (Marathon 2 during play). Only a path to the menu bar can flash.
 static Boolean findroot(INTEGER menuid, INTEGER *root_unswp)
 {
-    INTEGER loopcount, i, maxi;
-    enum
-    {
-        noparent,
-        hierparent,
-        nonhierparent
-    } partype;
     startendpairs mps;
-    muelem *mp, *mpend;
-    MenuHandle mh;
-    unsigned char *p;
-    mextp mxp;
-    INTEGER mitem;
-
     initpairs(mps);
-    maxi = mps[(int)hier].endp - mps[(int)nonhier].startp; /* upper bound */
-    for(partype = hierparent, loopcount = 0;
-        partype == hierparent && loopcount < maxi; loopcount++)
+    auto remaining = mps[hier].endp - mps[hier].startp;
+    while(remaining-- > 0) // also bounds cycles among submenus
     {
-        for(i = (int)nonhier; i <= (int)hier; i++)
+        bool found = false;
+        for(int i = nonhier; i <= hier && !found; ++i)
         {
-            for(mp = mps[i].startp, mpend = mps[i].endp; mp != mpend; mp++)
+            for(auto mp = mps[i].startp; mp != mps[i].endp && !found; ++mp)
             {
-                mh = mp->muhandle;
-                p = (unsigned char *)*mh + SIZEOFMINFO + *(char *)((*mh)->menuData);
-                mitem = 1;
-                while(*p != 0)
+                MenuHandle mh = mp->muhandle;
+                auto p = (unsigned char *)*mh + SIZEOFMINFO + *(unsigned char *)(*mh)->menuData;
+                for(; *p; p += *p + SIZEOFMEXT)
                 {
-                    mxp = (mextp)(p + *p + 1);
-                    if(mxp->mkeyeq == 0x1B && mxp->mmarker == menuid)
+                    auto mxp = (mextp)(p + *p + 1);
+                    if(mxp->mkeyeq != 0x1B || mxp->mmarker != menuid)
+                        continue;
+                    menuid = (*mh)->menuID;
+                    if(i == nonhier)
                     {
-                        menuid = (*mh)->menuID;
-                        partype = i == (int)hier ? hierparent : nonhierparent;
-                        goto out;
+                        *root_unswp = menuid;
+                        return true;
                     }
-                    mitem++;
-                    p += *p + SIZEOFMEXT;
+                    found = true;
+                    break;
                 }
             }
         }
-    out:;
-    }
-    if(loopcount == maxi)
-        gui_assert(0); /* should be SysError */
-    if(partype == nonhierparent)
-    {
-        *root_unswp = menuid;
-        /*-->*/ return true;
+        if(!found)
+            return false;
     }
     return false;
 }
