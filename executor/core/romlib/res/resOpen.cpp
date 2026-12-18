@@ -29,7 +29,7 @@ Executor::HCreateResFile_helper(INTEGER vrefnum, LONGINT parid, ConstStringPtr n
 {
     INTEGER f;
     LONGINT lc;
-    empty_resource_template_t buf;
+    empty_resource_template_t buf = {};
 
     ROMlib_setreserr(HCreate(vrefnum, parid, name, creator, type)); /* ????
 								       might

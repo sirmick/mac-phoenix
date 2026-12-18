@@ -496,7 +496,6 @@ void Executor::C_UpdateResFile(INTEGER rn)
     INTEGER i, j;
     typref *tr;
     resref *rr;
-    Boolean needtowalk;
     fcbrec *fp;
     OSErr err;
     IOParam iopb;
@@ -524,15 +523,12 @@ void Executor::C_UpdateResFile(INTEGER rn)
     }
     if(err == noErr && (fp->fcflags & fcwriteperm))
     {
-        needtowalk = true;
-        if((*map)->resfatr & mapCompact)
-        {
+        const bool compact = (*map)->resfatr & mapCompact;
+        if(compact)
             compactdata(map);
-            needtowalk = false;
-        }
         if((*map)->resfatr & mapChanged)
         {
-            if(needtowalk)
+            if(!compact)
             {
                 WALKTANDR(map, i, tr, j, rr)
                 writeResourceInternal(map, rr);
@@ -540,9 +536,18 @@ void Executor::C_UpdateResFile(INTEGER rn)
                     return;
                 EWALKTANDR(tr, rr)
             }
-            ROMlib_setreserr(writemap(map));
-            if(LM(ResErr) != noErr)
+            err = writemap(map);
+            // ResEdit checks that the fork ends at the compacted map.
+            // Only discard the old tail after the new map is on disk.
+            if(err == noErr && compact)
+                err = SetEOF((*map)->resfn, (*map)->rh.rmapoff + (*map)->rh.maplen);
+            if(err != noErr)
+            {
+                if(compact)
+                    (*map)->resfatr |= mapChanged | mapCompact;
+                ROMlib_setreserr(err);
                 return;
+            }
         }
         iopb.ioRefNum = (*map)->resfn;
         PBFlushFile((ParmBlkPtr)&iopb, false);
