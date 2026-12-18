@@ -13,10 +13,10 @@ Rank,Title,Disk,In launch list,Launch 7.6.1,Launch 8.6,M1 7.6.1,M1 8.6,Current r
 12,ClarisDraw 1.0v4,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1 + 8.6,Moved a grouped rectangle and ellipse. After restart one click selected both and Ungroup was available.,Ungroup and edit just one shape before resaving.
 13,Corel WordPerfect,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1 + 8.6,"Reopened bold and italic paragraphs, added a revision and verified text and styles after restart.",Print a document with mixed styles.
 14,Microsoft Works 4.0,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1 + 8.6,Recalculated 30 to 43 and reopened Totals with its chart and numeric labels. Chromium also verifies the chart scale.,Change a source cell in a reopened sheet and check the linked chart.
-15,ResEdit,development.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Edit a duplicate resource and verify its bytes after relaunch
-16,CodeWarrior IDE 3.2,development.img,yes,XFAIL,PASS,PASS,PASS,QUEUED,,,,Build a project and rerun after editing its source
-17,Adobe® Photoshop® 5.5,creative-8.img,yes,,PASS,,PASS,QUEUED,,,,Save a masked layer and reopen it on 8.6
-18,Adobe Illustrator® 6.0,creative.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Edit a Bezier path and reopen the artwork
+15,ResEdit,development.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1 + 8.6,Duplicated STR 128 and shortened 129. Reopened without a damage warning and read both payloads from the resource fork.,Remove a named resource and verify the map and remaining names.
+16,CodeWarrior IDE 3.2,development.img,yes,XFAIL,PASS,PASS,PASS,PASS,7.6.1 + 8.6,7.6.1 + 8.6,"Built and ran a 68K console project, edited HelloWorld.c and rebuilt. Both systems printed Greetings World.",Reopen the project and build a PowerPC target.
+17,Adobe® Photoshop® 5.5,creative-8.img,yes,,PASS,,PASS,PASS,8.6,8.6,Reopened a layered PSD and disabled and enabled its selection mask. Verified the mask channel in the saved file.,Edit the mask after reopening and overwrite the PSD.
+18,Adobe Illustrator® 6.0,creative.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1 + 8.6,Moved a Bézier anchor and reopened Arch. Verified the edited control points in the saved artwork.,Edit a handle independently and verify the tangent after reopening.
 19,Adobe® PageMaker® 6.5,creative-8.img,yes,,PASS,,PASS,QUEUED,,,,Place an image and reopen the publication with its links
 20,FreeHand 5.5,creative.img,yes,PASS,PASS,PASS,PASS,QUEUED,,,,Group and transform shapes then reopen the drawing
 21,Adobe Illustrator® 8.0,creative-8.img,yes,,PASS,,PASS,QUEUED,,,,Reopen a document with paths and text

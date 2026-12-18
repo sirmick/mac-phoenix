@@ -15,6 +15,42 @@ covers only the action and systems in the row. QUEUED means this pass has
 yet to exercise that title. Keep the baseline columns intact when updating
 the current result, systems, observations, next check and rank.
 
+## 18 December development and artwork checks
+
+These Qt runs used direct HFS and disposable overlays. The application
+checks below go further than the Chromium M1 runs, which create and save
+documents or compile the unmodified stationery.
+
+**ResEdit 2.1.3 on 7.6.1.** Duplicate STR 128, save a longer value in 129,
+then shorten it. ResEdit warned that the file was damaged even though both
+strings were intact. Executor compacted the data and moved the map but
+left the old tail. A Quadra 650 probe measured 352 bytes before and after
+shortening in place, 343 after compaction and 319 after removing 129.
+Executor now matches each length. The Qt document also has a one-byte
+name list. Its 344-byte fork ended at the map and contained the Pascal
+strings Original and Revised. Both reopened without repair.
+
+**CodeWarrior Pro 4.** Use PowerPC on both 7.6.1 and 8.6. Create a
+Standard Console C 68K project, Make and Run, then change Hello to
+Greetings in HelloWorld.c and repeat. Both consoles printed the new
+message. On 8.6 the project save dialog previously stalled when Qt
+mounted Development first. Navigation Services called FindFolder for the
+desktop on volume −1, got fnfErr and continued with an invalid name.
+Qt now mounts the startup image first during direct boot. Application
+disk order and startup volume identification by image are unchanged.
+
+**Photoshop 5.5 on 8.6.** Draw an X on a transparent layer, select the
+left half and choose Layer > Add Layer Mask > Reveal Selection. Reopen
+after restart. Shift-clicking the mask restored the X and clicking again
+with Shift hid its right half. The saved PSD contained two layers and a
+separate mask channel (−2).
+
+**Illustrator 6 on 7.6.1.** Drag three anchors with the pen, close the
+path and move the top anchor with Direct Selection. The reopened artwork
+retained the new curve. Its saved path included the edited endpoint
+(324, 531). Chromium M1 now reads the toolbox and document from a single
+window list so a Finder event between requests cannot replace either.
+
 ## 18 December productivity workflows
 
 Qt used System 7.6.1, 800×600, 128 MiB and separate direct HFS overlays.

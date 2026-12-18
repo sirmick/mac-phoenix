@@ -285,12 +285,16 @@ const TARGETS = {
             // Untitled art 1 opens at launch; the rectangle tool (the
             // toolbox's sixth row, second column) dragged across it, Save As.
             // On the Quadra the toolbox's content is 49x241 at the left.
-            await t.until(async () => (await t.windows()).some((w) => /^Untitled art/.test(w.title)), 60000, 'no Untitled art');
-            const tools = (await t.windows()).find((w) => w.title === '' && w.rect[2] - w.rect[0] > 200 && w.rect[3] - w.rect[1] < 70);
-            if (!tools)
-                throw new Error('no toolbox');
-            const w = (await t.windows()).find((x) => /^Untitled art/.test(x.title));
-            const [top, left, bottom, right] = w.rect;
+            // A subsequent request may see Finder's windows. Take both
+            // rectangles from the same Illustrator window list.
+            let tools, art;
+            await t.until(async () => {
+                const windows = await t.windows();
+                art = windows.find(w => /^Untitled art/.test(w.title));
+                tools = windows.find(w => w.title === '' && w.rect[2] - w.rect[0] > 200 && w.rect[3] - w.rect[1] < 70);
+                return art && tools;
+            }, 60000, 'no Untitled art with toolbox');
+            const [top, left] = art.rect;
             const before = await sample();
             await t.click(tools.rect[1] + 36, tools.rect[0] + 98);
             await t.pause(500);
