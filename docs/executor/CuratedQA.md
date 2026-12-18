@@ -1,3 +1,49 @@
+# Executor compatibility queue, 17–18 December 2026
+
+[CuratedQA.csv](CuratedQA.csv) tracks one row per title on the curated
+disks. The 55 launch entries and 66 M1 targets overlap by 46 titles.
+All 75 names were checked against their HFS catalogs. The System 7.5.3
+demo already covered BBEdit Lite 4.1 and Bolo, so those two have no rank.
+
+Rank is the next testing or repair priority. Data loss comes first, then
+crashes, common document workflows and games with little coverage.
+Media-dependent tests and recently verified workflows come later.
+The Launch and M1 columns preserve the 16 December Chromium audit below.
+An empty cell means no result in that suite. XPASS and XFAIL record
+unexpected success and expected failure respectively. Current result
+covers only the action and systems in the row. QUEUED means this pass has
+yet to exercise that title. Keep the baseline columns intact when updating
+the current result, systems, observations, next check and rank.
+
+## First seven workflows
+
+Tested at 0fc09a54f using Qt at 800×600, scale 2, with fresh direct HFS
+overlays, the selected disk's additions and 128 MiB RAM. The ClarisWorks
+Chromium checks used local browser storage. Canvas 8.6 also reproduced
+in the browser M1 test. Use disposable files for overwrite tests.
+
+1. **ClarisWorks 4.0v4 loses data.** Save a word processing document on
+   Productivity, close it, reopen it, append a second line, save, close
+   and reopen. Qt and Chromium reported “Unexpected end of file” on both
+   7.6.1 and 8.6. In Qt both files had zero-byte data forks and 462-byte
+   resource forks. On 7.6.1 this also happened without the intermediate
+   close. The trace shows FSpExchangeFiles returning noErr. Compare the
+   temporary file and destination forks before and after that call.
+   **Save As with a fresh name** preserved both revisions in the 7.6.1
+   Qt control. AppleWorks 5.0.3 and Excel 4.0 both retained edits on 7.6.1.
+2. **Canvas 5.0.2 crashes on Save on 8.6.** Draw a rectangle and save
+   with the defaults. Both stacks lead from NewGWorld through NewGDevice
+   to NewPixMap. In Qt, clearing only **Use Preview Icon** allowed the
+   document to reopen. Clearing only **Create Preview** still crashed.
+   On 7.6.1, disabling both let the drawing reopen under a garbled name.
+3. **Avara aborts on 7.6.1.** Click Not Yet at the shareware notice.
+   Native Qt confirmed the earlier PPCDispatch failure below.
+
+Kid Pix and Maelstrom passed their specific Qt exercises. The CSV records
+what was checked and what remains, including save replacement in Kid Pix.
+
+---
+
 # Executor curated library audit, 16 December 2026
 
 Chromium on Linux, Release WASM with Skia, based on 97c822b8 with the
