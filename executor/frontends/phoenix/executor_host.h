@@ -88,7 +88,7 @@ int run(const Config& config);
 void mouse_moved(int x, int y);
 void mouse_moved_relative(int dx, int dy);
 void mouse_button(bool down);
-void key(bool down, uint8_t mac_keycode);
+void key(bool down, uint8_t adb_code);
 // The scroll wheel, lines (right and down positive): the front window's
 // scroll bar under the pointer clicked (osevent/wheel.cpp).
 void wheel(int dh, int dv);

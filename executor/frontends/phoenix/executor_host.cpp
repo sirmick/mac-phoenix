@@ -222,10 +222,29 @@ void mouse_button(bool down)
         s->mouseButtonEvent(down, PhoenixVideoDriver::cursorX, PhoenixVideoDriver::cursorY);
 }
 
-void key(bool down, uint8_t mac_keycode)
+// All frontends send raw ADB codes. Executor's KeyMap and KeyTranslate
+// need the virtual codes normally produced by the ROM keyboard driver.
+// In particular, GetKeys in Glider PRO looks for the arrows at $7B–$7E.
+static uint8_t adb_to_virtual(uint8_t code)
+{
+    switch(code)
+    {
+        case 0x36: return 0x3B;   /* Control */
+        case 0x3B: return 0x7B;   /* left arrow */
+        case 0x3C: return 0x7C;   /* right arrow */
+        case 0x3D: return 0x7D;   /* down arrow */
+        case 0x3E: return 0x7E;   /* up arrow */
+        case 0x7B: return 0x3C;   /* right Shift */
+        case 0x7C: return 0x3D;   /* right Option */
+        case 0x7D: return 0x3E;   /* right Control */
+        default: return code;
+    }
+}
+
+void key(bool down, uint8_t adb_code)
 {
     if(auto *s = sink())
-        s->keyboardEvent(down, mac_keycode);
+        s->keyboardEvent(down, adb_to_virtual(adb_code));
 }
 
 void wheel(int dh, int dv)

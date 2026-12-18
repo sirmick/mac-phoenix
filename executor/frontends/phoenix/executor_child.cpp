@@ -217,28 +217,7 @@ void install_crash_snapshot()
     sigaction(SIGBUS, &sa, &prev_bus);
 }
 
-/* mac-phoenix sends ADB raw key codes (client.js, /api/keypress: what the
-   ROM machines' keyboard driver takes); Executor's events and KeyMap hold
-   virtual key codes, which the ROM's 'KMAP' makes of them: the arrows,
-   Control and the right-hand modifiers differ (Glider PRO's GetKeys never
-   saw the arrows) */
-static uint8_t adb_to_virtual(uint8_t code)
-{
-    switch(code)
-    {
-        case 0x36: return 0x3B;   /* Control */
-        case 0x3B: return 0x7B;   /* left arrow */
-        case 0x3C: return 0x7C;   /* right arrow */
-        case 0x3D: return 0x7D;   /* down arrow */
-        case 0x3E: return 0x7E;   /* up arrow */
-        case 0x7B: return 0x3C;   /* right Shift */
-        case 0x7C: return 0x3D;   /* right Option */
-        case 0x7D: return 0x3E;   /* right Control */
-        default: return code;
-    }
-}
-
-void hook_key(int down, uint8_t code) { executor_host::key(down != 0, adb_to_virtual(code)); }
+void hook_key(int down, uint8_t code) { executor_host::key(down != 0, code); }
 void hook_abs(int x, int y) { executor_host::mouse_moved(x, y); }
 void hook_rel(int dx, int dy) { executor_host::mouse_moved_relative(dx, dy); }
 void hook_button(int button, int down)
