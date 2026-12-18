@@ -510,7 +510,7 @@ TEST_F(CPU, ppcTEGetPoint)
     TEHandle te = TENew(&box, &box);
     ASSERT_NE(nullptr, te);
     auto result = ptr_from_longint<GUEST<Point> *>(BASE + 256);
-    ppcCall(*this, "TEGetPoint", { BASE + 256, 0, ptr_to_longint(te) });
+    ppcCall(*this, "TEGetPoint", { BASE + 256, 0, static_cast<uint32_t>(ptr_to_longint(te)) });
     EXPECT_EQ(-2, result->h);
     EXPECT_EQ(7 + (*te)->fontAscent, result->v);
     TEDispose(te);
