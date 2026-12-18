@@ -12,9 +12,14 @@ launcher, or supply an Apple System Folder to use the Finder.
 
 ## Try Executor
 
-**[Download the self-contained browser demo](https://github.com/sirmick/mac-phoenix/releases/download/demo-808506085/MacPhoenix-Site.zip)** (11 MB).
+**[Launch the browser demo](https://sirmick.github.io/mac-phoenix/)** · [Download the offline ZIP](https://github.com/sirmick/mac-phoenix/releases/download/demo-808506085/MacPhoenix-Site.zip) (11 MB)
+
 Try Note Pad, NIH Image, GNU Chess and GNU Go on Executor’s own System.
-No Mac ROM or extra disk image required.
+No Mac ROM or extra disk image required. Changes stay in your browser
+profile. Use **Disks → Download** to keep a copy.
+
+<details>
+<summary>Run the downloaded demo locally</summary>
 
 Extract the ZIP and run this command inside the extracted folder
 (use `py -3` instead of `python3` on Windows).
@@ -24,8 +29,8 @@ python3 -m http.server 8091 --bind 127.0.0.1
 ```
 
 Open [the demo](http://127.0.0.1:8091/) in Chromium or Chrome.
-Your changes stay in that browser profile at that address.
-Use **Disks → Download** to keep a copy.
+
+</details>
 
 The [showcase](executor/SHOWCASE.md) walks through setting up System 7.5.3
 and a disk of 18 freely available applications and games. You can also
