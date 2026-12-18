@@ -289,13 +289,17 @@ class RemoteImage {
             return;
         this.keeping = setTimeout(async () => {
             const fresh = [...this.fresh].filter((c) => this.memory.has(c));
-            const used = [...this.used].filter((c) => this.memory.has(c));
+            // Reads can evict chunks while the IndexedDB write is in flight.
+            const used = new Map();
+            for (const c of this.used) {
+                const chunk = this.memory.get(c);
+                if (chunk) used.set(this.cacheKey(c), chunk.length);
+            }
             this.fresh.clear();
             this.used.clear();
             try {
                 await ChunkCache.put(fresh.map((c) => [this.cacheKey(c), this.memory.get(c)]), 0);
-                await ChunkCache.touch(used.map((c) => this.cacheKey(c)),
-                                       new Map(used.map((c) => [this.cacheKey(c), this.memory.get(c).length])));
+                await ChunkCache.touch(used.keys(), used);
             } finally {
                 this.keeping = null;
                 if (this.fresh.size || this.used.size)
