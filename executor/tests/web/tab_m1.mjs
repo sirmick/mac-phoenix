@@ -84,6 +84,20 @@ async function photoshop(t, doc) {
         throw new Error('nothing drawn');
     await t.saveAs(doc);
     await t.pause(3000);   // (the window repainted, for the last screenshot)
+    if (current === 'Adobe Photoshop® 4.0') {
+        // The Save and Open pop-ups share a menu resource. A stale Save
+        // list previously crashed the guest while building the Open dialog.
+        await t.key('Meta+KeyW');
+        await t.until(async () => !(await t.windows()).some((w) => w.title.startsWith(doc)),
+                      15000, 'document stayed open');
+        await t.key('Meta+KeyO');
+        await t.until(async () => (await t.windows()).some((w) => w.kind === DIALOG_KIND),
+                      15000, 'no Open dialog after Save');
+        await t.type(doc);
+        await t.key('Enter');
+        await t.until(async () => (await t.windows()).some((w) => w.title.startsWith(doc)),
+                      15000, 'saved PSD did not reopen');
+    }
 }
 const TARGETS = {
     'productivity.img': [
@@ -903,6 +917,21 @@ const t = {
         }
         const menu = await sample();
         await shot('menu');
+        if (current === 'Avara') {
+            // Reaching the roster exercises PPCDispatch $0D. Start a local
+            // mission without connecting to another machine.
+            await t.until(async () => (await t.windows()).some(w => w.title === 'New Player'),
+                          10000, 'no New Player window');
+            await t.type('Pilot');
+            await t.click(78, 157); // Training Grounds
+            await t.pause(1100);
+            const roster = await sample();
+            await t.key('Meta+KeyR');
+            // The 3D viewport covers about half the screen. Avara paints
+            // its own status labels, so they may not be in the text feed.
+            await t.until(async () => changed(roster, await sample()) > 0.2,
+                          10000, 'roster never changed to the game view');
+        }
         // A blank name exits SimCity with a custom window (kind 8),
         // which the ordinary alert test cannot see. This is local to
         // the test disk overlay.

@@ -17,18 +17,43 @@ the current result, systems, observations, next check and rank.
 
 ## 18 December follow-up
 
-**Start with HyperCard stack persistence.** On 7.6.1, create a separate
-stack, add a second card, and use the message box to run
-`answer the number of cards`. It returned 2. Quit HyperCard, restart Qt
-with the same overlays and reopen the stack. The same command returned 1.
-Naming the new card before quitting gave the same result. Compare the
-stack on disk to the Quadra before attributing this to the File Manager.
+**HyperCard stack persistence fixed on 7.6.1.** Create a stack, add a
+second card, name it 42, quit and restart. The old build wrote 2 at byte
+44 of the STAK header and a new CARD block at file offset 4928. PBWrite,
+PBFlushFile and close reported success. The committed image still had
+a count of 1 and a FREE block there. The first card was intact.
 
-**Photoshop 4.0 on 7.6.1** opens its file dialog after launch. After
-drawing, saving a PSD, and closing the document, Command-O triggered
-a guest privilege violation at $91460000. This reproduced with a single
-background and with a second layer. FileMaker, Word and SimCity results
-are in the CSV.
+In `hfs/hfsFile.cpp`, PBReadWrite sent the changed sectors to the image
+but in-place writes did not schedule a sync. Allocating space or changing
+the catalog happened to schedule one. A later flush could therefore skip
+the image entirely. Nonempty writes now mark the volume for its next sync.
+The overlay format and flush boundaries are unchanged. The ImageIO test
+overwrites one byte at a time and verifies both explicit flush and close.
+Qt now reads back both CARD blocks and the name of card 2 after restart.
+Chromium with local storage returned 2 after a reload.
+
+**Photoshop 4.0 Open after Save fixed.** The guest privilege violation
+at $91460000 occurred before the Open dialog appeared. The Save popup
+left 17 entries in MENU 10000. Open reused that handle and added 22,
+so CountMItems returned 39. At index 23 the format lookup returned nil
+and the guest made an indirect call through it. The last completed trap,
+SetControlValue, was a clue to the menu, not the faulting instruction.
+
+CloseWindow used to free raw control handles after destroying the window
+regions. That skipped the control definition's disposal message. It now
+calls KillControls while the owner still has a usable port, palette and
+regions. The auxiliary control list returns to its starting state in the
+native test. Qt reopened flat and layered files on 7.6.1. Chromium reopened
+a saved PSD on both 7.6.1 and 8.6. Check custom controls if another program
+regresses on window close.
+
+**Avara local start fixed on 7.6.1.** The 68K glue pops its return address,
+points A0 at two output pointers on the stack, executes `700D A0DD`, then
+removes eight argument bytes and stores the word result. A Quadra probe
+with both outputs initialized to $A5 returned notLoggedInErr (−923) and
+left both untouched. Executor now implements that no-login case, without
+exporting the 68K glue signature to InterfaceLib. Starting Training Grounds
+works locally. This does not implement network login or multiplayer.
 
 **ClarisWorks overwrite fixed.** During a cross-folder exchange HFS
 left open forks pointing at the old parent, so close could fail with
@@ -190,4 +215,4 @@ individual reruns gave the following results.
 - All 28 client unit tests and the standalone Go server tests passed.
 
 The 18 December follow-up above supersedes these historical failures.
-Avara still needs a Quadra trace of the PPCDispatch call.
+For current priorities use the ranked CSV at the top of this file.
