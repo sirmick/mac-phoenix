@@ -15,6 +15,23 @@ covers only the action and systems in the row. QUEUED means this pass has
 yet to exercise that title. Keep the baseline columns intact when updating
 the current result, systems, observations, next check and rank.
 
+## 18 December game saves on System 7.6.1
+
+Each Qt test used an independent direct HFS overlay and a new process
+for the reload. The Chromium M1 checks exercise gameplay separately.
+The December 16 launch and smoke results below remain the baseline.
+
+| Game | Qt save and restart | Chromium M1 |
+|---|---|---|
+| Marathon Infinity | Use Command-Option-click on Begin New Game to select level 32. Save Checkpoint at the starting corridor's pattern buffer. Continue Saved Game restored the same view and the player moved on the map. | Start Ne Cede Malis, hold M to open the automap and press it again to return to the solo view. |
+| Master of Orion | In the Klackon run, send the colony ship to the nearby red star and name the colony Astra. Save Outpost in 2304, reopen and advance to 2305. | Accept the setup defaults and verify Next Turn changes the map title from 2300 to 2301. |
+| SimAnt Color | In Quick Game, let the black nest expand. Pause and save Burrow. Reload and resume to see activity in the tunnels. | Start Quick Game and open the colony status screen with Command-T. Use a local test name if prompted on the disposable disk. |
+| SimEarth Color | Start Aquarium, save Reef at 27.5 million years and reload. The clock continued to 35.5 million years. | Start Aquarium and check for two distinct ages in the World Map title. |
+
+The restored pattern buffer view, nest interior and terrain matched their
+saved screenshot regions pixel for pixel. The Outpost data fork contained
+both the homeworld name Kholdan and the new name Astra.
+
 ## 18 December publishing and illustration checks
 
 Qt used a separate direct HFS overlay for each application at 800×600.

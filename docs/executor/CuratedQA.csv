@@ -21,10 +21,10 @@ Rank,Title,Disk,In launch list,Launch 7.6.1,Launch 8.6,M1 7.6.1,M1 8.6,Current r
 20,FreeHand 5.5,creative.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1 + 8.6,Reopened Orbit after rotating a rectangle and ellipse 30 degrees. Inspector still identified one group.,Ungroup and edit the ellipse before another save.
 21,Adobe Illustrator® 8.0,creative-8.img,yes,,PASS,,PASS,PASS,8.6,8.6,Reopened Horizon with a closed Bézier path and Blue Horizon text. Verified path commands and text runs in the file.,Edit the reopened text and check a second revision.
 22,Aldus Persuasion 3.0,productivity.img,yes,PASS,PASS,PASS,PASS,PASS,7.6.1,7.6.1 + 8.6,Saved Compass and presented North then South in full screen before and after restarting Qt.,Check speaker notes and transitions on 8.6.
-23,Marathon ∞ 1.5,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Play a level and restore a saved game
-24,Master of Orion,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Colonize a planet and reload the next turn
-25,SimAnt™ Color,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Expand a colony and resume a saved game
-26,SimEarth Color,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Advance the simulation and reopen the world
+23,Marathon ∞ 1.5,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Resumed Checkpoint at the level 32 pattern buffer and moved. Chromium toggled the first level automap.,Overwrite a checkpoint and verify the later position.
+24,Master of Orion,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,"Colonized Astra, saved in 2304, reloaded and advanced to 2305. Chromium verified the first turn.",Reopen a colony after changing production.
+25,SimAnt™ Color,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Expanded the black nest and resumed Burrow with the same tunnels. Chromium opened Quick Game status.,Check a second save after the colony expands further.
+26,SimEarth Color,games-68k.img,yes,PASS,,SMOKE,,PASS,7.6.1,7.6.1,Reef restored the Aquarium terrain and time advanced to 35.5 million years. Chromium checked the world clock.,Save manual changes to terrain and reopen.
 27,Prince of Persia 2,games-68k.img,yes,PASS,,SMOKE,,QUEUED,,,,Verify movement and transitions between rooms
 28,Bubble Trouble,games-ppc.img,yes,,PASS,,SMOKE,QUEUED,,,,Complete a level and verify score and audio
 29,Ares,games-ppc.img,yes,,PASS,,SMOKE,QUEUED,,,,Issue orders and finish a training mission

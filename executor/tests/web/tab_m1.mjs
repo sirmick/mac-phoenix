@@ -46,9 +46,12 @@ const KNOWN = {
     'EV Nova': /^Sorry, Nova requires Quicktime 3\.0 or newer\.$/,
     "Ferazel's Wand": /^Please insert the Ferazel's Wand CD and try again\.$/,
 };
+const checkedGames = new Set([
+    'SimTower', 'Glider PRO™', 'Master of Orion', 'SimEarth Color', 'SimAnt™ Color', 'Marathon ∞ 1.5',
+]);
 function game(name, app, system, start) {
     const known = KNOWN[name];
-    return { name, app, systems: [system], known, smoke: name !== 'SimTower' && name !== 'Glider PRO™',
+    return { name, app, systems: [system], known, smoke: !checkedGames.has(name),
              use: (t) => known ? t.stopsAt(known) : t.play(start) };
 }
 // Photoshop (4.0, 5.5): File > New (its dialog, titled New: any other dialog
@@ -583,15 +586,15 @@ const TARGETS = {
         ['Bolo 0.99.7', 'Bolo 0.99.7 ƒ:Bolo 0.99.7'], ['Civilization™', 'Civilization 1.0.6 ƒ:Civilization™', ['Enter']],
         ['Exile v2.0.1', 'Exile 2.0.1 ƒ:Exile v2.0.1'], ['Exile II v2.0.3', 'Exile II 2.0.3 ƒ:Exile II v2.0.3'],
         ['Lemmings', 'Lemmings 1.5.2 ƒ:Lemmings', [[136, 354], [300, 405]]], ['Maelstrom', 'Maelstrom 1.4.2 ƒ:Maelstrom', ['KeyP']],
-        ['Master of Orion', 'Master of Orion ƒ:Master of Orion', [[396, 278]]],
+        ['Master of Orion', 'Master of Orion ƒ:Master of Orion', [[396, 278], 'Enter', 'Enter', 'Enter', 'Enter', 'Enter']],
         ['Pathways Into Darkness', 'Pathways into Darkness 1.1 ƒ:Pathways ƒ:Pathways Into Darkness'],
         ['MacPopulousII', 'Populous II ƒ:MacPopulousII:MacPopulousII', [[186, 240]]], ['Prince of Persia', 'Prince of Persia ƒ:Prince of Persia'],
-        ['SimEarth Color', 'SimEarth 2.0 ƒ:SimEarth Color'], ['SimLife™ Color', 'SimLife 1.0.1 ƒ:SimLife™ Color'],
+        ['SimEarth Color', 'SimEarth 2.0 ƒ:SimEarth Color', ['Meta+KeyN', [118, 253]]], ['SimLife™ Color', 'SimLife 1.0.1 ƒ:SimLife™ Color'],
         ['Spectre 1.1', 'Spectre 1.1 ƒ:Spectre 1.1', [[503, 139], 'KeyP']], ['Swoop', 'Swoop 1.0.2 ƒ:Swoop', ['KeyN']],
         ['Monkey Island', 'The Secret of Monkey Island ƒ:Monkey Island'],
         ['Civilization II', 'Civilization II ƒ:Civilization II', ['Enter', 'Enter']], ['Digital Messiah 2.0', 'Digital Messiah ƒ:Digital Messiah 2.0'],
-        ['Glider PRO™', 'Glider PRO 1.1.2 ƒ:Glider PRO™', ['Meta+KeyN']], ['Marathon ∞ 1.5', 'Marathon Infinity 1.5 ƒ:Marathon ∞ 1.5'],
-        ['Prince of Persia 2', 'Prince of Persia 2 ƒ:Prince of Persia 2'], ['SimAnt™ Color', 'SimAnt ƒ:SimAnt™ Color', [[474, 234]]],
+        ['Glider PRO™', 'Glider PRO 1.1.2 ƒ:Glider PRO™', ['Meta+KeyN']], ['Marathon ∞ 1.5', 'Marathon Infinity 1.5 ƒ:Marathon ∞ 1.5', [[183, 192], 'Enter']],
+        ['Prince of Persia 2', 'Prince of Persia 2 ƒ:Prince of Persia 2'], ['SimAnt™ Color', 'SimAnt ƒ:SimAnt™ Color', [[474, 234], [320, 240], [368, 152]]],
         ['SimTower', 'SimTower 1.2 ƒ:SimTower', [[320, 209]]], ['Warcraft II v.1.22', 'Warcraft II 1.22 ƒ:Warcraft II v.1.22', [[426, 341], 'Escape', 'Escape']],
     ].map(([name, app, start]) => game(name, `Games:${app}`, '7.6.1', start)),
     'games-ppc.img': [
@@ -930,7 +933,10 @@ const t = {
         await t.pause(8000);
         const title = await sample();
         await shot('title');
-        for (let round = 0; round < 4; round++) {
+        // Infinity starts on its main menu. Clicking the middle first
+        // leaves it showing credits instead of starting the solo game.
+        const rounds = current === 'Marathon ∞ 1.5' ? 0 : 4;
+        for (let round = 0; round < rounds; round++) {
             const ws = await t.windows(true);
             const d = ws.find((w) => w.kind === DIALOG_KIND);
             if (failing(d))
@@ -972,6 +978,61 @@ const t = {
             else
                 await t.key(k);
             await t.pause(3000);
+        }
+        if (current === 'Master of Orion') {
+            const year = n => t.until(async () => (await t.windows()).some(w => w.title.endsWith(', ' + n)),
+                                      20000, 'no galaxy map in ' + n);
+            await year(2300);
+            await t.click(564, 416); // Next Turn
+            await year(2301);
+        }
+        if (current === 'SimEarth Color') {
+            // Aquarium's simulated age appears in the World Map title.
+            const ages = new Set();
+            await t.until(async () => {
+                for (const text of await t.drawn())
+                    if (/^World Map : [0-9.]+ Million Years$/.test(text))
+                        ages.add(text);
+                return ages.size > 1;
+            }, 30000, 'the world clock never advanced');
+        }
+        if (current === 'SimAnt™ Color') {
+            const dialog = (await t.windows(true)).find(w => w.kind === DIALOG_KIND);
+            if (dialog && said(dialog).includes('Full Name:')) {
+                // Local test identity on the disposable disk. Cancel quits.
+                await t.type('Executor QA');
+                await t.clickButton('Done');
+                await t.pause(2000);
+                await t.click(320, 215); // dismiss the local name card
+            }
+            await t.pause(2000);
+            await t.shot('nest');
+            await t.key('Meta+KeyT');
+            await t.until(async () => (await t.drawn()).includes('Overall Quick Game Score'),
+                          15000, 'no colony status after Quick Game');
+        }
+        if (current === 'Marathon ∞ 1.5') {
+            // The game polls GetKeys. Hold M long enough to see it, then
+            // verify both transitions. The HUD stays up in the lower third.
+            await t.shot('solo');
+            const view = await sample();
+            const isMap = frame => {
+                if (!frame) return false;
+                const scene = frame.slice(0, frame.length * 2 / 3);
+                return scene.filter(pixel => pixel < 8).length > 0.9 * scene.length;
+            };
+            await page.keyboard.press('KeyM', { delay: 300 });
+            let map;
+            await t.until(async () => {
+                map = await sample();
+                return isMap(map) && changed(view, map) > 0.2;
+            }, 10000, 'automap did not replace the solo view');
+            await t.shot('map');
+            await page.keyboard.press('KeyM', { delay: 300 });
+            await t.until(async () => {
+                const frame = await sample();
+                return !isMap(frame) && changed(map, frame) > 0.2;
+            }, 10000, 'solo view did not return after closing the automap');
         }
         if (city) {
             await t.click(320, 240);
