@@ -86,6 +86,14 @@ static void Long(uint32 data)
 	srom[p++] = data;
 }
 
+// The Slot Manager copies the declared block length, including the length
+// field. Count through Close's RTS or the driver returns into heap data.
+static void FinishDriver(uint32 start)
+{
+	const uint32 length = htonl(p - start);
+	memcpy(srom + start, &length, sizeof(length));
+}
+
 static void Word(uint16 data)
 {
 	srom[p++] = data >> 8;
@@ -285,7 +293,7 @@ bool InstallSlotROM(void)
 	String("Display_Video_Apple_Basilisk");
 
 	videoDrvr = p;						// Video driver
-	Long(0x72);							// Length
+	Long(0);							// Length
 	Word(0x4c00); Word(0); Word(0); Word(0);
 	Word(0x32);							// Open offset
 	Word(0x36);							// Prime offset
@@ -319,6 +327,7 @@ bool InstallSlotROM(void)
 	Word(0x4e75);
 	Word(0x70e8);						// Close()
 	Word(0x4e75);
+	FinishDriver(videoDrvr);
 
 	vidDrvrDir = p;						// Driver directory
 	Offs(0x02, videoDrvr);				// sMacOS68020
@@ -381,8 +390,8 @@ bool InstallSlotROM(void)
 	etherName = p;
 	String("Network_Ethernet_Apple_BasiliskII");
 
-	etherDrvr = p;						// Video driver
-	Long(0x88);							// Length
+	etherDrvr = p;						// Ethernet driver
+	Long(0);							// Length
 	Word(0x4400); Word(0); Word(0); Word(0);
 	Word(0x4a);							// Open offset
 	Word(0x4e);							// Prime offset
@@ -418,6 +427,7 @@ bool InstallSlotROM(void)
 	Word(0x4e75);
 	Word(0x70e8);						// Close()
 	Word(0x4e75);
+	FinishDriver(etherDrvr);
 
 	etherDrvrDir = p;					// Driver directory
 	Offs(0x02, etherDrvr);				// sMacOS68020
