@@ -14,7 +14,7 @@ const showcase = finder || record.title === 'MacPhoenix Showcase';
 const launcher = finder ? 'Start Here' : 'Browser';
 const server = await startStatic(dir, { images: path.dirname(image), include: [name] });
 const browser = await launch();
-const page = await newPage(browser, { log: false });
+const page = await newPage(browser, { log: false, scale: 2 });
 const screen = page.locator('#screen');
 
 async function click(x, y) {
