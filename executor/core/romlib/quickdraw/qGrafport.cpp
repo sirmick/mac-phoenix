@@ -14,6 +14,7 @@
 
 #include <mman/mman.h>
 #include <quickdraw/cquick.h>
+#include <rsys/process.h>
 #include <quickdraw/picture.h>
 #include <util/handle_vector.h>
 
@@ -53,14 +54,21 @@ void Executor::C_InitGraf(GUEST<GrafPtr> *gp)
     if(!LM(PortList))
         LM(PortList) = NewHandleClear(2);
 
-    LM(WMgrPort) = (WindowPtr)NewPtr(sizeof(GrafPort));
-    OpenPort(LM(WMgrPort));
+    // A/UX leaves thePort nil after InitGraf. The session's Window
+    // Manager ports are shared, so do not replace them during COFF startup.
+    if(process_is_coff())
+        qdGlobals().thePort = nullptr;
+    else
+    {
+        LM(WMgrPort) = (WindowPtr)NewPtr(sizeof(GrafPort));
+        OpenPort(LM(WMgrPort));
 
-    LM(WMgrCPort) = (CWindowPtr)NewPtr(sizeof(CGrafPort));
-    OpenCPort(LM(WMgrCPort));
+        LM(WMgrCPort) = (CWindowPtr)NewPtr(sizeof(CGrafPort));
+        OpenCPort(LM(WMgrCPort));
 
-    qdGlobals().thePort = guest_cast<GrafPtr>(LM(WMgrCPort));
-    LM(ScrnBase) = qdGlobals().screenBits.baseAddr;
+        qdGlobals().thePort = guest_cast<GrafPtr>(LM(WMgrCPort));
+        LM(ScrnBase) = qdGlobals().screenBits.baseAddr;
+    }
 
     StuffHex((Ptr)qdGlobals().arrow.data,
              (StringPtr)("\100000040006000700078007c007e007f"
@@ -69,11 +77,13 @@ void Executor::C_InitGraf(GUEST<GrafPtr> *gp)
              (StringPtr)("\100c000e000f000f800fc00fe00ff00ff"
                          "80ffc0ffe0fe00ef00cf00878007800380"));
     qdGlobals().arrow.hotSpot.h = qdGlobals().arrow.hotSpot.v = 1;
-    LM(CrsrState) = 0;
-
-    LM(RndSeed) = TickCount();
-    LM(ScrVRes) = LM(ScrHRes) = 72;
-    LM(ScreenRow) = qdGlobals().screenBits.rowBytes;
+    if(!process_is_coff())
+    {
+        LM(CrsrState) = 0;
+        LM(RndSeed) = TickCount();
+        LM(ScrVRes) = LM(ScrHRes) = 72;
+        LM(ScreenRow) = qdGlobals().screenBits.rowBytes;
+    }
     qdGlobals().randSeed = 1;
     LM(QDExist) = EXIST_YES;
 }
