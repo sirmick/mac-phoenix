@@ -73,7 +73,9 @@ void event_call_end();
 /* An automation request at an event call: app, windows [items], menus,
    mouse, drawn, launch PATH, volumes, mount PATH, mount-additions PATH,
    mount-cd PATH, eject PATH, flush, touch VOL:NAME, resize WxH, scale N. The reply as JSON;
-   nothing for an op it doesn't know. */
+   nothing for an op it doesn't know. A/UX user programs use aux-load,
+   aux-exec, aux-shell, aux-input, aux-eof, aux-poll and aux-reset
+   (docs/executor/AUX311.md). */
 std::optional<std::string> request(const std::string &op, const std::string &arg);
 
 /* A Mac string (MacRoman) as a JSON string. */

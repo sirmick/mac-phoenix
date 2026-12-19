@@ -1,6 +1,7 @@
 """Shared libraries: what programs import, what Apple's libraries export,
 what Executor answers (docs/executor/LIBRARIES.md).
 
+    tools/macdecode/libraries.py --aux --help          A/UX COFF bridge census
     tools/macdecode/libraries.py --scan [IMAGE ...]   build the index
     tools/macdecode/libraries.py                       print a summary
     tools/macdecode/libraries.py --census [--rom ROM] [--system FOLDER]
@@ -498,6 +499,10 @@ def census(rom, system, index, logs, out):
 
 
 def main():
+    if sys.argv[1:2] == ["--aux"]:
+        import aux_coverage
+        aux_coverage.generate(sys.argv[2:])
+        return
     if "--census" in sys.argv:
         args = sys.argv[sys.argv.index("--census") + 1:]
         opt = lambda flag: args[args.index(flag) + 1] if flag in args else None

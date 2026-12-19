@@ -293,6 +293,10 @@ definitions apply as they are. Nothing is sent without asking.
 
 ## Seeing where things stand
 
+For the 68k UNIX and Toolbox bridge, see [A/UX API coverage](AUX-Coverage.md).
+The Libraries page links to its searchable register at /libraries?scope=aux.
+CFM name matches identify reuse candidates separately from working COFF routes.
+
 `tools/macdecode/libraries.py --scan` reads the import tables of every
 PEF container (PowerPC and CFM-68K) on the disk images and the export
 tables of Apple's libraries as MPW ships them (stub libraries; names

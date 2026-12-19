@@ -47,11 +47,10 @@ software being our code instead of Apple's binaries:
 |---|---|---|
 | Executor 68k | System 6–7.5 era applications: Word 5.1, ClarisWorks, Excel 4, PageMaker, early Photoshop, HyperCard, MPW, THINK C, CodeWarrior 68k, MacPerl, Kid Pix, games | INITs patching ROM internals, copy protection poking hardware, software that programs video hardware, apps leaning on unwritten managers (QuickTime, Open Transport, Appearance, Navigation Services) |
 | Executor PPC (PowerCore) | Mac OS 8/9 era PPC applications, as the Toolbox coverage allows | the same, plus whatever CFM/InterfaceLib gaps turn up |
-| A/UX userland | SysV tools, X11R4/R5 clients, A/UX's Mac environment | anything needing real devices beyond tty/pty, framebuffer and input |
+| A/UX userland | Target 3.1.1 UNIX tools alongside the ordinary Finder | anything needing real devices beyond tty/pty, framebuffer and input |
 
-A/UX adds little unique software. It proves the kernel-recreation
-architecture, which could later run NetBSD/mac68k or Linux/m68k user
-binaries too.
+A/UX compatibility is scoped to 3.1.1. X11 clients and hybrid Toolbox
+programs are longer-term possibilities.
 
 ### The demo that sets priorities
 
@@ -392,36 +391,20 @@ interpreting. Mac OS 9.1+ needs a real PPC MMU (why SheepShaver stops at
 9.0.4); MAME's 750 has one, but turning translation on changes the Mac
 side's view of addresses and is out of scope until something needs it.
 
-### 6. A/UX: recreate the kernel
+### 6. A/UX: UNIX services alongside the classic Finder
 
-A/UX by machine emulation needs a 68030/040 PMMU, an FPU, real VIA,
-SCSI, SCC and NuBus video, and Apple's ROM unpatched. Shoebill and QEMU
-`q800` do that. Instead, recreate the kernel's interface, as qemu-user
-and WINE do:
+**Decision 2026-12-19.** Keep Executor's existing Mac environment and run
+original A/UX 3.1.1 COFF binaries alongside it. Implement the required
+guest ABI in C++ for native and WASM together. Compare with Apple's kernel
+on QEMU. The ROM machine experiments remain independent.
+[Run the shell and see current limits](AUX311.md). [Reference measurements](../cpu/AUX311.md).
 
-* COFF loader; argc/argv/envp on the stack.
-* System calls (`trap #0`, number in a register, to be confirmed against
-  A/UX's libc) handled in C++ on the host: SysV R2 with BSD additions,
-  sockets, SysV IPC, signals, A/UX extras.
-* `ioctl`s: SysV termios (`TCGETA` …) onto host termios, tty and pty.
-* An extracted A/UX root tree on the host, with a fakeroot-style sidecar
-  for ownership, permissions and setuid.
-* Each Unix process has its own address space: switching the window
-  table switches address spaces. Processes are minicoro coroutines; a
-  blocking `read` or `wait` yields; `fork` copies the memory block and
-  guest state. (Natively, one host process per A/UX process with real
-  `fork()` is simpler, but doesn't work in wasm.)
-* A/UX's Mac environment is a Unix process calling the Toolbox: that's
-  Executor, running as a process inside the recreated kernel, with no
-  ROM.
-* The real CPU requirement is the FPU: A/UX's compiler emits 68881
-  instructions, so the core needs solid 80-bit floating point. Executor
-  itself reports no FPU (Gestalt `gestaltFPUType` 0).
-
-Order: COFF + basic syscalls (`/bin/sh`, `ls`) → terminals, signals,
-`fork`/`exec`/`wait`, pipes (interactive shell, `vi`, `make`, `cc`) →
-sockets and SysV IPC → framebuffer and input devices (X server) → the
-Mac environment on Executor.
+Load COFF with argc, argv and envp on the guest stack. Handle TRAP #0
+(D0 selector, stack arguments, carry on error). Grow coverage from file
+descriptors through fork/exec/wait, pipes, signals and terminal ioctls
+as the shell requires them. Reuse hostnet for sockets where possible.
+Keep guest addresses separate from host pointers and preserve both
+Mac forks and UNIX ownership when presenting shared files.
 
 ## Order of work
 
@@ -437,7 +420,7 @@ D2's clean-up of the 68k side; C2 and C3 are independent of D.
 | D4 | wasm build (W steps in section 4; decided 2026-10-23) | built-in Browser, then the Finder, in a browser tab. **Done** (W0–W4, 2026-10-23 to 10-31); the site since: WebSite.md |
 | D5 | Demo features | HiDPI QuickDraw (2×), host files as Mac files, rootless windows; HyperCard from a link. **2× done** (HiDPI.md, natively and in the tab); rootless windows not started |
 | D6 | PPC applications on the C2 core behind the PowerCore facade | a PPC application runs (milestone P). **Started 2026-10-21**: PowerPC-only applications on InterfaceLib run (`ppc_hello_executor`); StdCLib and MathLib native since 2026-10-26 (docs/executor/PPCLibs.md; `clib_executor`, `guest_suite_ppc_executor`). Since 2026-10-28 Mac OS 8.6's System and Finder with its PowerPC applications (MacOS8-9.md, SCOREBOARD.md); 9.0.4 under way |
-| D7 | A/UX user-mode kernel | the five steps above |
+| D7 | A/UX user-mode kernel | Static COFF write/exit, bounded scheduling and /bin/sh alongside Finder on native and WASM |
 | C1 | MAME's Musashi (PMMU, softfloat FPU, instanceable) as the 68k core | `--core mame-68k` passes every suite UAE and Musashi pass today; two instances in one process; vendored v3.32 retired. **C1a–c done 2026-10-10** (`src/cpu/mame/`); C1d PMMU parked (assessed 2026-10-11); **C1e done 2026-10-11** (v3.32 deleted, `musashi` an alias of `mame-68k`) |
 | C2 | MAME's PowerPC recompiler as the PPC core, one base offset | boot matrix PPC cells pass with the UML interpreter, then the x86-64 back-end, then arm64 on Apple Silicon; no `mmap_min_addr`. **C2a–c done 2026-10-10**: `--backend kpx --core mame-ppc` boots 7.5.5 to the Finder, 1.6 s with the x86-64 back-end (`--jit`), and Mac OS 9.0.4 in 10 s with the guest suite passing as on Kheperix; merged to main. Since: arm64 Linux (C2d, 2026-10-11, under qemu; Apple Silicon not tried) and the base offset (mame-ppc's guest memory in a 4GB reservation, no `mmap_min_addr`) |
 | C3 | Host 68k core in place of the nanokernel's 68k emulator | PPC machine boots 7.5.5 to Finder and passes the bridge suites with Musashi running the 68k side; boot and benchmark numbers against the DR emulator. **C3a done 2026-10-10** as a hybrid: host-initiated routines start on Musashi, Apple's 68k dispatcher included, and hand off at routine descriptors; C3b (the main 68k thread) experimental, does not boot yet |

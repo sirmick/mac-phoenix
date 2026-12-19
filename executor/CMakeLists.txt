@@ -124,6 +124,7 @@ phoenix_exempt_from_hardening(front-end-phoenix)
 target_compile_options(front-end-phoenix PRIVATE ${EXECUTOR_COMMON_FLAGS})
 
 # Front-end logic shared by the tab and native front ends (host/session.h)
+set(EXECUTOR_AUX_ROOT "" CACHE PATH "Private A/UX 3.1.1 test files from tools/aux311/extract.py")
 add_subdirectory(host)
 
 # The desktop application (frontends/desktop: Qt 6 Widgets), native only

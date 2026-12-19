@@ -1,5 +1,9 @@
 # C1d: Virtual Memory on the 68k machine (PMMU), where it stands
 
+Update 2026-12-18. [The PMMU Quadra](AUX311.md) implements option A
+through active translation and guest PTEST on System 7.5.5 and 7.6.1.
+Disk-backed VM remains out of scope. The original assessment follows.
+
 Status 2026-10-11: **assessed, not started** (still the case 2026-11-07).
 The `mame-68k` core can
 emulate a 68040 PMMU (C1c: `cpu::Config::mmu` selects MAME's PMMU

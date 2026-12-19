@@ -146,6 +146,27 @@ bool CPUContext::load_rom(const char* rom_path) {
 // M68K Initialization
 // ========================================
 
+// MC68040, 4 KiB pages: 7 root bits, 7 pointer bits, 6 page bits.
+// One shared root for supervisor and user mode. Direct Mac host callbacks
+// require logical == physical throughout the ROM machine's linear map.
+static uint32_t quadra_root_entries(uint32_t bytes)
+{
+    return ((bytes - 1) >> 25) + 1;  // 32 MiB per root entry
+}
+
+static void build_quadra_tables(cpu::GuestMemory& memory, uint32_t root, uint32_t bytes)
+{
+    const uint32_t pointers = root + 512;
+    const uint32_t pages = pointers + quadra_root_entries(bytes) * 512;
+    for (uint32_t addr = 0; addr < bytes; addr += 4096) {
+        if ((addr & 0x1ffffff) == 0)
+            memory.write32(root + (addr >> 25) * 4, (pointers + (addr >> 25) * 512) | 2);
+        if ((addr & 0x3ffff) == 0)
+            memory.write32(pointers + (addr >> 18) * 4, (pages + (addr >> 18) * 256) | 2);
+        memory.write32(pages + (addr >> 12) * 4, addr | 1);
+    }
+}
+
 bool CPUContext::init_m68k(const config::EmulatorConfig& config) {
     std::lock_guard<std::mutex> lock(mutex_);
 
@@ -177,11 +198,23 @@ bool CPUContext::init_m68k(const config::EmulatorConfig& config) {
     uint16_t rom_version_peek = ntohs(*(uint16_t *)(rom_.get() + 8));
 
     // Select machine profile EARLY, before any code uses it
-    set_machine_profile(rom_version_peek, ntohl(*(uint32_t *)rom_.get()));
+    const uint32_t checksum = ntohl(*(uint32_t *)rom_.get());
+    if (config.quadra_pmmu && (rom_size_ != 0x100000 || checksum != 0xf1acad13 || rom_version_peek != 0x067c)) {
+        fprintf(stderr, "--quadra-pmmu requires the 1 MiB F1ACAD13 Quadra ROM\n");
+        return false;
+    }
+    set_machine_profile(rom_version_peek, checksum, config.quadra_pmmu);
     const MachineProfile& profile = machine_profile();
 
     // 2. Determine memory layout based on ROM version
-    ram_size_ = config.ram_mb * 1024 * 1024;
+    const uint64_t requested = uint64_t(config.ram_mb) << 20;
+    // Even a full 32-bit address space needs at most 128 table blocks.
+    constexpr uint32_t overhead = 0x100000 + SCRATCH_MEM_SIZE + FRAMEBUFFER_AREA_SIZE;
+    if (profile.pmmu && (!requested || requested + overhead + 128 * 0x10000 > UINT32_MAX)) {
+        fprintf(stderr, "Invalid RAM size for --quadra-pmmu: %u MiB\n", config.ram_mb);
+        return false;
+    }
+    ram_size_ = requested;
     uint32_t rom_offset;  // offset of ROM within the mmap block
 
     if (profile.rom_base_mac != 0) {
@@ -205,7 +238,7 @@ bool CPUContext::init_m68k(const config::EmulatorConfig& config) {
     // For Mac II (24-bit), hardcoded I/O addresses at $50F0xxxx map to $0F0xxxx
     // in the 24-bit space. Allocate the full 16MB (24-bit range) so these
     // accesses land in mapped memory instead of causing SIGSEGV.
-    size_t total_alloc = rom_offset + 0x100000 + SCRATCH_MEM_SIZE + FRAMEBUFFER_AREA_SIZE;
+    size_t total_alloc = rom_offset + overhead;
     // For 24-bit Mac II: ensure total allocation covers 32MB.
     // The 68020 uses 32-bit addresses internally even in 24-bit mode.
     // Some code paths (instruction fetch via pc_p increment) can
@@ -215,6 +248,13 @@ bool CPUContext::init_m68k(const config::EmulatorConfig& config) {
         size_t min_alloc = 0x2000000;  // 32MB
         if (total_alloc < min_alloc)
             total_alloc = min_alloc;
+    }
+
+    // Keep translation tables beyond the framebuffer, outside Mac OS RAM.
+    const uint32_t root = profile.pmmu ? total_alloc : 0;
+    if (profile.pmmu) {
+        // One 64 KiB block per 32 MiB covers all three levels and the tables themselves.
+        total_alloc += quadra_root_entries(root) * 0x10000;
     }
 
     // JIT requires MEMBaseDiff to fit in a 32-bit x86 displacement, so allocate
@@ -273,6 +313,9 @@ bool CPUContext::init_m68k(const config::EmulatorConfig& config) {
     // reads return 0 and writes are dropped. 24-bit machines mask addresses.
     cpu_m68k_memory().map(0, total_alloc & ~(size_t)0xFFFF, ram_base);
     cpu_m68k_memory().set_address_bits(profile.twenty_four_bit ? 24 : 32);
+
+    if (root)
+        build_quadra_tables(cpu_m68k_memory(), root, total_alloc);
 
     // 4. Check ROM version
     if (!CheckROM()) {
@@ -337,7 +380,7 @@ bool CPUContext::init_m68k(const config::EmulatorConfig& config) {
     }
 
     // 10. Patch ROM
-    if (!PatchROM()) {
+    if (!PatchROM(root)) {
         fprintf(stderr, "[CPUContext] ERROR: Failed to patch ROM\n");
         ErrorAlert(STR_UNSUPPORTED_ROM_TYPE_ERR);
         return false;

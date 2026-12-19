@@ -193,6 +193,8 @@ void Executor::syncint_check_interrupt()
     }
 }
 
+void (*Executor::background_slice)() = nullptr;
+
 SyncintTimer::SyncintTimer()
 {
     last_interrupt = scheduled_interrupt = clock::now();
@@ -206,6 +208,7 @@ void SyncintTimer::start()
         syn68k_slice_hook = [] {
             viaTimer(hostUsec());
             timer.poll();
+            if (background_slice) background_slice();
             hostidle::tick();
         };
 }

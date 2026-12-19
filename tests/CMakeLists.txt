@@ -838,6 +838,11 @@ add_test(NAME boot_mame68k
 set_tests_properties(boot_mame68k PROPERTIES TIMEOUT 60 LABELS "boot;mame" SKIP_RETURN_CODE 77
   ENVIRONMENT "MACEMU_ROM=${TEST_ROM}")
 
+add_test(NAME quadra_pmmu
+  COMMAND bash ${TEST_DIR}/test_quadra_pmmu.sh)
+set_tests_properties(quadra_pmmu PROPERTIES TIMEOUT 180 LABELS "guest;mame" SKIP_RETURN_CODE 77
+  ENVIRONMENT "MACEMU_ROM=${TEST_ROM};MACEMU_BINARY=$<TARGET_FILE:mac-phoenix>")
+
 add_test(NAME boot_se_mame68k
   COMMAND ${CMAKE_SOURCE_DIR}/tests/test_boot_se.sh --core mame-68k --timeout 30 --port 18142
   WORKING_DIRECTORY ${CMAKE_BINARY_DIR})

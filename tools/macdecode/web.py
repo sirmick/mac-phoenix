@@ -520,9 +520,15 @@ class Site:
         answers (the definitions: library:, aslm:, raw:; InterfaceLib's
         exports of the traps Executor implements)."""
         import libraries as L
+        aux_link = '<p><a href="/libraries?scope=aux">A/UX API coverage</a></p>'
+        report = L.STORAGE / "macdecode/aux-coverage.html"
+        if q.get("scope") == ["aux"]:
+            if report.is_file():
+                return report.read_text()
+            return self.page("A/UX API coverage", "<p>Run <code>tools/macdecode/libraries.py --aux --help</code> to build this report.</p>")
         index = L.load_index()
         if index is None:
-            return self.page("Libraries", f"<p>No index: run <code>tools/macdecode/libraries.py --scan</code> "
+            return self.page("Libraries", aux_link + f"<p>No index: run <code>tools/macdecode/libraries.py --scan</code> "
                                           f"(writes <code>{esc(L.INDEX)}</code>).</p>")
         rows = L.rows(index)
         scope = q.get("scope", ["system"])[0]
@@ -601,7 +607,7 @@ class Site:
                 f'<td class="mono">{r["ppc"] or ""}</td><td class="mono">{r["cfm68k"] or ""}</td>'
                 f'<td class="mut">{esc(imgs)}</td></tr>')
         body = (
-            f"<p>Presets: {presets}{(' — library <b>' + esc(lib) + '</b> (<a href=/libraries?scope=' + scope + '>all</a>)') if lib else ''}</p>"
+            aux_link + f"<p>Presets: {presets}{(' — library <b>' + esc(lib) + '</b> (<a href=/libraries?scope=' + scope + '>all</a>)') if lib else ''}</p>"
             "<p class='mut'>Imported = the PEF containers on the disk images that import the symbol (PowerPC, "
             "CFM-68K; libraries.py --scan). Apple = in the export table of Apple's library as MPW ships it. "
             "Executor = its export tables as CFM binds them (build/executor-exports.json, written by "

@@ -272,7 +272,7 @@ void m68k::EmulOp(uint16 opcode, M68kRegisters *r)
 					WriteMacInt8(r->a[4] - 26, 1);
 					WriteMacInt8(r->a[4] - 25, ReadMacInt8(r->a[4] - 25) & ~1);
 				} else {
-					WriteMacInt8(r->a[4] - 26, 0);					// No MMU
+					WriteMacInt8(r->a[4] - 26, machine_profile().pmmu ? 5 : 0); // ROM MMU kind: 040 or none
 					WriteMacInt8(r->a[4] - 25, ReadMacInt8(r->a[4] - 25) | 1);	// start in 32-bit mode
 				}
 				r->a[6] = RAMBaseMac + RAMSize;

@@ -8,6 +8,12 @@ add_library(executor-host STATIC
     additions.cpp
     images.cpp
     requests.cpp
+    auxiliary.cpp
+    ../core/aux68k/bridge.cpp
+    ../core/aux68k/graphics.cpp
+    ../core/aux68k/machine.cpp
+    ../core/aux68k/resources.cpp
+    ../core/aux68k/runtime.cpp
     frames.cpp
     overlay.h
     overlay.cpp

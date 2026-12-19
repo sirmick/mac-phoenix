@@ -191,7 +191,7 @@ void Executor::C_ClearMenuBar()
     (*MENULIST)->muright = MENULEFT; /* int 2 */
 
     memset(*LM(MenuList) + sizeof(muelem), 0, sizeof(muelem));
-    if(LM(MBDFHndl))
+    if(LM(MBDFHndl) && !process_is_coff())
         ROMlib_install_system_menus(); /* they survive ClearMenuBar */
 }
 
@@ -283,9 +283,13 @@ void Executor::C_InitMenus()
     InitProcMenu(0); /* sets mbResID */ /* int 3 */
 
     MBDFCALL(mbHeight, 0, 0L);
-    ROMlib_install_system_menus();
-
-    DrawMenuBar();
+    // The COFF process is still in the background. Keep its private
+    // menu list without rebuilding or painting Finder's shared menus.
+    if(!process_is_coff())
+    {
+        ROMlib_install_system_menus();
+        DrawMenuBar();
+    }
 }
 
 MenuHandle Executor::C_NewMenu(INTEGER mid, ConstStringPtr str)

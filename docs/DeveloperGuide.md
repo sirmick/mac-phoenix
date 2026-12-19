@@ -43,6 +43,10 @@ default display.
 | `macii` | ver `0x0178` | 68020 | 8 MB | `0x800000` | 640×480 colour | 24-bit |
 | `iici` | checksum `0x368CADFE` | 68030 + FPU | 8 MB | `0x800000` | 640×480 colour | 24-bit |
 | `quadra` | anything else (`0x067c`) | 68040 + FPU | none | after RAM | 640×480 colour | 32-bit |
+| `quadra-pmmu` | `--quadra-pmmu` with 1 MiB `0xF1ACAD13` | MAME 68040 + FPU + PMMU | address space | after RAM | 640×480 colour | 32-bit |
+
+The experimental [PMMU Quadra](cpu/AUX311.md) enables 4 KiB translation
+on the existing ROM machine. System 7 disk-backed VM remains untested.
 
 `--model-id` overrides the Gestalt machine type the Mac is told. The PPC
 machine is not a profile: a G3 (PVR of a 750 on `mame-ppc`), RAM from

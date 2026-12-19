@@ -34,6 +34,12 @@ extern uintptr_t ROMlib_process_key();
    HeapEnd, ApplLimit, CurStackBase, CurrentA5 and MemTop.  The heap is
    left as TheZone, so the application's resource map lands in it. */
 extern void process_layout_partition(ConstStringPtr app_name);
+// Run one bounded turn of the session's COFF job at a Mac event boundary.
+// A true result from step parks the process until its next turn.
+extern void process_coff_step(const std::string &name, std::function<bool()> step);
+extern bool process_is_coff();
+extern void process_coff_request_front();
+extern bool ROMlib_coff_event(INTEGER mask, EventRecord *event);
 
 /* Whether guest address addr lies in the partition of a process other
    than the current one (a parked process's). */

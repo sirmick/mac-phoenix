@@ -70,9 +70,16 @@ static const MachineProfile profile_quadra = {
     0               // screen_row_bytes
 };
 
+static const MachineProfile profile_quadra_pmmu = [] {
+    MachineProfile profile = profile_quadra;
+    profile.name = "quadra-pmmu";
+    profile.pmmu = true;
+    return profile;
+}();
+
 static const MachineProfile* g_profile = &profile_quadra;
 
-void set_machine_profile(uint16_t rom_version, uint32_t rom_checksum)
+void set_machine_profile(uint16_t rom_version, uint32_t rom_checksum, bool quadra_pmmu)
 {
     if (rom_checksum == 0x368CADFE) {
         g_profile = &profile_iici;
@@ -81,7 +88,7 @@ void set_machine_profile(uint16_t rom_version, uint32_t rom_checksum)
     } else if (rom_version == 0x0178) {
         g_profile = &profile_macii;
     } else {
-        g_profile = &profile_quadra;
+        g_profile = quadra_pmmu ? &profile_quadra_pmmu : &profile_quadra;
     }
     fprintf(stderr, "[MachineProfile] Selected: %s (ROM version 0x%04x)\n",
             g_profile->name, rom_version);

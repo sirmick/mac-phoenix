@@ -278,7 +278,9 @@ std::vector<std::string> EmulatorSubprocess::build_child_args()
     if (config_->debug_mame_ppc) {
         args.push_back("--debug-mame-ppc");
     }
-    if (config_->cpu_mmu) {
+    if (config_->quadra_pmmu) {
+        args.push_back("--quadra-pmmu");
+    } else if (config_->cpu_mmu) {
         args.push_back("--cpu-mmu");
     }
     if (config_->m68k_host) {

@@ -556,8 +556,9 @@ static const char* apply_cli_overrides(EmulatorConfig& config, int& argc, char**
             printf("  --debug-perf\n");
             printf("  --debug-network\n");
             printf("  --debug-mame-ppc           mame-ppc: log host ops, exceptions, a per-second CPU sample\n");
+            printf("  --quadra-pmmu              Quadra F1ACAD13 with active PMMU (selects mame-68k)\n");
             printf("  --cpu-mmu                  The MMU's cost (docs/executor/Speed.md): mame-68k with its PMMU\n");
-            printf("                             (the ROM's tables), mame-ppc translating every access (identity)\n");
+            printf("                             (no tables by default), mame-ppc translating every access (identity)\n");
             printf("  --trace-atraps             Record every (A-trap, caller PC); snapshots write atraps.tsv\n");
             printf("  --no-text-feed             Don't patch _StdText (the strings on screen for /api/text)\n");
             printf("  --deterministic            Virtual clock (instruction-counted ticks, fixed date); implies --no-idlewait\n");
@@ -878,6 +879,9 @@ static const char* apply_cli_overrides(EmulatorConfig& config, int& argc, char**
         if (strcmp(argv[i], "--debug-mame-ppc") == 0) {
             config.debug_mame_ppc = true; argv[i] = nullptr; continue;
         }
+        if (strcmp(argv[i], "--quadra-pmmu") == 0) {
+            config.quadra_pmmu = true; argv[i] = nullptr; continue;
+        }
         if (strcmp(argv[i], "--cpu-mmu") == 0) {
             config.cpu_mmu = true; argv[i] = nullptr; continue;
         }
@@ -896,6 +900,14 @@ static const char* apply_cli_overrides(EmulatorConfig& config, int& argc, char**
     }
 
     // Validate flag combinations
+    if (config.quadra_pmmu) {
+        if (config.backend != Backend::UAE) {
+            fprintf(stderr, "--quadra-pmmu requires the 68k ROM backend\n");
+            exit(1);
+        }
+        config.cpu_core = "mame-68k";
+        config.cpu_mmu = true;
+    }
     config.normalize_cpu_core();
     // Executor publishes its status (boot phase, current app) only through
     // the IPC child's shared memory, so --headless-http runs it as a

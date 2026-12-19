@@ -163,6 +163,9 @@ struct process_info
     bool desk_accessory = false;
     /* MacPhoenix: a control panel in the shell (LaunchControlPanel) */
     bool control_panel = false;
+    std::function<bool()> coff_step;
+    process_info *coff_caller = nullptr;
+    bool coff_raise = false;
     /* Its launcher supplied the opening Apple event (see process_launch). */
     bool posted_open_event = false;
     /* Its launcher's ApplScratch: switched low memory that a new process
@@ -1311,6 +1314,7 @@ static bool wants_event(process_info_t *p, bool its_call = false)
    Executor's ModalDialog, never moves its wake tick. */
 static bool wants_time(process_info_t *p)
 {
+    if(p->coff_step) return false; // driven by the UNIX scheduler at event boundaries
     return wants_event(p)
         || ((p->mode & 0x1000) && (int32_t)(TickCount() - p->wake_tick) >= 0);
 }
@@ -1688,7 +1692,10 @@ static void exit_current()
         desktop_owner = nullptr;
 
     /* The screen its windows covered. */
-    RgnHandle uncovered;
+    // A windowless background COFF job has covered no part of the
+    // desktop. An empty update here still makes Finder repaint its menus.
+    RgnHandle uncovered = nullptr;
+    if(!me->coff_step || LM(WindowList))
     {
         TheZoneGuard guard(LM(SysZone));
         uncovered = NewRgn();
@@ -1779,6 +1786,55 @@ static void exit_current()
 
 static void threads_shutdown(process_info_t *p);
 
+// One automation session, one active hybrid. Its UNIX CPU remains owned
+// by the session. The Process Manager owns its Mac partition and stack.
+constexpr unsigned coff_above_a5 = 32;
+static process_info_t *coff_process;
+
+bool Executor::process_is_coff()
+{
+    return coff_process && current_process_info == coff_process;
+}
+
+static void bring_to_front(process_info_t *);
+static bool front_window_modal();
+
+void Executor::process_coff_request_front()
+{
+    if(process_is_coff()) coff_process->coff_raise = true;
+}
+
+void Executor::process_coff_step(const std::string &name, std::function<bool()> step)
+{
+    process_bootstrap();
+    if(!coff_process)
+    {
+        if(!step) return;
+        auto p = new_process();
+        p->own_thread = true;
+        p->name[0] = std::min<size_t>(31, name.size());
+        memcpy(p->name + 1, name.data(), p->name[0]);
+        p->type = "COFF"_4;
+        p->mode = 0x0400; // background during startup
+        layer_order.push_back(p);
+        coff_process = p;
+    }
+    auto p = coff_process;
+    p->coff_step = step ? std::move(step) : [] { return false; };
+    p->launcher = current_process_info->serial_number;
+    p->coff_caller = current_process_info;
+    switch_to(p);
+    // ShowWindow stopped before advancing the guest PC. Raise the layer
+    // from its caller's world, after the UNIX CPU and trap have yielded.
+    if(coff_process == p && p->coff_raise && current_process_info == front_process
+       && !front_hold && !switch_hold && !front_window_modal())
+    {
+        p->coff_raise = false;
+        p->mode &= ~0x0400;
+        bring_to_front(p);
+    }
+}
+
 /* A process's life, on its coroutine. */
 static void process_body(process_info_t *p)
 {
@@ -1790,7 +1846,19 @@ static void process_body(process_info_t *p)
     p->state = process_info_t::running;
     try
     {
-        if(p->desk_accessory)
+        if(p->coff_step)
+        {
+            memcpy(LMGetCurApName(), p->name, p->name[0] + 1);
+            process_layout_partition(p->name);
+            p->size = p->partition_size;
+            EM_A5 = US_TO_SYN68K(LMGetCurrentA5());
+            EM_A7 = US_TO_SYN68K(LMGetCurStackBase());
+            LM(TheZone) = LM(ApplZone);
+            memset(SYN68K_TO_US(EM_A5 - sizeof(QDGlobals)), 0, sizeof(QDGlobals) + coff_above_a5);
+            while(p->coff_step())
+                switch_to(p->coff_caller);
+        }
+        else if(p->desk_accessory)
             ROMlib_run_desk_accessory(&p->app, p->da_name[0] ? p->da_name : nullptr);
         else if(p->control_panel)
             ROMlib_run_control_panel(&p->app);
@@ -1800,6 +1868,7 @@ static void process_body(process_info_t *p)
     catch(const ExitToShellException &)
     {
     }
+    if(p == coff_process) coff_process = nullptr;
     threads_shutdown(p);
     exit_current();
 }
@@ -1943,7 +2012,8 @@ void Executor::ROMlib_process_event_hook(INTEGER mask)
         if(!wants_event(me, true) || ++me->background_calls > 4)
         {
             me->background_calls = 0;
-            switch_to(front_process);
+            // The host poll supplies the COFF turn and its return target.
+            if(!front_process->coff_step) switch_to(front_process);
         }
         return;
     }
@@ -2802,7 +2872,14 @@ void Executor::process_layout_partition(ConstStringPtr app_name)
 
     /* Peek at SIZE and CODE 0 before the partition exists, so the
        application's resource map can be opened inside it afterwards. */
-    INTEGER rn = OpenResFile(app_name);
+    // COFF has a private UNIX resource fork, no HFS CODE 0. Do not
+    // accidentally open an unrelated Finder file with the same leaf name.
+    if(me->coff_step)
+    {
+        abovea5 = coff_above_a5;
+        belowa5 = sizeof(QDGlobals);
+    }
+    INTEGER rn = me->coff_step ? -1 : OpenResFile(app_name);
     if(rn != -1)
     {
         if(size_resource_handle size = get_size_resource())

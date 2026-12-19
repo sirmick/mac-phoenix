@@ -14,6 +14,7 @@
 #include <dial/dial.h>
 #include <dial/itm.h>
 #include <mman/mman.h>
+#include <rsys/process.h>
 #include <base/traps.impl.h>
 
 using namespace Executor;
@@ -34,7 +35,8 @@ void Executor::C_InitDialogs(ProcPtr rp) /* IMI-411 */
 {
     Ptr nothing = (Ptr) "";
 
-    TheZoneGuard guard(LM(SysZone));
+    // Hybrid dialog strings leave with the process partition.
+    TheZoneGuard guard(process_is_coff() ? LMGetApplZone() : LMGetSysZone());
 
     LM(DlgFont) = systemFont;
     LM(ResumeProc) = rp;

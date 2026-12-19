@@ -45,7 +45,7 @@ extern bool PrintROMInfo;
 // m68k-specific ROM patch functions
 namespace m68k {
 	extern bool CheckROM(void);
-	extern bool PatchROM(void);
+	extern bool PatchROM(uint32 root = 0);
 	extern void InstallDrivers(uint32 pb);
 	extern void InstallSERD(void);
 	extern void PatchAfterStartup(void);

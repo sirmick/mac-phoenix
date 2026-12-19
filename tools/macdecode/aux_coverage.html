@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A/UX API coverage · MacDecode</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f9;color:#172b40;font:15px/1.5 system-ui,sans-serif}
+main,header>div{width:min(1240px,94%);margin:auto}header{background:#10283e;color:white;padding:15px 0}
+header>div,.line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header b{letter-spacing:.09em}header span{color:#bad1e2}header a{color:#b8f2df}
+a{color:#10637b}h1,h2,p{margin:0}h1{font-size:clamp(24px,4vw,35px);letter-spacing:-.04em}h2{font-size:18px}
+main{padding:24px 0 60px}.muted,small{color:#50677d}small{font-size:13px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:20px 0 14px}
+.card,.panel,details{border:1px solid #d5dee8;border-radius:10px;background:white}
+.card{padding:16px 19px}.card b:first-child{font-size:14px}.card strong{font-size:34px;letter-spacing:-.04em;display:inline-block;margin-right:12px}
+meter{width:100%;height:10px;display:block;margin:6px 0 10px;border:0;background:#e7eff3;border-radius:5px}
+meter::-webkit-meter-bar{border:none;background:#e7eff3;height:10px}meter::-webkit-meter-optimum-value{background:#087e72}
+meter::-moz-meter-bar{background:#087e72}
+#stops{margin:13px 0}.stop{font-size:14px;color:#842c30;font-weight:600;background:#fbe8e6}
+button,select,input{font:inherit;font-size:14px;padding:8px 11px;border-radius:6px;border:1px solid #c2ceda;background:white;color:#1d3950}
+button,select,summary{cursor:pointer}button:hover,select:hover{border-color:#007666}button[aria-pressed=true]{background:#14536a;color:white;border-color:#14536a}
+#search{min-width:170px;flex:1}#filters{margin:12px 0 10px}.panel{margin:14px 0;padding:15px}
+details{margin:12px 0;padding:12px 16px}summary{font-weight:650}
+details p{margin:10px 0;max-width:1050px}.scroll{overflow:auto;max-height:65vh}table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}
+th,td{padding:9px 10px;border-bottom:1px solid #e3e9f0}th{white-space:nowrap;color:#496076;background:#eaf0f5;position:sticky;top:0;z-index:1;font-size:13px}
+td:first-child,code,.num{font:13px ui-monospace,monospace}.num{text-align:right;white-space:nowrap}
+tr.data{cursor:pointer}tr.data:hover,tbody tr.data:focus{background:#eef9f6}
+td b{overflow-wrap:anywhere}.tag{white-space:nowrap;display:inline-block;border-radius:5px;padding:3px 8px;font-weight:600;font-size:12px}
+.reached{background:#dcf6ee;color:#086148}.missing{background:#f9ecdf;color:#874309}.blocked{color:#9c2b30;background:#fee5e1}
+.source{background:#e1eafb;color:#2f518e}.detail td{background:#f0f5f9;white-space:normal;font:14px/1.65 system-ui;overflow-wrap:anywhere}
+#groups td meter{width:100%;margin:0;min-width:100px}
+#groups button{padding:2px 7px;border:0;text-align:left}
+#matches{margin:8px 0}#presets{margin-top:10px}
+.push{margin-left:auto}.sub{font-size:13px;color:#52677a}.bar{min-width:150px;width:30%}
+@media(max-width:780px){.cards{display:flex;flex-direction:column;gap:8px}.card{padding:10px 14px}.card strong{font-size:25px}
+.card meter{display:none}.panel{padding:10px}th,td{padding:8px 6px}#rows td:nth-child(2){min-width:140px}.scroll{max-height:75vh}header span{font-size:12px}}
+</style>
+<header><div><b>MACDECODE</b><span>/ Libraries / A/UX 3.1.1</span><a id="back" class="push" href="/libraries" hidden>Classic libraries</a></div></header>
+<main>
+<h1>A/UX API coverage</h1>
+<p class="muted">Executor · 68k COFF bridge · Q800 reference compared with Qt</p>
+<div class="cards" id="cards"></div>
+<p class="sub">Each entry point counts once. A route can handle just the arguments seen so far. These percentages measure dispatch coverage, not application compatibility.</p>
+<div id="stops" class="line"></div>
+<details><summary>Breakdown by API family</summary>
+<div class="scroll"><table id="groups"><thead><tr><th>Family</th><th>Routed / inventory</th><th>Q800 routed</th><th>Q800 gaps</th><th class="bar">Q800 coverage</th></tr></thead><tbody></tbody></table></div></details>
+<details><summary>What counts and where the data comes from</summary>
+<p><b>Reference</b> · A/UX 3.1.1 on QEMU q800. CommandShell launched Commando. Return ran <code id="command"></code>. The directory listing appeared and the shell exited 0. Counts combine the selected replays. Each entry lists its sources. The observer records outer A-lines, COFF and library syscalls, and final exit. With nested tracing, it also counts guest application callbacks during dialog updates and control tracking. Calls from ROM and system code inside those routines are excluded.</p>
+<p><b>Inventory</b> · A/UX traps.h, aux.h, uinter.h, active kernel sysent slots, libmac.a and the <a href="https://github.com/Arquivotheca/System_7.1/tree/b66c823ec294e45d01e5502925b89ef59564d451">System 7.1 source archive</a> (Traps.h, Files.h, ProcessMgr/Aux.h and Data.c), plus calls in the replays and bridge. Excludes reserved syscalls and the unimplemented trap. Network slots with a netdown handler use the public syscall name. The archived Process Manager is a guide, not a verified match to the installed build.</p>
+<p><b>Counting</b> · One row per trap word or syscall number. AUXDispatch, OSDispatch and HFSDispatch are expanded by selector. HFS async calls have their own word. For ioctl we count uinter0 requests and additional observed device requests in place of the generic gateway. Other multiplexers may hide additional selectors. Aliases and library wrappers add no extra credit. This is a candidate inventory, not an exhaustive list of requirements.</p>
+<p><b>Evidence</b> · Reached means the Qt replay hit a routed call on either program. Source only means a dispatch case is present in the bridge but the replay did not hit it. Blocked marks an observed unsupported Toolbox trap. Missing means no route was found. Handled errors, private snapshots, limited probes and fixed responses can count as routed. No per-call output parity is implied.</p>
+<p><b>Classic match</b> · Name match in Executor’s built CFM-68K export tables, including aliases resolved by trap word in generated headers. This is a reuse lead only. A match does not guarantee equivalent semantics or safe pointer translation. <span id="wrappers"></span></p>
+</details>
+<section class="panel">
+<div class="line"><h2>API register</h2><button id="csv" class="push">Export filtered CSV</button></div>
+<div id="presets" class="line"></div>
+<div id="filters" class="line">
+<input type="search" id="search" placeholder="Search API, trap, wrapper or source" aria-label="Search">
+<select id="family" aria-label="API family"><option value="">All families</option></select>
+<select id="status" aria-label="Evidence"><option value="">All evidence</option></select>
+<select id="order" aria-label="Sort"><option value="first">First Q800 call</option><option value="ref">Most Q800 calls</option><option value="name">Name</option><option value="code">Number</option></select>
+<button id="clear">Reset</button>
+</div>
+<div id="matches" class="sub" aria-live="polite"></div>
+<div class="scroll" id="scroll"><table>
+<thead><tr><th>ID</th><th>API</th><th>Family</th><th>Evidence</th><th>Classic match</th><th>Q800 hits</th><th>Qt cmdo</th><th>Qt CommandShell</th></tr></thead>
+<tbody id="rows"></tbody></table></div>
+</section>
+</main>
+<script>
+const data=/*REPORT*/;
+const $=id=>document.getElementById(id), all=data.rows, ref=all.filter(r=>r.ref);
+const routed=r=>r.routed, gap=r=>!r.routed, count=(a,p)=>a.filter(p).length;
+const fmt=n=>n.toLocaleString('en-US'), pct=(n,d)=>d?(100*n/d).toFixed(1)+'%':'—';
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const nref=count(ref,routed), nqt=count(ref,r=>r.routed&&r.cmdo), nall=count(all,routed);
+$('command').textContent=data.command;
+$('back').hidden=location.pathname!='/libraries';
+$('wrappers').textContent=fmt(data.wrappers)+' libmac.a text symbols scanned. Wrapper hints come from disassembly and can include internal calls.';
+function card(title,n,d,foot){
+ return '<div class="card"><b>'+title+'</b><div><strong>'+pct(n,d)+'</strong>'+fmt(n)+' / '+fmt(d)+'</div><meter value="'+n+'" max="'+d+'"></meter><small>'+foot+'</small></div>'
+}
+$('cards').innerHTML=card('Q800 · ' + data.command,nref,ref.length,(ref.length-nref)+' APIs still need a route')+
+ card('Qt · reached on cmdo',nqt,ref.length,(nref-nqt)+' other reference APIs have a route')+
+ card('Full candidate inventory',nall,all.length,fmt(all.length-nall)+' entries without a route');
+const boundary=ref.find(r=>r.stop&&r.cmdo);
+const presets={
+ 'Reference gaps':r=>r.ref&&gap(r),
+ ...(boundary ? {['From '+boundary.name]:r=>gap(r)&&r.first>=boundary.first} : {}),
+ ...(data.command.includes('grep') ? {
+   'grep reference':r=>r.sources.some(s=>s.startsWith('Q800 grep ')),
+   'New in grep':r=>r.sources.some(s=>s.startsWith('Q800 grep '))&&!r.sources.some(s=>s.startsWith('Q800 ls'))
+ } : {}),
+ 'Generated Pascal':r=>r.source.startsWith('pascal.inc:'),
+ 'Classic reuse leads':r=>r.ref&&gap(r)&&r.classic.length,
+ 'All reference calls':r=>r.ref,
+ 'Qt stops':r=>r.stop,
+ 'Full inventory':()=>true
+};
+let mode='Reference gaps', filtered=[];
+function choose(k){mode=k;$('family').value=$('status').value=$('search').value='';render()}
+function button(parent,title,fn,cls=''){
+ const b=document.createElement('button');b.textContent=title;b.onclick=fn;b.className=cls;parent.append(b);return b
+}
+$('stops').append('Qt stops');
+for(const r of all.filter(r=>r.stop).sort((a,b)=>b.cmdo-a.cmdo)){
+ button($('stops'),(r.cmdo?'cmdo':'CommandShell')+' → '+r.name+' · '+r.code,()=>{
+  choose('Qt stops');$('search').value=r.code;render();$('rows').querySelector('tr').click()
+ },'stop')
+}
+for(const [k,p] of Object.entries(presets))button($('presets'),k+'  '+fmt(count(all,p)),()=>choose(k)).dataset.key=k;
+for(const f of [...new Set(all.map(r=>r.family))].sort()){
+ $('family').add(new Option(f,f));
+ const group=all.filter(r=>r.family===f), calls=group.filter(r=>r.ref), n=count(calls,routed);
+ const row=$('groups').tBodies[0].insertRow();
+ button(row.insertCell(),f,()=>{choose('Full inventory');$('family').value=f;render()});
+ row.insertCell().textContent=count(group,routed)+' / '+group.length;
+ row.insertCell().textContent=n+' / '+calls.length;
+ row.insertCell().textContent=calls.length-n;
+ row.insertCell().innerHTML=calls.length?'<meter value="'+n+'" max="'+calls.length+'"></meter>'+pct(n,calls.length):'—'
+}
+for(const v of ['Reached','Source only','Blocked','Missing'])$('status').add(new Option(v,v));
+function detail(r){
+ const more=r.names.filter(n=>n!==r.name);
+ return [['ID',r.code],['Aliases',more.join(', ')],['Sources',r.sources.join(' · ')],['Bridge',r.source],['Definition',r.definition],['Classic export',r.classic.join(', ')],
+ ['Q800',r.first?'First seen at event '+r.first+', return or trap PC $'+r.pc:''],
+ ['libmac.a',r.wrappers.join(', ')],['Notes',r.note]].filter(x=>x[1])
+ .map(([label,value])=>'<b>'+label+'</b> · '+esc(value)).join('<br>')
+}
+function render(){
+ const needle=$('search').value.trim().toLowerCase();
+ filtered=all.filter(r=>presets[mode](r)&&(!$('family').value||r.family===$('family').value)&&
+ (!$('status').value||r.status===$('status').value)&&(!needle||[r.name,r.code,...r.names,...r.wrappers,...r.classic,r.definition,r.source,...r.sources,r.note].join(' ').toLowerCase().includes(needle)));
+ const by=$('order').value;
+ filtered.sort((a,b)=>by==='first'?(a.first||Infinity)-(b.first||Infinity)||a.name.localeCompare(b.name):
+ by==='ref'?b.ref-a.ref:a[by].localeCompare(b[by],'en',{numeric:true}));
+ for(const b of $('presets').children)b.setAttribute('aria-pressed',b.dataset.key===mode);
+ $('matches').textContent=fmt(filtered.length)+' entries · '+count(filtered,routed)+' routed · Select a row for evidence and limitations';
+ $('rows').innerHTML=filtered.map((r,i)=>'<tr tabindex="0" class="data" aria-expanded="false" data-i="'+i+'"><td>'+esc(r.code)+'</td><td><b>'+esc(r.name)+'</b></td><td>'+esc(r.family)+'</td><td><span class="tag '+r.status.split(' ')[0].toLowerCase()+'">'+r.status+'</span></td><td>'+(r.classic.length?'Yes':'—')+'</td>'+[r.ref,r.cmdo,r.shell].map(x=>'<td class="num">'+(x||'—')+'</td>').join('')+'</tr>').join('');
+ $('scroll').scrollTop=0;
+}
+$('rows').onclick=e=>{
+ const tr=e.target.closest('tr.data');if(!tr)return;
+ const expanded=tr.getAttribute('aria-expanded')==='true';
+ if(expanded)tr.nextElementSibling.remove();
+ else tr.insertAdjacentHTML('afterend','<tr class="detail"><td colspan="8">'+detail(filtered[+tr.dataset.i])+'</td></tr>');
+ tr.setAttribute('aria-expanded',!expanded)
+};
+$('rows').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.target.closest('tr').click()}};
+for(const id of ['search','family','status','order'])$(id).oninput=render;
+$('clear').onclick=()=>{$('order').value='first';choose('Reference gaps')};
+$('csv').onclick=()=>{
+ const columns=['code','name','family','status','routed','classic','ref','cmdo','shell','first','pc','source','sources','names','wrappers','definition','note'];
+ const cell=x=>'"'+String(Array.isArray(x)?x.join(' | '):x??'').replaceAll('"','""')+'"';
+ const content=[columns,...filtered.map(r=>columns.map(k=>r[k]))].map(a=>a.map(cell).join(',')).join('\r\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type:'text/csv'}));a.download='aux-coverage.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+};
+render();
+</script>
+</html>

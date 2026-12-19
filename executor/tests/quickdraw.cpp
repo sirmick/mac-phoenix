@@ -4,6 +4,8 @@
 
 #ifdef EXECUTOR
 #include <CQuickDraw.h>
+#include <AppleEvents.h>
+#include <rsys/process.h>
 #include <FontMgr.h>
 #include <MemoryMgr.h>
 #include <base/common.h>
@@ -1596,3 +1598,65 @@ TEST(QuickDraw, SectRectClearsEmptyIntersections)
     EXPECT_EQ(7, r.bottom);
     EXPECT_EQ(8, r.right);
 }
+
+#ifdef EXECUTOR
+
+TEST(QuickDraw, CoffProcessSwitch)
+{
+    // The unit harness skips the Apple Event Manager and app launch.
+    auto oldExpand = LMGetExpandMem();
+    auto oldA5 = LMGetCurrentA5();
+    LMSetExpandMem(nullptr);
+    LMSetCurrentA5(ptr_from_longint<Ptr>(EM_A5));
+    process_capture_template();
+    const auto owner = ROMlib_process_key();
+    const uint32_t a5 = EM_A5;
+    const auto zone = LMGetApplZone();
+    const auto wm = LMGetWMgrPort();
+    const auto color = LMGetWMgrCPort();
+    OffscreenPort parent;
+    int turn = 0;
+    uintptr_t child = 0;
+    auto step = [&]() {
+        EXPECT_TRUE(process_is_coff());
+        EXPECT_NE(owner, ROMlib_process_key());
+        EXPECT_NE(a5, uint32_t(EM_A5));
+        EXPECT_NE(zone, LMGetApplZone());
+        EXPECT_EQ(sizeof(QDGlobals), size_t(LMGetCurrentA5() - LMGetCurStackBase()));
+        auto qd = reinterpret_cast<QDGlobals *>(LMGetCurrentA5() - sizeof(QDGlobals));
+        if(!turn++)
+        {
+            child = ROMlib_process_key();
+            C_InitGraf(&qd->thePort);
+            EXPECT_EQ(qd, &qdGlobals());
+            EXPECT_FALSE(qd->thePort);
+            qd->randSeed = 42;
+            return true;
+        }
+        EXPECT_EQ(child, ROMlib_process_key());
+        EXPECT_EQ(42, qdGlobals().randSeed);
+        OffscreenPort port;
+        EraseRect(&port.r);
+        MoveTo(0, 0);
+        LineTo(2, 2);
+        EXPECT_EQ(0x80, port.data(0, 0));
+        EXPECT_EQ(0x40, port.data(1, 0));
+        return false;
+    };
+    for(int i = 0; i < 2; ++i)
+    {
+        process_coff_step("probe", step);
+        EXPECT_EQ(i + 1, turn);
+        EXPECT_EQ(owner, ROMlib_process_key());
+        EXPECT_EQ(a5, uint32_t(EM_A5));
+        EXPECT_EQ(zone, LMGetApplZone());
+        EXPECT_EQ(wm, LMGetWMgrPort());
+        EXPECT_EQ(color, LMGetWMgrCPort());
+        EXPECT_EQ(&parent.port, qdGlobals().thePort.get());
+        PaintRect(&parent.r);
+        EXPECT_EQ(0xc0, parent.data(0, 0));
+    }
+    LMSetCurrentA5(oldA5);
+    LMSetExpandMem(oldExpand);
+}
+#endif

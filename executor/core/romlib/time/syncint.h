@@ -9,6 +9,9 @@ class PowerCore;
 
 namespace Executor
 {
+// Optional session work on the emulation thread, also when a Mac app
+// spins between event calls. Never calls back into the Toolbox.
+extern void (*background_slice)();
 extern void syncint_init();
 extern void syncint_post(std::chrono::microseconds usecs, bool fromLast = false);
 extern void syncint_wait_interrupt();
