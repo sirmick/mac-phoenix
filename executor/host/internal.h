@@ -8,6 +8,8 @@
 
 namespace executor_host::session {
 
+void aux_tick();
+std::optional<std::string> aux_request(const std::string &op, const std::string &arg);
 const Setup &setup();
 const Hooks &hooks();
 

@@ -1,0 +1,29 @@
+#pragma once
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace aux68k
+{
+
+// One isolated session. Guest paths refer only to files supplied here.
+class Runtime
+{
+  public:
+    Runtime();
+    ~Runtime();
+    bool put(const std::string &path, std::string bytes);
+    // Empty error on success. argv[0] names the executable.
+    std::string start(const std::vector<std::string> &argv);
+    bool input(const std::string &bytes, bool eof = false);
+    void run(unsigned rounds);
+    bool running() const;
+    int status() const;
+    std::string output();
+    std::string error() const;
+
+  private:
+    struct State;
+    std::unique_ptr<State> state;
+};
+} // namespace aux68k

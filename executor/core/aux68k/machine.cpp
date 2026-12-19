@@ -1,0 +1,245 @@
+#include "machine.h"
+#include <algorithm>
+#include <cstdio>
+#include <iterator>
+#include <set>
+
+namespace aux68k
+{
+using namespace cpu::m68k;
+
+namespace
+{
+// A private supervisor page. TRAP #0 and #15 stack a format-0 frame.
+// $7100 stops run() at the vector, letting us service the call outside
+// the CPU's C++ stack. RTE restores the guest PC, CCR and user stack.
+constexpr uint32_t vectors = 0xff000000, gate = vectors + 1024;
+constexpr uint32_t stack = 0xfffc0000;
+constexpr uint32_t imageLimit = 0x80000000;
+
+uint16_t word(const char *p)
+{
+    return (uint8_t(p[0]) << 8) | uint8_t(p[1]);
+}
+
+uint32_t longword(const char *p)
+{
+    return (uint32_t(word(p)) << 16) | word(p + 2);
+}
+} // namespace
+
+Machine::Machine()
+{
+    mem.set_io(this);
+    core = cpu::create("mame-68k", {}, mem, *this);
+}
+
+bool Machine::allocate(uint32_t addr, uint32_t count)
+{
+    for (uint64_t base = addr & ~(page - 1); base < uint64_t(addr) + count; base += page)
+    {
+        if (pages.count(base)) continue;
+        if (pages.size() >= 128) return false;
+        auto &bytes = pages[base];
+        bytes.resize(page);
+        mem.map(base, page, bytes.data());
+    }
+    return true;
+}
+
+bool Machine::valid(uint32_t addr, uint32_t count) const
+{
+    if (!count) return true;
+    if (!addr || uint64_t(addr) + count > (1ULL << 32)) return false;
+    for (uint64_t base = addr & ~(page - 1); base < uint64_t(addr) + count; base += page)
+        if (base == vectors || !mem.mapped(base)) return false;
+    return true;
+}
+
+bool Machine::resize(uint32_t end)
+{
+    if (end < heap || end >= imageLimit || end - heap > 4 * 1024 * 1024) return false;
+    if (end > brk && !allocate(brk, end - brk)) return false;
+    brk = end;
+    return true;
+}
+
+std::string Machine::load(const Files &files, const std::string &program, const Args &argv, const Args &env)
+{
+    if (argv.empty()) return "missing executable";
+    uint32_t entry = 0;
+    bool executable = false;
+    std::vector<std::string> todo{program};
+    std::set<std::string> loaded;
+    std::map<uint32_t, uint32_t> ranges;
+    for (size_t index = 0; index < todo.size(); ++index)
+    {
+        const auto name = todo[index];
+        if (!loaded.insert(name).second) continue;
+        auto it = files.find(name);
+        if (it == files.end()) return "missing file: " + name;
+        const std::string &file = *it->second;
+        const char *p = file.data();
+        // Motorola COFF: 20-byte file header, 28-byte a.out header,
+        // 40 bytes per section. Shared images can lack F_EXEC.
+        if (file.size() < 48 || word(p) != 0x150 || word(p + 16) != 28 ||
+            (word(p + 20) != 0x10b && word(p + 20) != 0x108 && word(p + 20) != 0x107) ||
+            (index == 0 && !(word(p + 18) & 2)))
+            return "not executable 68k COFF: " + name;
+        unsigned sections = word(p + 2);
+        if (!sections || sections > 64 || 48 + 40 * sections > file.size())
+            return "invalid COFF section table";
+        if (!index) entry = longword(p + 36);
+        for (unsigned i = 0; i < sections; ++i)
+        {
+            const char *s = p + 48 + i * 40;
+            uint32_t addr = longword(s + 12), len = longword(s + 16);
+            uint32_t off = longword(s + 20), flags = longword(s + 36);
+            if (!len || (flags & 2)) continue; // NOLOAD, including shared-library placeholders
+            if (flags != 0x80 && (off < 48 + 40 * sections || off > file.size() || len > file.size() - off))
+                return "truncated COFF section";
+            // A/UX .lib contains NUL-padded absolute pathnames.
+            if (flags == 0x200)
+            {
+                for (size_t j = off; j < size_t(off) + len;)
+                {
+                    if (!p[j])
+                    {
+                        ++j;
+                        continue;
+                    }
+                    size_t end = file.find('\0', j);
+                    if (end >= size_t(off) + len || p[j] != '/' || todo.size() >= 32)
+                        return "invalid COFF library list";
+                    todo.push_back(file.substr(j, end - j));
+                    j = end + 1;
+                }
+                continue;
+            }
+            if (flags != 0x20 && flags != 0x40 && flags != 0x80) return "unsupported COFF section";
+            if (addr >= imageLimit || len > imageLimit - addr) return "invalid COFF address";
+            auto next = ranges.lower_bound(addr);
+            if ((next != ranges.end() && next->first < addr + len) ||
+                (next != ranges.begin() && std::prev(next)->second > addr))
+                return "overlapping COFF sections";
+            ranges.emplace(addr, addr + len);
+            if (!allocate(addr, len)) return "COFF image too large";
+            if (flags != 0x80)
+                for (uint32_t j = 0; j < len; ++j)
+                    mem.write8(addr + j, p[off + j]);
+            if (!index)
+            {
+                heap = std::max(heap, addr + len);
+                if (flags == 0x20 && entry >= addr && entry < addr + len) executable = true;
+            }
+        }
+    }
+    if (!executable || (entry & 1)) return "invalid COFF entry";
+    brk = heap;
+    if (!allocate(0, page) || !allocate(vectors, page) || !allocate(stack, 0u - stack))
+        return "no stack space";
+    for (unsigned i = 0; i < 256; ++i)
+    {
+        mem.write32(vectors + 4 * i, gate + 4 * i);
+        mem.write16(gate + 4 * i, HOST_OP_RETURN);
+        mem.write16(gate + 4 * i + 2, 0x4e73);
+    }
+    uint32_t top = 0xfffffff0;
+    std::vector<uint32_t> args{uint32_t(argv.size())};
+    for (auto list : {&argv, &env})
+    {
+        for (auto &s : *list)
+        {
+            if (s.size() >= top - stack) return "argument list too long";
+            top -= s.size() + 1;
+            args.push_back(top);
+            for (unsigned i = 0; i < s.size(); ++i)
+                mem.write8(top + i, s[i]);
+        }
+        args.push_back(0);
+    }
+    if (top - stack < args.size() * 4 + 4096) return "argument list too long";
+    uint32_t sp = (top - args.size() * 4) & ~3u;
+    for (unsigned i = 0; i < args.size(); ++i)
+        mem.write32(sp + 4 * i, args[i]);
+    core->reset();
+    core->set_reg(VBR, vectors);
+    core->set_reg(A7, vectors + page - 16);
+    core->set_reg(SR, 0);
+    core->set_reg(A7, sp);
+    core->set_reg(D0, 0);
+    core->set_pc(entry);
+    return {};
+}
+
+std::unique_ptr<Machine> Machine::fork() const
+{
+    auto child = std::make_unique<Machine>();
+    child->pages = pages;
+    for (auto &[addr, bytes] : child->pages)
+        child->mem.map(addr, page, bytes.data());
+    // Called only after run() returned. No active host stack pointer to clone.
+    std::vector<uint8_t> context(core->context_size());
+    core->save_context(context.data());
+    child->core->restore_context(context.data());
+    child->heap = heap;
+    child->brk = brk;
+    child->trap = trap;
+    return child;
+}
+
+cpu::Host::OpResult Machine::host_op(cpu::Core &c, uint32_t, uint32_t pc)
+{
+    if ((pc == gate + 32 * 4 || pc == gate + 47 * 4) && (c.reg(SR) & 0x2000))
+    {
+        trap = pc == gate + 32 * 4 ? 0 : 15;
+    }
+    else
+    {
+        char buf[90];
+        snprintf(buf, sizeof buf, "exception at %08x (handler %08x)", mem.read32(c.reg(A7) + 2), pc);
+        fault = buf;
+    }
+    return OpResult::Stop;
+}
+
+uint32_t Machine::read(uint32_t addr, int)
+{
+    if (fault.empty())
+    {
+        char buf[80];
+        snprintf(buf, sizeof buf, "unmapped address %08x at pc %08x", addr, core->pc());
+        fault = buf;
+        core->request_stop();
+    }
+    return 0;
+}
+
+void Machine::slice_end(cpu::Core &c)
+{
+    if (trap < 0 && fault.empty() && --slices == 0) c.request_stop();
+}
+
+void Machine::run()
+{
+    slices = 8;
+    core->run();
+}
+
+uint32_t Machine::arg(unsigned index) const
+{
+    if (!trap) return mem.read32(core->reg(USP) + 4 * (index + 1));
+    static constexpr int regs[] = {A0, D1, A1, D2, A2, D3};
+    return core->reg(regs[index]);
+}
+
+void Machine::result(int32_t value, int32_t second)
+{
+    uint32_t sp = core->reg(A7);
+    bool error = value < 0;
+    mem.write16(sp, (mem.read16(sp) & ~1u) | error);
+    core->set_reg(D0, error ? 0u - uint32_t(value) : uint32_t(value));
+    core->set_reg(D1, second);
+    trap = -1;
+}
+} // namespace aux68k

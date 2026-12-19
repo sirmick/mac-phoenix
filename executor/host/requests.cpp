@@ -235,6 +235,8 @@ void text_drawn(const char *text, int len)
 std::optional<std::string> request(const std::string &op, const std::string &arg)
 {
     std::string reply;
+    if(op.rfind("aux-", 0) == 0)
+        return aux_request(op, arg);
     if(op == "app")
     {
         /* The front process (as mac-phoenix's /api/app): CurApName

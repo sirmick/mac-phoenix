@@ -169,6 +169,12 @@ else()
         PROPERTIES LABELS executor
         DISCOVERY_TIMEOUT 30)
 
+    add_executable(executor_aux_tests aux68k.cpp)
+    target_link_libraries(executor_aux_tests gtest gtest_main executor-host executor_platform_glue)
+    phoenix_exempt_from_hardening(executor_aux_tests)
+    gtest_discover_tests(executor_aux_tests TEST_PREFIX "executor."
+        PROPERTIES LABELS executor TIMEOUT 15 DISCOVERY_TIMEOUT 30)
+
     # executor/host's overlays against executor/server's (host/overlay.h)
     add_executable(executor_overlay_tests overlay.cpp)
     target_link_libraries(executor_overlay_tests gtest gtest_main executor-host executor_platform_glue)
