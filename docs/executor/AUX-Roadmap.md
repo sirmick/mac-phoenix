@@ -19,6 +19,7 @@ Apple returns fnfErr for PBOpenWD on /mac/bin. Executor now follows
 that path through DisposePtr and binds a private application fork.
 The next call is ABF9 at 47e03bf0, selector 47 on the Pascal stack.
 Keep the live demo separate from disposable test instances.
+Review [deferred work](#deferred-work) at each milestone.
 
 ## H1 — Pin and trace hybrid startup (complete)
 
@@ -150,3 +151,38 @@ Use Apple's CommandShell for PTY, foreground signals and Toolbox ownership.
 Test launch in the reverse direction, Macintosh metadata utilities, native
 development tools and then X clients. Keep MacX's Communications Toolbox
 issue separate. The ROM machine remains an optional hardware investigation.
+
+## Deferred work
+
+When a workaround gets a program past a call, record the remaining
+difference here with a workload that would expose it. Keep the next
+blocking call at the top of this roadmap. Close an item with a link to
+the test or reference trace that settled it. A passing startup replay
+only covers the path it exercised.
+
+### Hybrid startup and UI
+
+See the [Q800 and Executor measurements](AUX-Hybrid.md). Recheck on
+both Qt and WASM as these paths become reachable.
+
+| Open difference | When to revisit and what to verify |
+|---|---|
+| TRAP #15 compatibility flags | Before relying on signal or compatibility modes, compare #127 and #128. Apple starts at 0x403, sets 0x41f and returns the old flags. Executor starts at zero and returns zero on set. Identify which bits affect the workload. |
+| Startup environment | #100 is unsupported. The private replay omits /etc/passwd, .aux_prefs and the System file. Trace #100 output and compare home, preferences and System discovery with a clean test account if behavior diverges. Keep real account data out of fixtures. |
+| Low memory and UI ownership | tLOW is private, CurrentA5 is provisional and fork after attach is rejected. For H2, trace timer and event callbacks into COFF. Switch to Finder and back during a busy UNIX task and verify A5, heap, event delivery and cleanup. Test fork and exec from an attached process before supporting hybrid children. |
+| Toolbox memory | System heap blocks use a 64 KiB alias window with 64 live blocks. Space resets when all blocks are freed. Exercise interleaved disposal, memory pressure, relocatable handles and nested pointers when the first resource or drawing call needs them. Check Finder survives a failed allocation. |
+| Working directories | The observed /mac/bin failure is correct on Apple. Successful WD creation, relative paths, other volumes, async completion and ioCmdAddr remain unverified. Before file selection or F1, capture a successful open, use its reference for a second lookup and close it. |
+| Resource forks | CurApRefNum 2 names a private copy from the v1 % companion. The Q800 trace proves a nonzero refnum only. Before H3, trace resource lookup order, missing or invalid forks, OpenRFPerm fallback and close. Verify the actual Commando resources and ls and grep definitions. |
+| Launch path | Hybrid support is available through aux-exec only. The packaged Terminal has a separate runtime and 25-file set. At H3/F1, test a real launch from Finder and Terminal with an already busy shell, including Cancel, relaunch and exit status. |
+
+### UNIX services and provisioning
+
+| Open difference | When to revisit and what to verify |
+|---|---|
+| Console and job control | /dev/console opens without I/O. Terminal Control-C currently replaces the shell. For CommandShell, test a PTY, foreground signals, EOF and interrupting a pipeline while preserving cwd and variables. |
+| Process and file semantics | See [runtime limits](AUX311.md#implementation). Test pipe backpressure, children surviving parent exit, descriptor sharing, metadata, permissions and IPC as real programs need them. GCC has run only in QEMU. Use a compile, link and run on Executor to expose the next gaps. |
+| Media and persistence | P1/P2 still need pinned original media, a clean 3.1.1 install and comparison with the fixed-layout UFS reader. At F1, verify links, resource companions, case and permissions survive remount. Closing Terminal currently loses UNIX changes. |
+| X11 | Before claiming MacX works, resolve [Communications Toolbox discovery](../cpu/AUX311.md) separately from UNIX sockets. Verify a listener, xdpyinfo and an original X client. |
+
+The [ROM port and MachTen experiments](../cpu/AUX311.md) remain optional
+references. Reopen them only for a question the Q800 cannot settle.
