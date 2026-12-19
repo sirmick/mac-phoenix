@@ -26,7 +26,7 @@ th,td{padding:9px 10px;border-bottom:1px solid #e3e9f0}th{white-space:nowrap;col
 td:first-child,code,.num{font:13px ui-monospace,monospace}.num{text-align:right;white-space:nowrap}
 tr.data{cursor:pointer}tr.data:hover,tbody tr.data:focus{background:#eef9f6}
 td b{overflow-wrap:anywhere}.tag{white-space:nowrap;display:inline-block;border-radius:5px;padding:3px 8px;font-weight:600;font-size:12px}
-.reached{background:#dcf6ee;color:#086148}.missing{background:#f9ecdf;color:#874309}.stub,.blocked{color:#9c2b30;background:#fee5e1}
+.reached{background:#dcf6ee;color:#086148}.missing{background:#f9ecdf;color:#874309}.blocked{color:#9c2b30;background:#fee5e1}
 .source{background:#e1eafb;color:#2f518e}.detail td{background:#f0f5f9;white-space:normal;font:14px/1.65 system-ui;overflow-wrap:anywhere}
 #groups td meter{width:100%;margin:0;min-width:100px}
 #groups button{padding:2px 7px;border:0;text-align:left}
@@ -48,7 +48,7 @@ td b{overflow-wrap:anywhere}.tag{white-space:nowrap;display:inline-block;border-
 <p><b>Reference</b> · A/UX 3.1.1 on QEMU q800. CommandShell ran <code>/mac/bin/cmdo ls</code>. Return accepted the dialog. The directory listing appeared and the shell exited 0. The observer follows the address space, records outer A-lines, COFF and library syscalls, and the final exit. Nested Toolbox calls, lower-address driver work and other program paths can be absent.</p>
 <p><b>Inventory</b> · A/UX traps.h, aux.h, uinter.h, active kernel sysent slots, libmac.a and the <a href="https://github.com/Arquivotheca/System_7.1/tree/b66c823ec294e45d01e5502925b89ef59564d451">System 7.1 source archive</a> (Traps.h, Files.h, ProcessMgr/Aux.h and Data.c), plus calls in the replays and bridge. Excludes reserved syscalls and the unimplemented trap. Network slots with a netdown handler use the public syscall name. The archived Process Manager is a guide, not a verified match to the installed build.</p>
 <p><b>Counting</b> · One row per trap word or syscall number. AUXDispatch, OSDispatch and HFSDispatch are expanded by selector. HFS async calls have their own word. For ioctl we count uinter0 requests and additional observed device requests in place of the generic gateway. Other multiplexers may hide additional selectors. Aliases and library wrappers add no extra credit. This is a candidate inventory, not an exhaustive list of requirements.</p>
-<p><b>Evidence</b> · Reached means the Qt replay hit a routed call on either program. Source only means a dispatch case is present in the bridge but the replay did not hit it. Blocked marks an observed unsupported Toolbox trap. Missing means no route was found. Stub marks the suppressed background menu draw. Handled errors, private snapshots, limited probes and fixed responses can count as routed. No per-call output parity is implied.</p>
+<p><b>Evidence</b> · Reached means the Qt replay hit a routed call on either program. Source only means a dispatch case is present in the bridge but the replay did not hit it. Blocked marks an observed unsupported Toolbox trap. Missing means no route was found. Handled errors, private snapshots, limited probes and fixed responses can count as routed. No per-call output parity is implied.</p>
 <p><b>Classic match</b> · Name match in Executor’s built CFM-68K export tables, including aliases resolved by trap word in generated headers. This is a reuse lead only. A match does not guarantee equivalent semantics or safe pointer translation. <span id="wrappers"></span></p>
 </details>
 <section class="panel">
@@ -82,10 +82,10 @@ function card(title,n,d,foot){
 $('cards').innerHTML=card('Q800 · cmdo ls',nref,ref.length,(ref.length-nref)+' APIs still need a route')+
  card('Qt · reached on cmdo',nqt,ref.length,(nref-nqt)+' other reference APIs have a route')+
  card('Full candidate inventory',nall,all.length,fmt(all.length-nall)+' entries without a route');
-const boundary=ref.find(r=>r.stop&&r.cmdo) || ref.find(r=>r.code==='A915');
+const boundary=ref.find(r=>r.stop&&r.cmdo);
 const presets={
  'Reference gaps':r=>r.ref&&gap(r),
- ['From '+(boundary?.name||'stop')]:r=>gap(r)&&r.first>=(boundary?.first||Infinity),
+ ...(boundary ? {['From '+boundary.name]:r=>gap(r)&&r.first>=boundary.first} : {}),
  'Generated Pascal':r=>r.source.startsWith('pascal.inc:'),
  'Classic reuse leads':r=>r.ref&&gap(r)&&r.classic.length,
  'All reference calls':r=>r.ref,
@@ -114,7 +114,7 @@ for(const f of [...new Set(all.map(r=>r.family))].sort()){
  row.insertCell().textContent=calls.length-n;
  row.insertCell().innerHTML=calls.length?'<meter value="'+n+'" max="'+calls.length+'"></meter>'+pct(n,calls.length):'—'
 }
-for(const v of ['Reached','Source only','Blocked','Stub','Missing'])$('status').add(new Option(v,v));
+for(const v of ['Reached','Source only','Blocked','Missing'])$('status').add(new Option(v,v));
 function detail(r){
  const more=r.names.filter(n=>n!==r.name);
  return [['ID',r.code],['Aliases',more.join(', ')],['Sources',r.sources.join(' · ')],['Bridge',r.source],['Definition',r.definition],['Classic export',r.classic.join(', ')],

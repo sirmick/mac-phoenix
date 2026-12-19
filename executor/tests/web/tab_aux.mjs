@@ -27,7 +27,7 @@ try {
         assert.equal(await request(page, 'aux-load', '/' + file + ' /tmp/prog'), true);
     }
     if (hybrid) {
-        async function dialog() {
+        async function dialog(key) {
             let r = await request(page, 'aux-exec', '/mac/bin/cmdo\nls');
             for (let i = 0; r.status === -1 && i < 32; ++i) {
                 if (await request(page, 'app') === 'cmdo') break;
@@ -38,18 +38,38 @@ try {
             assert.equal((await request(page, 'aux-poll')).status, -1);
             if (process.env.SHOTS)
                 await page.locator('#screen').screenshot({ path: path.join(process.env.SHOTS, 'cmdo.png') });
-            assert.equal(await request(page, 'aux-stop'), true);
+            await page.locator('#screen').focus();
+            await page.keyboard.press(key);
+            let output = '';
+            assert(await until(async () => {
+                r = await request(page, 'aux-poll');
+                output += r.output;
+                return r.status !== -1;
+            }, 8000, 50), 'still waiting after ' + key);
+            console.log(key, r.status, JSON.stringify(output), r.error);
+            if (key === 'Enter') {
+                assert.equal(r.status, 0, r.error);
+                assert.equal(output, 'ls\nbin\ndev\nmac\nshlib\ntmp\n');
+            } else {
+                assert.equal(r.status, 1, r.error);
+                assert.equal(output, '');
+            }
             assert.equal(await request(page, 'app'), 'Finder');
         }
-        await dialog();
+        await dialog('Enter');
         let shell = await request(page, 'aux-exec', '/mac/bin/CommandShell');
         for (let i = 0; shell.status === -1 && i < 32; ++i)
             shell = await request(page, 'aux-poll');
         assert.equal(shell.status, 139);
         assert(shell.error.startsWith('unsupported Toolbox trap a08b at 1002825a'), shell.error);
-        await dialog();
+        const command = await page.evaluate(() =>
+            ['Meta', 'Control', 'Alt'].find(key => macKeycodeForEvent({ code: key + 'Left' }) === 0x37));
+        assert(command);
+        await dialog(command + '+Period');
+        await dialog('Enter');
+        await dialog(command + '+Period');
         assert(await until(() => request(page, 'windows').then(ws => ws.some(w => w.title === 'Desktop')), 15000));
-        console.log('PASS Commando foreground and return to Finder twice');
+        console.log('PASS Commando execution and cancellation twice each');
     }
     if (probe)
         assert.deepEqual(await request(page, 'aux-exec', '/bin/probe'),

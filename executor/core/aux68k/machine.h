@@ -53,6 +53,7 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     } zone;
     static constexpr uint32_t appZone = 0x8800;
     uint32_t nextMaster = 0x9000;
+    std::set<uint32_t> pixPats;
     std::map<uint32_t, uint32_t> handles, handleSizes;
     // A live Toolbox record belongs to its host object until disposal.
     std::set<uint32_t> pinned;
@@ -93,6 +94,7 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     std::string fault;
     int trap = -1;
     bool yield = false;
+    void exitToShell(uint32_t handler);
 
     std::string load(const Files &files, const std::string &program, const Args &argv, const Args &env);
     std::unique_ptr<Machine> fork() const;

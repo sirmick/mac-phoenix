@@ -118,7 +118,10 @@ def replay(text):
     if 'illegal instruction' in text or '[Executor] fatal:' in text:
         raise ValueError('refusing a failed Finder run')
     # Request log messages are asynchronous. Split at the initial libc entry instead.
-    job = 0
+    # The Qt key replay runs CommandShell first so cmdo can finish
+    # asynchronously. Older logs began with cmdo.
+    first = re.search(r'^  path /mac/bin/%(cmdo|CommandShell)$', text, re.M)
+    job = int(bool(first and first[1] == 'CommandShell'))
     for line in text.splitlines():
         call = re.match(r'1 ([0-9a-f]+) trap(?:0|15) #(\d+) \w+ (\w+)', line)
         if call:
@@ -247,12 +250,12 @@ def inventory(files, system, trace, native, exports):
             r['definition'] = f'{header} · {alias}'
             names.append(alias)
         r['classic'] = sorted({hit for n in names for hit in classic.get(n.casefold(), [])})
-        r['routed'] = bool(r['source']) and not r['stop'] and code != 'A937'
+        r['routed'] = bool(r['source']) and not r['stop']
         r['name'] = next(iter(r['names']), code)
         if code == 'A08B':
             r['name'] = 'CommToolboxDispatch'
         r['note'] = NOTES.get(code, r.get('note', ''))
-        r['status'] = ('Blocked' if r['stop'] else 'Stub' if code == 'A937' else
+        r['status'] = ('Blocked' if r['stop'] else
                        'Reached' if r['source'] and (r['cmdo'] or r['shell']) else
                        'Source only' if r['source'] else 'Missing')
     if 'UI/0' not in rows or (rows['UI/0']['cmdo'], rows['UI/0']['shell']) != (1, 1):
@@ -262,8 +265,8 @@ def inventory(files, system, trace, native, exports):
 
 NOTES = {
     'A97D': 'Three hidden ROMlib dialogs with 28, 25 and 16 items. Restricted DITL types.',
-    'A915': 'The first dialog comes forward and draws. The replay stops the job with aux-stop.',
-    'A860': 'Cooperative wait for activation and update. No keyboard, clicks or mouse region yet.',
+    'A915': 'The first dialog comes forward and draws. Return executes ls.',
+    'A860': 'Activation, update and keyboard events. No clicks or mouse region yet.',
     'A978': 'Live port visibility region during BeginUpdate. No user-item callbacks.',
     'A980': 'Activation, update and null events only.',
     'A954': 'Custom CDEFs use standard backing controls. No custom drawing or tracking.',
@@ -272,13 +275,16 @@ NOTES = {
     'A931': 'Live private ROMlib menus. The guest sees a header snapshot.',
     'A024': 'Resize by copying. No compaction or lock state yet.',
     'A08B': 'CommandShell stops here. Selector still to be decoded.',
-    'A937': 'Suppressed. The foreground menu bar is empty.',
+    'A937': 'Draws the active Mac bar in the foreground only.',
+    'A93C': 'Restores only the unmodified empty bar saved at startup.',
+    'A9F4': 'Enters a non-returning guest SIGTERM handler. No general signal return.',
+    'AA08': 'Only private NewPixPat allocations.',
     'A93E': 'Guest replacement only. Chaining to the original is missing.',
     'A93B': 'Empty startup menu only.',
     'A86F': 'Private port snapshot with two rectangular region handles.',
     'A9D2': 'Live dialog text objects and an initial private port snapshot. No interactive editing.',
     'A9FD': 'Private empty scrap. Size probe only.',
-    'A976': 'No keyboard state supplied yet.',
+    'A976': 'Live key map in the foreground only.',
     'A88F/17': 'Checks the task word. ShowWindow requests the actual foreground switch.',
     'A88F/19': 'Returns a private task ID.',
     'ABF9/47': 'Sampled ticks only. No timer interrupt delivery.',

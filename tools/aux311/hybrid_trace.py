@@ -132,6 +132,8 @@ def observe():
             if op == b'\xa0\x19':
                 report(f'  InitZone args={user(reg("a0"), 14).hex()}')
             event = int.from_bytes(user(usp, 4), 'big') if op == b'\xa9\x71' else 0
+            if op.hex() == 'a860':
+                event = int.from_bytes(user(usp + 8, 4), 'big')
             if op == b'\xab\xf9':
                 report(f'  before ticks={user(0x16a, 4).hex()} app={user(0x910, 16).hex()}')
             pb = reg("a0") if op == b'\xa2\x60' and reg("d0") in (1, 7) else 0

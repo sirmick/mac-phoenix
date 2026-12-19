@@ -6,6 +6,7 @@
 #include <Gestalt.h>
 #include <QuickDraw.h>
 #include <OSUtil.h>
+#include <OSEvent.h>
 #include <ToolboxUtil.h>
 #include <quickdraw/cquick.h>
 #include <DialogMgr.h>
@@ -59,16 +60,6 @@ bool mac_init_manager(uint16_t op, uint8_t (&globals)[aux68k::Runtime::qdSize])
     static_assert(sizeof(QDGlobals) == sizeof globals);
     static_assert(offsetof(QDGlobals, thePort) == sizeof globals - 4);
     if (!process_is_coff() || EM_A5 != US_TO_SYN68K(LMGetCurrentA5())) return false;
-    if (op == 0xa93b)
-    {
-        // Only the empty startup bar has no nested menu handles.
-        Handle bar = C_GetMenuBar();
-        if (!bar) return false;
-        bool empty = GetHandleSize(bar) == 12 && !(*bar)[0] && !(*bar)[1];
-        if (empty) memcpy(globals, *bar, 12);
-        DisposeHandle(bar);
-        return empty;
-    }
     if (op == 0xa090)
     {
         SysEnvRec env{};
@@ -273,7 +264,7 @@ static void advance(unsigned rounds, bool event)
     if (event && runtime->running() && !runtime->coffName().empty())
         Executor::process_coff_step(runtime->coffName(), [] {
             runtime->run(256);
-            return runtime->running();
+            return runtime->running() && !runtime->coffName().empty();
         });
 }
 
@@ -331,6 +322,18 @@ std::optional<std::string> aux_request(const std::string &op, const std::string 
     if (!runtime) runtime = std::make_unique<aux68k::Runtime>(mac_new_ptr, mac_event_state,
                                                              mac_init_manager, aux68k::Runtime::macToolbox);
     auto &r = *runtime;
+    if (op == "aux-key")
+    {
+        using namespace Executor;
+        if (!r.running() || r.coffName().empty() || ROMlib_front_process_name() != r.coffName())
+            return failure("no foreground hybrid");
+        if (arg != "return" && arg != "command-period") return failure("unknown key");
+        GUEST<EvQElPtr> event{};
+        if (PPostEvent(keyDown, arg == "return" ? 0x240d : 0x2f2e, &event) != noErr)
+            return failure("key not queued");
+        if (arg == "command-period") event->evtQModifiers |= cmdKey;
+        return "true";
+    }
     if (op == "aux-load")
     {
         auto sep = arg.find(' ');

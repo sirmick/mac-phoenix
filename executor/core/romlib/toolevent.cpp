@@ -488,7 +488,9 @@ void (*Executor::ROMlib_event_poll_hook)(void) = nullptr;
 // GetNextEvent here would recursively schedule processes and requests.
 bool Executor::ROMlib_coff_event(INTEGER mask, EventRecord *event)
 {
-    return doevent(mask & (activMask | updateMask), event, true);
+    INTEGER allowed = activMask | updateMask;
+    if(ROMlib_process_is_front()) allowed |= keyDownMask | keyUpMask | autoKeyMask;
+    return doevent(mask & allowed, event, true);
 }
 
 Boolean Executor::C_GetNextEvent(INTEGER em, EventRecord *evt)

@@ -43,6 +43,7 @@ struct Machine::Bridge
     ~Bridge()
     {
         if (!process_is_coff()) return;
+        if (savedBar) DisposeHandle(savedBar);
         if (updating) C_EndUpdate(dialogs.at(updating).ptr);
         for (auto &[id, te] : texts) C_TEDispose(te);
         for (auto &[id, dialog] : dialogs) C_DisposeDialog(dialog.ptr);
@@ -339,7 +340,7 @@ struct Machine::Bridge
         h = m.newHandle(sizeof(MenuInfo), alloc);
         if (!h) { C_DisposeMenu(menu); return false; }
         menus.emplace(h, menu);
-        m.pinned.insert(h);
+        // Only the header snapshot lives in the disposable guest zone.
         auto p = m.handles.at(h);
         m.mem.write32(p + 2, 0);
         m.mem.write16(p, id);
@@ -437,6 +438,15 @@ struct Machine::Bridge
 
     bool waiting = false;
     uint32_t deadline = 0;
+
+    bool beforeDeadline(uint32_t now, uint32_t ticks)
+    {
+        if (!waiting) deadline = now + std::min(ticks, uint32_t(INT32_MAX));
+        waiting = int32_t(now - deadline) < 0;
+        if (waiting) m.yield = true;
+        return waiting;
+    }
+
     bool doWaitNextEvent(int16_t mask, uint32_t dest, int32_t sleep, uint32_t mouse, uint32_t &out)
     {
         if (mouse || updating || !m.valid(dest, sizeof(EventRecord))) return false;
@@ -449,19 +459,17 @@ struct Machine::Bridge
             event.message = id;
             if (trace) fprintf(stderr, "  WNE what=%d dp=%08x\n", int(event.what), id);
         }
-        else if (event.what != nullEvent) return false;
+        else if (event.what != nullEvent && event.what != keyDown &&
+                 event.what != keyUp && event.what != autoKey) return false;
+        if (trace && event.what == keyDown)
+            fprintf(stderr, "  WNE key=%08x modifiers=%04x\n", uint32_t(event.message), uint16_t(event.modifiers));
         // Keep the Pascal frame intact while asleep. Each host turn
         // checks for pending activation or redraw before the timeout.
         if (!out) m.yield = true; // zero-sleep polling still ends this turn
-        if (!out && sleep)
+        if (!out && sleep && beforeDeadline(C_TickCount(), sleep))
         {
-            auto now = C_TickCount();
-            if (!waiting) deadline = now + std::min(uint32_t(sleep), uint32_t(INT32_MAX));
-            if (int32_t(now - deadline) < 0)
-            {
-                waiting = retry = true;
-                return true;
-            }
+            retry = true;
+            return true;
         }
         waiting = false;
         write(dest, event);
@@ -477,7 +485,8 @@ struct Machine::Bridge
             if (it == dialogs.end()) return false;
             event.message = guest_cast<LONGINT>(it->second.ptr);
         }
-        else if (event.what != nullEvent) return false;
+        else if (event.what != nullEvent && event.what != keyDown &&
+                 event.what != keyUp && event.what != autoKey) return false;
         return true;
     }
 
@@ -501,6 +510,44 @@ struct Machine::Bridge
         return true;
     }
 
+    Handle savedBar = nullptr;
+    uint32_t savedMenu = 0;
+
+    bool doGetMenuBar(uint32_t &bar)
+    {
+        if (savedBar) return false;
+        savedBar = C_GetMenuBar();
+        if (!savedBar || GetHandleSize(savedBar) != 12 || (*savedBar)[0] || (*savedBar)[1]) return false;
+        savedMenu = bar = m.copyHandle(alloc, *savedBar, 12);
+        if (trace) fprintf(stderr, "  GetMenuBar handle=%08x\n", bar);
+        return bar != 0;
+    }
+
+    bool doSetMenuBar(uint32_t bar)
+    {
+        // Only restore an unchanged snapshot. Never install guest handles.
+        uint8_t bytes[12];
+        if (!savedBar || bar != savedMenu || !m.handles.count(bar) || m.handleSizes.at(bar) != 12 ||
+            !read(m.handles.at(bar), bytes) || memcmp(bytes, *savedBar, 12)) return false;
+        C_SetMenuBar(savedBar);
+        return true;
+    }
+
+    bool doGetKeys(uint32_t dest)
+    {
+        uint8_t keys[16]{};
+        if (!m.valid(dest, sizeof keys)) return false;
+        if (ROMlib_process_is_front()) C_GetKeys(keys);
+        write(dest, keys);
+        return true;
+    }
+
+    bool doDrawMenuBar()
+    {
+        if (ROMlib_process_is_front()) C_DrawMenuBar();
+        return true;
+    }
+
     bool retry = false;
 
     bool dispatch(uint16_t op)
@@ -515,6 +562,13 @@ struct Machine::Bridge
             m.trap = -1;
             return true;
         };
+        if (op == 0xa03b) // Delay, A0 ticks in and D0 final tick out
+        {
+            auto now = C_TickCount();
+            if (beforeDeadline(now, m.core->reg(cpu::m68k::A0))) return true;
+            m.core->set_reg(cpu::m68k::D0, now);
+            return finish(0);
+        }
         // EqualString uses register lengths and two unprefixed strings.
         if (op == 0xa03c || op == 0xa23c || op == 0xa43c || op == 0xa63c)
         {

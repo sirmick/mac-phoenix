@@ -349,6 +349,33 @@ bool Machine::startupTrap(uint16_t op, uint32_t pc, int pid, bool trace)
     return true;
 }
 
+// ExitToShell on the Q800 enters the installed SIGTERM handler, which
+// execs or exits. Only the non-returning handler ABI is implemented.
+void Machine::exitToShell(uint32_t handler)
+{
+    // Measured frame places the return stub at +36, the signal context
+    // at +44 and the previous user stack at +196. Context is opaque here.
+    constexpr uint32_t frameSize = 196;
+    auto usp = core->reg(USP) - frameSize;
+    if (handler < 2 || (handler & 1) || !valid(handler, 2) || !valid(usp, frameSize))
+    {
+        fault = "unsupported ExitToShell signal disposition";
+        return;
+    }
+    for (unsigned i = 0; i < frameSize; i += 4) mem.write32(usp + i, 0);
+    mem.write32(usp, usp + 36);
+    mem.write32(usp + 4, 15);
+    mem.write32(usp + 12, usp + 44);
+    mem.write16(usp + 36, 0x4afc); // unsupported sigreturn
+    core->set_reg(USP, usp);
+    mem.write32(core->reg(A7) + 2, handler);
+    bridge.reset();
+    grafReady = windowsReady = false;
+    ui = UI::inactive;
+    trap = -1;
+    yield = true;
+}
+
 void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitManager initManager, Runtime::Toolbox call,
                       const Files &files, int pid, bool trace)
 {
@@ -495,7 +522,30 @@ void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitManager initMana
     {
         bool owned = pinned.count(a0) || std::any_of(handles.begin(), handles.end(),
             [a0](const auto &entry) { return entry.second == a0; });
-        err = !owned && (zone.live.erase(a0) || blocks.erase(a0)) ? 0 : -110;
+        if (a0 && a0 == zone.base && mem.read32(0x118) != zone.base &&
+            std::none_of(pinned.begin(), pinned.end(), [&](uint32_t id) {
+                return zone.live.count(handles.count(id) ? handles.at(id) : id);
+            }))
+        {
+            // The application switched out of the temporary parsing zone.
+            // Its remaining handles and CODE mappings die with that zone.
+            for (auto it = handles.begin(); it != handles.end(); )
+            {
+                auto [h, data] = *it++;
+                if (zone.live.count(data)) releaseHandle(h);
+            }
+            for (auto it = segments.begin(); it != segments.end(); )
+                if (!handles.count(it->second.handle)) it = segments.erase(it);
+                else ++it;
+            for (unsigned offset = 0; offset < zone.size; offset += page)
+            {
+                mem.unmap(zone.base + offset, page);
+                pages.erase(zone.base + offset);
+            }
+            zone = {};
+            err = 0;
+        }
+        else err = !owned && (zone.live.erase(a0) || blocks.erase(a0)) ? 0 : -110;
         if (blocks.empty()) sharedBytes = 0;
         mem.write16(0x220, err);
         if (trace) fprintf(stderr, "  %08x DisposePtr(%08x) MemErr=%d\n", pc, a0, err);

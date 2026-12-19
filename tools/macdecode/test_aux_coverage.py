@@ -39,6 +39,18 @@ aline 47e0c500 a9f4 D0=00000000
         with self.assertRaises(ValueError):
             list(coverage.replay(log + '[Executor] fatal: test'))
 
+    def test_shell_first(self):
+        log = """1 47f066e4 trap15 #127 00000000 00000000 00000000
+  path /mac/bin/%CommandShell
+  bridge a08b 0 stopped
+1 47f066e4 trap15 #127 00000000 00000000 00000000
+  path /mac/bin/%cmdo
+  bridge a9f4 0 returned
+"""
+        rows = list(coverage.replay(log))
+        self.assertEqual([(code, job % 2) for code, job, _ in rows if code.startswith('A')],
+                         [('A08B', 0), ('A9F4', 1)])
+
     def test_routes(self):
         routes = coverage.routes()
         for k in ('ABF9/47', 'ABF9/46', 'A88F/17', 'A88F/19', 'A260/1', 'A260/7',

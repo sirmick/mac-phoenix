@@ -427,6 +427,33 @@ static std::string resourceFile()
     return data;
 }
 
+TEST(Aux68k, HybridExitToShell)
+{
+    Runtime r([](uint32_t size) {
+        return std::shared_ptr<uint8_t>(new uint8_t[size](), std::default_delete<uint8_t[]>());
+    }, nullptr, [](uint16_t, uint8_t (&)[Runtime::qdSize]) { return true; });
+    for (bool bad : {false, true})
+    {
+        auto image = hybrid({
+            0x42a7, 0x3f3c, 47, 0x42a7, 0xabf9, 0x588f,
+            0x42a7, 0x3f3c, 46, 0x42a7, 0xabf9, 0x588f,
+            0x21fc, 0x206f, 4, 0x3100, // handler reads the first C argument into A0
+            0x21fc, 0x7001, 0x4e4f, 0x3104, // exit(signo)
+            0x21fc, 0, bad ? 0x3101u : 0x3100u, 0x3000,
+            0x307c, 15, 0x223c, 0, 0x3000, 0x93c9, // SIGTERM, action, no old action
+            0x203c, 0, 129, 0x4e4f, 0xa9f4, 0x4afc
+        });
+        ASSERT_TRUE(r.put("/signal", image));
+        ASSERT_EQ("", r.start({"/signal"}));
+        r.run(64);
+        r.run(64);
+        r.run(64);
+        EXPECT_EQ(bad ? 139 : 15, r.status()) << r.error();
+        if (bad) EXPECT_NE(std::string::npos, r.error().find("ExitToShell"));
+        else EXPECT_TRUE(r.coffName().empty());
+    }
+}
+
 TEST(Aux68k, HybridHandleResize)
 {
     Runtime r([](uint32_t size) {

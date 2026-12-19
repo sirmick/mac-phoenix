@@ -109,6 +109,12 @@ case 0xa931: // NewMenu
     m.mem.write32(usp + 6, result);
     return finish(6);
 }
+case 0xa937: // DrawMenuBar
+{
+    if (!m.valid(usp, 0)) return false;
+    if (!doDrawMenuBar()) return false;
+    return finish(0);
+}
 case 0xa939: // EnableItem
 {
     if (!m.valid(usp, 6)) return false;
@@ -124,6 +130,20 @@ case 0xa93a: // DisableItem
     if (!a0 || int16_t(m.mem.read16(usp + 0)) < 0 || int16_t(m.mem.read16(usp + 0)) > 31) return false;
     C_DisableItem(a0, int16_t(m.mem.read16(usp + 0)));
     return finish(6);
+}
+case 0xa93b: // GetMenuBar
+{
+    if (!m.valid(usp, 4)) return false;
+    uint32_t result = 0;
+    if (!doGetMenuBar(result)) return false;
+    m.mem.write32(usp + 0, result);
+    return finish(0);
+}
+case 0xa93c: // SetMenuBar
+{
+    if (!m.valid(usp, 4)) return false;
+    if (!doSetMenuBar(m.mem.read32(usp + 0))) return false;
+    return finish(4);
 }
 case 0xa942: // SetItemStyle
 {
@@ -328,6 +348,12 @@ case 0xa972: // GetMouse
     write(out0, a0);
     return finish(4);
 }
+case 0xa976: // GetKeys
+{
+    if (!m.valid(usp, 4)) return false;
+    if (!doGetKeys(m.mem.read32(usp + 0))) return false;
+    return finish(4);
+}
 case 0xa978: // UpdateDialog
 {
     if (!m.valid(usp, 8)) return false;
@@ -398,6 +424,12 @@ case 0xa9b4: // SystemTask
     if (!m.valid(usp, 0)) return false;
     C_SystemTask();
     return finish(0);
+}
+case 0xa9c8: // SysBeep
+{
+    if (!m.valid(usp, 2)) return false;
+    C_SysBeep(int16_t(m.mem.read16(usp + 0)));
+    return finish(2);
 }
 case 0xa9d1: // TESetSelect
 {

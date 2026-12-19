@@ -16,10 +16,9 @@ Qt and browser WASM together. Use ordinary document associations for COFF
 and scripts. No custom Finder, new Commando interpreter or Apple kernel
 port is required to start. Persistent volume format is still undecided.
 
-**Resume in H2 at input and teardown.** [Foreground dialog](AUX-Hybrid.md#h2--foreground-dialog).
-The first dialog is visible on both targets. Capture Return and Cancel
-in QEMU and bridge key events through to the actual command or cancellation. CommandShell
-remains at CommToolboxDispatch.
+**Resume in H3 with one changed option.** [Return and Cancel](AUX-Hybrid.md#h3--return-and-cancel)
+work twice on Qt and WASM. Trace a checkbox click, preview and resulting
+argv in QEMU. CommandShell remains at CommToolboxDispatch.
 Keep the live demo separate from disposable test instances.
 Review [deferred work](#deferred-work) and refresh the [API coverage report](AUX-Coverage.md) at each milestone.
 
@@ -28,7 +27,7 @@ Review [deferred work](#deferred-work) and refresh the [API coverage report](AUX
 The [H1 report](AUX-Hybrid.md) includes both replay commands, the fixture
 manifest and the measured UI and shared memory sequence.
 
-## H2 — One hybrid process, one working Toolbox call
+## H2 — One hybrid process, one working Toolbox call (complete)
 
 * Keep Apple's COFF startup and library code. Implement only measured
   device operations with real state. Determine which mappings the library
@@ -51,6 +50,9 @@ manifest and the measured UI and shared memory sequence.
   alone is insufficient.
 
 ## H3 — Original Commando end to end
+
+The keyboard ls milestone passed with the original cmdo, Commando, sh
+and ls. The broader interaction work below remains open.
 
 * Trace how cmdo obtains its MPST/MPS resource file and the script.
   Supply only accessed resources first. Compare ls options, help, file
@@ -172,7 +174,7 @@ both Qt and WASM as these paths become reachable.
 | TRAP #15 compatibility flags | Before relying on signal or compatibility modes, compare #127 and #128. Apple starts at 0x403, sets 0x41f and returns the old flags. Executor starts at zero and returns zero on set. Identify which bits affect the workload. |
 | Startup environment | getdomainname (#100) is unsupported. The private replay omits /etc/passwd, .aux_prefs and the System file. Trace #100 output and compare home, preferences and System discovery with a clean test account if behavior diverges. Keep real account data out of fixtures. |
 | Low memory and UI ownership | tLOW is private, CurrentA5 is provisional and fork after attach is rejected. For H2, trace timer and event callbacks into COFF. Switch to Finder and back during a busy UNIX task and verify A5, heap, event delivery and cleanup. Test fork and exec from an attached process before supporting hybrid children. |
-| Timers and events | AUX_ATTACHTIMER refreshes ticks at CPU run boundaries. BEGINAPPLICATION supplies a private suspend notification. OSDispatch 0013/0011 round-trip a UNIX PID. The archive identifies Mac PID lookup and a foreground request. Verify real foreground switching, timer callbacks, suspend/resume and masks against QEMU before routing input. |
+| Timers and events | AUX_ATTACHTIMER refreshes ticks at CPU run boundaries. BEGINAPPLICATION supplies a private suspend notification. OSDispatch 0013/0011 round-trip a UNIX PID. The archive identifies Mac PID lookup and a foreground request. Foreground switching and keyboard delivery work. Verify timer callbacks, suspend/resume and masks against QEMU. |
 | CommandShell startup | TRAP #15 setregid (#88) at 100003a2 returns ENOSYS before MaxApplZone. Trace CommandShell separately on QEMU. Decode A08B at 1002825a before connecting it to MacX work. |
 | Hybrid process lifetime | One background job per automation session uses a default Mac partition. Check the requested layer size, SIZE handling, multiple jobs, foreground switching and exec before sharing this path with Terminal. |
 | QuickDraw globals | InitGraf copies values once. The reserved bytes and framebuffer pointer stay zero in COFF. InitWindows exposes a snapshot of WMgrPort at 8100. Verify live fields and region handles before drawing. Check A86E register side effects and callbacks. |
@@ -180,11 +182,11 @@ both Qt and WASM as these paths become reachable.
 | Manager startup | Only private suspend-event flushing, cursor state and nil InitDialogs callbacks are modeled. Verify foreground menus and input as soon as a window appears. |
 | Trap patches | MenuKey and RecoverHandle replacements are private to the COFF CPU. The original MenuKey call still stops. Verify RecoverHandle chaining. Trace cleanup and verify restore when canceling and repeating cmdo. |
 | Syscall 136 | cmdo uses TRAP #15 at 47f0677a after installing MenuKey. QEMU returned zero. Executor reports ENOSYS. The kernel table names it _gettimeofday. Compare its output before relying on time values. |
-| Custom controls | Replace the standard backing controls for CDEF 257/258. Implement COFF user-item callbacks before trusting rendering. Synchronize guest menu contents, text edits, dialog text handles and port regions. Test Return, Cancel and changed options against Q800. |
+| Custom controls | Replace the standard backing controls for CDEF 257/258. Implement COFF user-item callbacks before trusting rendering. Synchronize guest menu contents, text edits, dialog text handles and port regions. Test changed options and mouse Cancel against Q800. |
 | Toolbox memory | The outer 64 KiB alias window now coexists with one guest parsing zone. Master pointers are fixed. Check pressure, compaction, zone disposal, handle reuse and nested color handles before relying on them. Check Finder survives a failed allocation. |
 | Working directories | The observed /mac/bin failure is correct on Apple. Default root open and lookup now work. Verify close, relative names, other directories, async completion and ioCmdAddr before file selection or F1. |
 | Resource forks | CurApRefNum 2 names a private copy from the v1 % companion. The Q800 trace proves a nonzero refnum only. Commando CODE resources load from AppleSingle. Check lookup order, casing, repeated resource identity, missing forks, OpenRFPerm fallback and close. Verify grep as well as ls. |
-| Nested application | The second InitGraf has a distinct thePort slot. OpenPort uses guest copies of rectangular regions. Verify ClosePort, nonrectangular clipping and drawing before relying on live ports. Scrap and keyboard input are empty, cursor changes private and trap probes limited to startup. The menu snapshot currently accepts empty bars only. Test restoration of A5, stack, zone and patches on exit. |
+| Nested application | The second InitGraf has a distinct thePort slot. OpenPort uses guest copies of rectangular regions. Verify ClosePort, nonrectangular clipping and drawing before relying on live ports. Scrap is empty, cursor changes private and trap probes limited to startup. The menu snapshot currently accepts empty bars only. Test restoration of A5, stack, zone and patches on exit. |
 | Dialog and TextEdit | Check live editing, callbacks and disposal. Compare TEActivate and zero-sleep polling with the Q800. Track typed input through the foreground process and verify that no events leak back to Finder. |
 | Environment | Only the A/UX bit of HWCfgFlags is set. SysEnvirons reflects Executor. Volume probes supply minimal private root metadata. Verify other bits, directories and volume fields when used. |
 | Launch path | Hybrid support is available through aux-exec only. The packaged Terminal has a separate runtime and 25-file set. At H3/F1, test a real launch from Finder and Terminal with an already busy shell, including Cancel, relaunch and exit status. |
@@ -193,6 +195,7 @@ both Qt and WASM as these paths become reachable.
 
 | Open difference | When to revisit and what to verify |
 |---|---|
+| ExitToShell | Only a non-returning SIGTERM handler is supported. Check default and ignored dispositions, blocking masks, the remaining context layout and sigreturn before generalizing. |
 | Console and job control | /dev/console opens without I/O. Terminal Control-C currently replaces the shell. For CommandShell, test a PTY, foreground signals, EOF and interrupting a pipeline while preserving cwd and variables. |
 | Process and file semantics | See [runtime limits](AUX311.md#implementation). Test pipe backpressure, children surviving parent exit, descriptor sharing, metadata, permissions and IPC as real programs need them. GCC has run only in QEMU. Use a compile, link and run on Executor to expose the next gaps. |
 | Media and persistence | P1/P2 still need pinned original media, a clean 3.1.1 install and comparison with the fixed-layout UFS reader. At F1, verify links, resource companions, case and permissions survive remount. Closing Terminal currently loses UNIX changes. |

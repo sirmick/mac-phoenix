@@ -6,6 +6,8 @@ system=${3:-}
 pairs=${4:-1}
 [[ $pairs =~ ^[1-9][0-9]*$ ]] || exit 2
 jobs=$((2 * pairs))
+key=${AUX_KEY:-return}
+[[ $key == return || $key == command-period ]] || exit 2
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -16,23 +18,31 @@ for name in bin/{ls,sh} shlib/{libc1_s,libmac1_s} mac/bin/{cmdo,%cmdo,Commando,C
     args+=(--request "aux-load /$name $root/$name")
 done
 for ((i=0; i<pairs; ++i)); do
+    args+=(--request 'aux-exec /mac/bin/CommandShell' --request app)
     args+=(--request $'aux-exec /mac/bin/cmdo\nls')
     # Layout takes several bounded turns. The outer Qt request list is fixed.
     for ((n=0; n<24; ++n)); do args+=(--request aux-poll); done
-    args+=(--request app --request aux-stop --request 'aux-exec /mac/bin/CommandShell' --request app)
+    args+=(--request app)
+    # Delay(8) needs real elapsed time. Send the last key and allow the
+    # normal event loop to finish the job before the screenshot.
+    if ((i + 1 == pairs)); then
+        args+=(--request "aux-key $key")
+    else
+        args+=(--request aux-stop)
+    fi
 done
 QT_QPA_PLATFORM=offscreen EXECUTOR_AUX_TRACE=1 "$bin" "${args[@]}" >"$work/log" 2>&1 || { tail -30 "$work/log"; exit 1; }
 if grep -Eq '\[Executor\] fatal:|syn68k: illegal instruction' "$work/log"; then
     grep -A18 -E '\[Executor\] fatal:|syn68k: illegal instruction' "$work/log"
     exit 1
 fi
-grep -E 'trap(0|15) #|^  (bridge|path|unsupported|47e|InitGraf|manager|MenuKey|OpenPort|TENew|First control|EqualString|PtrToHand|NewDialog|ShowWindow|UpdateDialog|WNE|GetMenuBar|OpenResFile|Get1Resource|InitZone|LoadSeg|PBGetWDInfo|PBOpenWD|UI_ATTACHLAYER|AUXDispatch|OSDispatch|EventAvail)|request aux-|^ls:' "$work/log"
+grep -E 'trap(0|15) #|^  (bridge|path|unsupported|47e|InitGraf|manager|MenuKey|OpenPort|TENew|First control|EqualString|PtrToHand|NewDialog|ShowWindow|UpdateDialog|WNE|ExitToShell|GetMenuBar|OpenResFile|Get1Resource|InitZone|LoadSeg|PBGetWDInfo|PBOpenWD|UI_ATTACHLAYER|AUXDispatch|OSDispatch|EventAvail)|request aux-|^ls:' "$work/log"
 [[ $(grep -c 'request aux-load .*: true$' "$work/log") == 10 ]]
 grep -Fxq '  path /mac/bin/%cmdo' "$work/log"
 grep -Fxq '  path /mac/bin/%CommandShell' "$work/log"
 [[ $(grep -Ec '^  47e08352 NewPtr\(52\) -> [0-9a-f]{8} MemErr=0$' "$work/log") == "$jobs" ]]
 [[ $(grep -Ec '^  PBOpenWD result=-43 path\(hex\)=2f6d61632f62696e$' "$work/log") == "$jobs" ]]
-[[ $(grep -Fc '47e083ac DisposePtr(00e00000) MemErr=0' "$work/log") == "$jobs" ]]
+[[ $(grep -Fc '47e083ac DisposePtr(00e00000) MemErr=0' "$work/log") == "$((jobs + 1))" ]]
 [[ $(grep -Fc 'UI_ATTACHLAYER CurApRefNum=2 fork=334' "$work/log") == "$pairs" ]]
 [[ $(grep -Fc 'UI_ATTACHLAYER CurApRefNum=2 fork=75360' "$work/log") == "$pairs" ]]
 for selector in 47 46; do
@@ -66,17 +76,37 @@ done
 [[ $(grep -Fc 'EqualString lengths=00050005 result=0' "$work/log") == "$((2 * pairs))" ]]
 for expected in a98d=65 a954=24 a98e=30 a95d=22 a963=30 a95b=3 a958=4 a813=3 a9d1=3 \
                 a931=2 a826=11 a943=22 a946=2 a024=11 a025=11; do
-    [[ $(grep -Fc "bridge ${expected%=*} 0 returned" "$work/log") == "$((${expected#*=} * pairs))" ]]
+    extra=0
+    case ${expected%=*} in a98d|a95d) extra=2 ;; esac
+    [[ $(grep -Fc "bridge ${expected%=*} 0 returned" "$work/log") == "$((${expected#*=} * pairs + extra))" ]]
 done
 # The first dialog owns the front layer and receives an update before
-# cancellation. The subsequent job reuses the imported files.
+# keyboard delivery. Repeated pairs reuse the imported files.
 [[ $(grep -Fc 'request app: "cmdo"' "$work/log") == "$pairs" ]]
-[[ $(grep -Fc 'request aux-stop: true' "$work/log") == "$pairs" ]]
+grep -Fq "request aux-key $key: true" "$work/log"
+[[ $(grep -Fc 'bridge a983 0 returned' "$work/log") == 3 ]]
+if grep -Eq 'DisposePtr.*MemErr=-' "$work/log"; then exit 1; fi
+grep -Fq 'ExitToShell SIGTERM handler=10000496' "$work/log"
+if [[ $key == return ]]; then
+    grep -Fq 'WNE key=0000240d' "$work/log"
+    grep -Fq 'bridge a916 0 returned' "$work/log"
+    grep -Fxq '  path /bin/sh' "$work/log"
+    grep -Fxq '  path /bin/ls' "$work/log"
+    grep -Eq '^2 .* trap0 #59 ' "$work/log"
+    grep -Eq '^2 .* trap0 #4 00000001 ' "$work/log"
+    grep -Eq '^2 .* trap0 #1 00000000 ' "$work/log"
+    grep -Eq '^1 .* trap0 #1 00000000 ' "$work/log"
+else
+    grep -Fq 'WNE key=00002f2e' "$work/log"
+    grep -Eq '^1 .* trap0 #1 00000001 ' "$work/log"
+    if grep -q ' trap0 #59 ' "$work/log"; then exit 1; fi
+fi
 awk '/NewDialog items=28 / { first=$4 }
      /ShowWindow dp=/ && $2 == first && substr($3,7) == substr(first,4) { visible=1 }
      /UpdateDialog dp=/ && visible && $2 == first { updates++; visible=0 }
      END { exit updates != expected }' expected="$pairs" "$work/log"
 [[ $(grep -Fc 'CommandShell: {"status":139,"output":"","error":"unsupported Toolbox trap a08b at 1002825a' "$work/log") == "$pairs" ]]
 if [[ -n $system ]]; then
+    grep -Fq 'app Finder)' "$work/log"
     [[ $(grep -Fc 'request app: "Finder"' "$work/log") == "$pairs" ]]
 fi

@@ -5,14 +5,14 @@ Open **Libraries → A/UX API coverage** in MacDecode or open the generated
 the gaps in the successful Q800 workload in order of first use. Select a
 row for its sources, aliases, Qt hits, Q800 PC, matching CFM-68K exports
 and limitations. Filter by family, search a wrapper name, or export the
-filtered list as CSV. **From ShowWindow** filters the gaps from the first display onward. **Generated Pascal**
-lists the 51 adapters, including 34 whose trap words Qt reached on cmdo.
+filtered list as CSV. **Generated Pascal** lists the 56 adapters,
+including 40 whose trap words Qt reached on cmdo.
 
-## At the visible Commando dialog
+## After Return and command execution
 
 | Family | Routed / inventory | Routed / Q800 cmdo ls |
 |---|---:|---:|
-| Toolbox trap words | 115 / 859 | 90 / 97 |
+| Toolbox trap words | 123 / 859 | 97 / 97 |
 | AUXDispatch | 2 / 61 | 2 / 2 |
 | OSDispatch | 2 / 80 | 2 / 2 |
 | HFSDispatch sync | 2 / 47 | 2 / 2 |
@@ -20,26 +20,24 @@ lists the 51 adapters, including 34 whose trap words Qt reached on cmdo.
 | UNIX syscall slots | 44 / 148 | 18 / 20 |
 | uinter0 | 5 / 67 | 5 / 5 |
 | Other observed ioctl requests | 0 / 1 | 0 / 1 |
-| **Total** | **170 / 1,305 (13.0%)** | **119 / 129 (92.2%)** |
+| **Total** | **178 / 1,305 (13.6%)** | **126 / 129 (97.7%)** |
 
 The Q800 replay on 2026-12-19 recorded 1,216 outer A-line calls and
 105 selected syscall requests. Apple displayed the dialog, executed
-ls and exited zero. Qt cmdo reached 114 of the 129 distinct reference
-entries with a route (88.4%). The replay ends with aux-stop after a
-real update. It does not execute ls. Five routed calls were not reached
-here, namely HideWindow, DisposeDialog, exit, write and execve.
-TEActivate and utssys were seen in Qt only. CommandShell is a second Qt consumer.
-It has no Q800 run in this comparison.
+ls and exited zero. Qt cmdo reached all 126 routed reference entries
+(97.7%), including all 97 observed Toolbox words. The remaining calls
+are getdomainname (#100), _gettimeofday (#136) and TCGETA (40125401).
+The default Return path tolerates these gaps. Qt also recorded
+TEActivate, fork, wait, utssys and sigblock outside the Q800 census.
+The observer filters by address space and code address, so syscall
+counts across exec and child processes are not directly comparable.
+CommandShell is a separate Qt consumer, still blocked at A08B.
 
-At NewDialog there were 48 reference gaps. Of the 10 remaining gaps,
-seven have a classic name match. Three earlier gaps are getdomainname (#100),
-_gettimeofday (#136) and a terminal ioctl (40125401). DrawMenuBar is
-suppressed. Six remain after ShowWindow. WaitNextEvent counts as
-routed for activation and update even though keyboard and mouse input
-remain open. These
-are counts of unique dispatch points. They give equal weight to a
-small utility and a dialog with callbacks. They cannot estimate
-remaining engineering effort or certify API correctness.
+These are counts of unique dispatch points. Keyboard input qualifies
+WaitNextEvent even though it lacks mouse delivery. The empty startup
+menu is restored and drawn during foreground teardown. This says
+nothing about arbitrary menu bars. A routed callback or trap still
+needs behavior checks for other workloads.
 
 ## Counting rules
 
@@ -59,7 +57,7 @@ remaining engineering effort or certify API correctness.
   including compiled switch arms in pascal.inc. The generated path
   precedes the graphics fallback for TENew. The initial private port
   still uses the snapshot path.
-  A stopped trap overrides a source match. DrawMenuBar is excluded.
+  A stopped trap overrides a source match.
   Source-only cases may implement a subset or just delegate. Reached
   means dispatch was seen with a route in the Qt replay. Expected errors
   and limited behavior can count. The report never tests full semantics.
@@ -69,8 +67,9 @@ remaining engineering effort or certify API correctness.
 * Counts from the reference are limited to this URP and the outer A-lines
   observed by GDB. Ignore lower-address internal UNIX calls except the
   final exit. Repeated event counts depend on timing. The report uses
-  the first libc compatibility call to split the single Qt pair, so use
-  the pinned fixtures in the usual order.
+  the first libc compatibility call to split the single Qt pair and
+  the AppleDouble path to recognize which job ran first. Use the
+  default Return replay. The Command-period replay has no shell exec.
 
 ## Regenerate
 

@@ -12,13 +12,13 @@ OUTPUT = CORE / 'aux68k/pascal.inc'
 # and objects previously registered by the current Machine.
 CUSTOM = set('''NewDialog GetDialogItem SetDialogItem DisposeDialog NewControl
 SetPort GetPort NewMenu TENew ShowWindow HideWindow FrontWindow
-BeginUpdate EndUpdate UpdateDialog WaitNextEvent IsDialogEvent DialogSelect'''.split())
+BeginUpdate EndUpdate UpdateDialog WaitNextEvent IsDialogEvent DialogSelect GetMenuBar SetMenuBar DrawMenuBar GetKeys'''.split())
 DIRECT = set('''HiliteControl SetControlReference GetControlReference SetControlValue
 GetControlValue GetControlMinimum GetControlMaximum SetControlMinimum SetControlMaximum
 HideControl ShowControl GetControlTitle SetControlTitle GetControlVariant
 TEAutoView TESetSelect TEIdle TEActivate TEDeactivate TEUpdate
 InsertMenuItem SetMenuItemText GetMenuItemText GetItemMark SetItemMark SetItemStyle
-DisableItem EnableItem CountMItems PtInRect InvalRect GetMouse SystemTask'''.split())
+DisableItem EnableItem CountMItems PtInRect InvalRect GetMouse SystemTask SysBeep'''.split())
 
 # Byte arguments occupy the high byte of a word. Pointer width never
 # depends on the build host. Unknown types require an explicit decision.
@@ -28,7 +28,7 @@ COPY = {'ConstStringPtr': 'Str255', 'const Rect*': 'Rect', 'Point': 'GUEST<Point
 OUT = {'Point*': 'GUEST<Point>', 'INTEGER*': 'GUEST<INTEGER>', 'StringPtr': 'Str255'}
 ADDRESS = set(OBJECT) | set(COPY) | set(OUT) | {
     'Handle', 'DialogPtr', 'WindowPtr', 'void*', 'Rect*', 'Handle*', 'GrafPtr', 'GrafPtr*',
-    'EventRecord*', 'DialogPtr*', 'RgnHandle'}
+    'EventRecord*', 'uint8_t*', 'DialogPtr*', 'RgnHandle'}
 
 
 def width(t):
@@ -106,7 +106,7 @@ def adapter(fun):
 def generate():
     found = {}
     headers = CORE / 'romlib/generated/api'
-    for stem in ('DialogMgr', 'ControlMgr', 'MenuMgr', 'QuickDraw', 'TextEdit', 'WindowMgr', 'ToolboxEvent', 'DeskMgr'):
+    for stem in ('DialogMgr', 'ControlMgr', 'MenuMgr', 'QuickDraw', 'TextEdit', 'WindowMgr', 'ToolboxEvent', 'DeskMgr', 'OSUtil'):
         api = (headers / (stem + '.h')).read_text()
         for entry in yaml.safe_load((CORE / 'multiversal/defs' / (stem + '.yaml')).read_text()):
             f = entry.get('function', {})

@@ -5,7 +5,7 @@ reach `open("/dev/uinter0", 2)`. Executor reports ENOENT and exits 1.
 On the Q800 it returns fd 3. Apple then attaches shared Macintosh low
 memory and calls NewPtr. The unmodified program displayed **ls Options**
 under QEMU, accepted Return, printed the directory in CommandShell and
-returned to its prompt. See [foreground dialog](#h2--foreground-dialog) for current behavior.
+returned to its prompt. See [Return and Cancel](#h3--return-and-cancel) for current behavior.
 
 ## Replay
 
@@ -23,9 +23,10 @@ manifest=$PWD/tools/aux311/hybrid.sha256
 executor/tests/desktop_hybrid.sh build/executor-desktop "$root"
 ```
 
-The last command checks that cmdo brings its first dialog forward and
-updates it, then stops the job with aux-stop and checks CommandShell
-at CommToolboxDispatch. Add an Apple System
+The last command checks CommandShell at CommToolboxDispatch, then
+brings cmdo forward, sends Return and checks execution and exit.
+Prefix it with `AUX_KEY=command-period` for the cancellation path.
+Add an Apple System
 disk as the optional third argument to also assert Finder is still active. This uses
 the Qt request interface with argv separated by a newline. No placeholder
 devices or account files. Both programs reach their AppleDouble companions.
@@ -605,3 +606,65 @@ Return, Cancel, clicking a control and executing ls are still open.
   checks Finder and then runs the shell pipeline. Set SHOTS to an existing
   directory for a browser screenshot. A separate Chromium check opened
   Macintosh HD by double-click after both launches.
+
+
+## H3 — Return and Cancel
+
+The stock cmdo ls program now accepts Return, closes the Toolbox
+session, runs /bin/sh and executes /bin/ls. The browser returned
+the following combined output on the private fixture, including the
+command echo. The shell and ls both exited zero.
+
+```text
+ls
+bin
+dev
+mac
+shlib
+tmp
+```
+
+The Cancel equivalent verified on Q800 is Command-period. It leaves
+output empty and exits 1 without executing the shell. Both paths
+returned to Finder twice on Qt with System 7.6.1 and twice in one
+Chromium session. The browser uses the mapped Command modifier and
+actual keyboard events on the focused canvas. Qt automation uses
+aux-key to post a keyDown to the Mac event queue after checking
+foreground ownership. Neither path supplies a command string to sh.
+
+### Differential evidence
+
+The isolated Q800 snapshot produced private logs in
+build/auxdisk/trace. Keep census.log as the original successful run.
+return.log and cancel.log include WaitNextEvent records. In signal.log
+the observer also printed the 12-byte action at argument b of
+sigaction (#129, a = 15) and stopped at the installed handler address
+after A9F4 to inspect USP. The snapshot has been stopped.
+
+* The Return message was 0000240d with modifiers 0080. Command-period
+  was 00002f2e with 0180. Commando highlighted item 26 or 25 respectively
+  and delayed eight ticks. The bridge parks on that trap until its deadline.
+* Both paths disposed three dialogs, closed the Commando map, released
+  handles, restored the previous zone, disposed the parsing heap, restored
+  the empty bar and trap vectors, then reached ExitToShell. Return also
+  called HideWindow. The zone base originally failed DisposePtr with
+  MemErr -110. The private allocator now retires inactive zone pages and
+  their remaining handles together after checking for live pinned objects.
+* A9F4 at 47e0c500 did not resume at 47e0c502. The Q800 ran the handler
+  installed for signal 15 at 10000496. USP moved from 3ffffbf8 to
+  3ffffb34, a 196-byte frame. Its first four longs held a return address
+  at USP+36, signal 15, zero and a context address at USP+44.
+  The bridge takes the target from the guest disposition. It supplies
+  those arguments and only supports handlers that exit or exec.
+  The saved context is empty and returning hits an illegal instruction.
+  This is not general UNIX signal support.
+* The Mac partition closes before the UNIX handler runs. Return went
+  through the guest execve syscall to /bin/sh. Executor observed a fork,
+  /bin/ls exec, write, wait and zero exits. Command-period reached the
+  guest exit syscall with status 1. The synthetic HybridExitToShell test
+  also checks the first handler argument and rejects an odd address.
+
+The current workload uses aux-exec. Finder launch, Terminal integration,
+mouse input, custom CDEFs, user-item drawing, faithful help and preview
+and nonempty menu restoration remain open. No CommandShell or Apple ROM
+is needed for this Executor replay. The original A/UX files are required.

@@ -1,18 +1,18 @@
-# A/UX on Executor • handover after the first visible dialog
+# A/UX on Executor • handover after Commando command execution
 
-**Resume with input and teardown.** Work on `wash/aux311` in
+**Resume with one changed option in H3.** Work on `wash/aux311` in
 `~/src/mac-phoenix-wt/aux311`. Local changes only. The product is
 Executor with stock Finder on Qt and WASM, using a separate 68040 for
 UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
 
-* [Live coverage](http://devel.home.arpa:8313/) → **From ShowWindow**
-  for six remaining calls from that boundary. Four earlier gaps remain.
-  **Generated Pascal** lists 51 adapters. [Counting rules](AUX-Coverage.md).
-* [Foreground behavior and shortcuts](AUX-Hybrid.md#h2--foreground-dialog).
-  Apple cmdo ls shows the first of three dialogs on Qt and WASM.
-  The job stays alive. Use aux-stop to return to Finder and retain files.
-  119/129 reference APIs have a route. 114 were reached by Qt cmdo.
-  The full candidate inventory stands at 170/1,305.
+* [Live coverage](http://devel.home.arpa:8313/) shows 126/129 reference
+  entries reached, including 97/97 Toolbox words. **Generated Pascal**
+  lists 56 adapters. The candidate inventory stands at 178/1,305.
+  [Counting rules](AUX-Coverage.md).
+* [Return and Cancel](AUX-Hybrid.md#h3--return-and-cancel). Apple cmdo ls
+  runs the original sh and ls on Return and exits 1 with no output on
+  Command-period. Both return to Finder. Use aux-stop only to abandon
+  a running job. It retains the imported files.
 * [Roadmap and deferred work](AUX-Roadmap.md), [runtime](AUX311.md)
   and [reference machine](../cpu/AUX311.md). Leave the demos alone.
 
@@ -41,13 +41,13 @@ UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
 
 ## Next batch
 
-Capture Return and Cancel as separate Q800 traces. Extend the existing
-event adapter to deliver keyboard input only to the front session. Check
-the guest event record, command text, status and cleanup. Cover Delay,
-CloseResFile, DisposeHandle, DisposePixPat, SetMenuBar and ExitToShell
-as a family. Check the original script reaches /bin/sh, runs ls and
-returns to Finder. Keep guest callbacks on the UNIX CPU. The custom
-control frames, title, preview and help still need real drawing.
+Use the Q800 snapshot to click List all files and compare the command
+preview and argv with the default path. Keep the original control logic
+on the UNIX CPU. The custom control frames, title, preview and help still
+need real drawing. Test the Cancel button separately from Command-period.
+Then try grep as a second command definition. The three missing reference
+calls are getdomainname, _gettimeofday and TCGETA. They did not prevent
+the default ls command from running.
 Keep CommandShell as a second consumer at A08B. The intermittent
 Finder fault at 00004d76 remains open.
 
@@ -92,7 +92,7 @@ ninja -C build-wasm -j8 executor-web-page executor_aux_tests executor_tests
 python3 -B tools/macdecode/test_aux_coverage.py
 ```
 
-Native and browser tests currently expect a visible cmdo session and
+Native and browser tests now check command execution and
 CommandShell A08B. Change both when progress moves either boundary. Run
 `executor/tests/web/tab_aux.mjs` with the WASM page directory, the System
 image and the hybrid fixture root as its three arguments. The configured
@@ -100,9 +100,10 @@ CTest Playwright directory was stale. The direct Chromium run used
 `NODE_PATH=~/.npm/_npx/e41f203b7505f1fb/node_modules` and
 `CHROMIUM=~/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell`. Verify installed paths before reuse.
 
-Verified this batch with 93 focused native passes and 89 WASM passes
-(PartitionFromSizeZero explicitly skips both gtest hosts),
-the private Qt replay on the built-in System and System 7.6.1 (including
-five consecutive pairs), and Chromium with Finder. The generator check
-and three coverage tests passed. The live page passed stop selection,
-filtering, sorting, CSV download and mobile layout checks.
+Verified this batch with 94 native and 90 WASM passes, one intentional
+PartitionFromSizeZero skip per host. The first apple761 check failed
+because PBOpenWD logging split an overlay line containing version 1 and
+six blocks. The full rerun passed. Both keyboard paths passed twice on
+each frontend. The generator check, four coverage tests and the live
+page checks passed. Qt also passed the built-in System and a five-pair
+stress run with aux-stop on the first four pairs.

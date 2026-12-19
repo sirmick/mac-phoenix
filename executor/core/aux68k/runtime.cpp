@@ -752,10 +752,9 @@ void Runtime::run(unsigned rounds)
             if (m.trap == 10 && m.fault.empty())
             {
                 // Record whether the bridge returned to the caller.
-                unsigned op = 0, selector = 0;
+                unsigned op = m.mem.read16(m.mem.read32(m.core->reg(A7) + 2)), selector = 0;
                 if (s.trace)
                 {
-                    op = m.mem.read16(m.mem.read32(m.core->reg(A7) + 2));
                     if (op == 0xa260) selector = m.core->reg(D0);
                     if (op == 0xabf9 || op == 0xa88f)
                     {
@@ -763,7 +762,13 @@ void Runtime::run(unsigned rounds)
                         if (m.valid(addr, 2)) selector = m.mem.read16(addr);
                     }
                 }
-                m.toolbox(s.allocatePtr, s.initManager, s.toolbox, s.fs, p.pid, s.trace);
+                if (op == 0xa9f4 && m.ui == Machine::UI::started)
+                {
+                    if (s.trace) fprintf(stderr, "  ExitToShell SIGTERM handler=%08x\n", p.signals[15].handler);
+                    m.exitToShell(p.signals[15].handler);
+                    if (m.fault.empty()) s.coffName.clear();
+                }
+                else m.toolbox(s.allocatePtr, s.initManager, s.toolbox, s.fs, p.pid, s.trace);
                 if (s.trace && (m.trap != 10 || !m.fault.empty()))
                     fprintf(stderr, "  bridge %04x %u %s\n", op, selector, m.fault.empty() ? "returned" : "stopped");
             }

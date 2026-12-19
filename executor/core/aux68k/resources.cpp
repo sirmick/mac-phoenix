@@ -166,6 +166,7 @@ void Machine::releaseHandle(uint32_t master)
     handles.erase(master);
     handleSizes.erase(master);
     pinned.erase(master);
+    pixPats.erase(master);
 }
 
 uint32_t Machine::copyHandle(Runtime::NewPtr allocatePtr, const void *data, unsigned size, unsigned padding)
@@ -284,23 +285,32 @@ bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allo
             mem.write16(sp, (mem.read16(sp) & ~0xf) | 4);
             break;
         }
-        case 0xa976: // GetKeys, no keyboard focus for a background process
-            if (!valid(usp, 4) || !valid(mem.read32(usp), 16)) return false;
-            {
-                auto keys = mem.read32(usp);
-                for (unsigned i = 0; i < 16; i += 4) mem.write32(keys + i, 0);
-            }
-            core->set_reg(USP, usp + 4);
-            break;
-        case 0xa937: // DrawMenuBar: the foreground menu still belongs to Finder
-            break;
-        case 0xa93b: // GetMenuBar, empty at startup
+        case 0xa99a: // CloseResFile
         {
-            uint8_t bar[Runtime::qdSize]{};
-            if (!valid(usp, 4) || !manager(op, bar)) return false;
-            auto h = copyHandle(allocatePtr, bar, 12);
-            mem.write32(usp, h);
-            if (trace) fprintf(stderr, "  GetMenuBar handle=%08x\n", h);
+            if (!valid(usp, 2)) return false;
+            auto ref = mem.read16(usp);
+            bool closed = resourceFiles.erase(ref);
+            if (closed && mem.read16(0xa5a) == ref)
+                mem.write16(0xa5a, resourceFiles.empty() ? 0 : resourceFiles.rbegin()->first);
+            mem.write16(0xa60, closed ? 0 : -193);
+            core->set_reg(USP, usp + 2);
+            break;
+        }
+        case 0xa023: // DisposeHandle
+            if (!handles.count(a0) || pinned.count(a0)) result(-109);
+            else
+            {
+                releaseHandle(a0);
+                result(0);
+            }
+            break;
+        case 0xaa08: // DisposePixPat, private NewPixPat records only
+        {
+            if (!valid(usp, 4)) return false;
+            auto h = mem.read32(usp);
+            if (!handles.count(h) || !pixPats.erase(h)) return false;
+            releaseHandle(h);
+            core->set_reg(USP, usp + 4);
             break;
         }
         case 0xa997: // OpenResFile
@@ -413,6 +423,7 @@ bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allo
                 if (h)
                 {
                     uint32_t data = handles.at(h);
+                    pixPats.insert(h);
                     mem.write16(data + 14, 0xffff);
                     mem.write32(data + 20, 0xaa55aa55);
                     mem.write32(data + 24, 0xaa55aa55);
