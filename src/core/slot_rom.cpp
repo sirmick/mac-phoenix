@@ -86,18 +86,39 @@ static void Long(uint32 data)
 	srom[p++] = data;
 }
 
-// The Slot Manager copies the declared block length, including the length
-// field. Count through Close's RTS or the driver returns into heap data.
-static void FinishDriver(uint32 start)
-{
-	const uint32 length = htonl(p - start);
-	memcpy(srom + start, &length, sizeof(length));
-}
-
 static void Word(uint16 data)
 {
 	srom[p++] = data >> 8;
 	srom[p++] = uint8(data);
+}
+
+// The Slot Manager copies the declared block length, including the length
+// field. Count through Close's RTS or the driver returns into heap data.
+static void FinishDriver(uint32 start, uint32 closeField)
+{
+	// IOReturn: bit 9 of ioTrap is bit 1 of its high byte. Testing it
+	// directly leaves room for Close's RTS in the original allocation.
+	Word(0x0828); Word(1); Word(6);		// btst #1,6(a0)
+	Word(0x670c);
+	Word(0x4a40);
+	Word(0x6f02);
+	Word(0x4240);
+	Word(0x3140); Word(0x0010);
+	Word(0x4e75);
+	Word(0x4a40);
+	Word(0x6f04);
+	Word(0x4240);
+	Word(0x4e75);
+	Word(0x2f38); Word(0x08fc);
+	Word(0x4e75);
+	// Entry offsets are relative to the driver after the length field.
+	const uint16 close = htons(p - start - 4);
+	memcpy(srom + closeField, &close, sizeof(close));
+	Word(0x70e8);						// Close()
+	Word(0x4e75);
+
+	const uint32 length = htonl(p - start);
+	memcpy(srom + start, &length, sizeof(length));
 }
 
 static void String(const char *str)
@@ -299,7 +320,8 @@ bool InstallSlotROM(void)
 	Word(0x36);							// Prime offset
 	Word(0x3a);							// Control offset
 	Word(0x46);							// Status offset
-	Word(0x6c);							// Close offset
+	const uint32 videoClose = p;
+	Word(0);							// Close offset
 	PString(".Display_Video_Apple_Basilisk");
 	Word(1);							// Driver version
 	Word(slot_make_emulop(M68K_EMUL_OP_VIDEO_OPEN));		// Open()
@@ -311,23 +333,7 @@ bool InstallSlotROM(void)
 	Word(0x6604);
 	Word(0x4e75);
 	Word(slot_make_emulop(M68K_EMUL_OP_VIDEO_STATUS));	// Status()
-	Word(0x3228); Word(0x0006);			// IOReturn
-	Word(0x0801); Word(0x0009);
-	Word(0x670c);
-	Word(0x4a40);
-	Word(0x6f02);
-	Word(0x4240);
-	Word(0x3140); Word(0x0010);
-	Word(0x4e75);
-	Word(0x4a40);
-	Word(0x6f04);
-	Word(0x4240);
-	Word(0x4e75);
-	Word(0x2f38); Word(0x08fc);
-	Word(0x4e75);
-	Word(0x70e8);						// Close()
-	Word(0x4e75);
-	FinishDriver(videoDrvr);
+	FinishDriver(videoDrvr, videoClose);
 
 	vidDrvrDir = p;						// Driver directory
 	Offs(0x02, videoDrvr);				// sMacOS68020
@@ -397,7 +403,8 @@ bool InstallSlotROM(void)
 	Word(0x4e);							// Prime offset
 	Word(0x52);							// Control offset
 	Word(0x4e);							// Status offset
-	Word(0x82);							// Close offset
+	const uint32 etherClose = p;
+	Word(0);							// Close offset
 	PString(".ENET");
 	Word(0x0111); Word(0x8000);			// Driver version
 	Word(0);
@@ -411,23 +418,7 @@ bool InstallSlotROM(void)
 	Word(0x0c68); Word(0x0001); Word(0x001a);
 	Word(0x6602);
 	Word(0x4e75);
-	Word(0x3228); Word(0x0006);			// IOReturn
-	Word(0x0801); Word(0x0009);
-	Word(0x670c);
-	Word(0x4a40);
-	Word(0x6f02);
-	Word(0x4240);
-	Word(0x3140); Word(0x0010);
-	Word(0x4e75);
-	Word(0x4a40);
-	Word(0x6f04);
-	Word(0x4240);
-	Word(0x4e75);
-	Word(0x2f38); Word(0x08fc);
-	Word(0x4e75);
-	Word(0x70e8);						// Close()
-	Word(0x4e75);
-	FinishDriver(etherDrvr);
+	FinishDriver(etherDrvr, etherClose);
 
 	etherDrvrDir = p;					// Driver directory
 	Offs(0x02, etherDrvr);				// sMacOS68020
