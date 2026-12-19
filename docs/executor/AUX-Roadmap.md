@@ -5,6 +5,8 @@ Handoff, 2026-12-19. Work on `wash/aux311` in
 `5630df8bf`. [Builds, tests, runtime limits](AUX311.md) and
 [reference machine and historical ROM work](../cpu/AUX311.md).
 
+Start with the [handover and proposed API batches](AUX-Handover.md).
+
 ## Decision and first action
 
 The next visible goal is **Apple's original Commando dialog for ls** on
