@@ -5,14 +5,14 @@ Open **Libraries → A/UX API coverage** in MacDecode or open the generated
 the gaps in the successful Q800 workload in order of first use. Select a
 row for its sources, aliases, Qt hits, Q800 PC, matching CFM-68K exports
 and limitations. Filter by family, search a wrapper name, or export the
-filtered list as CSV. **From ShowWindow** starts at the current cmdo stop. **Generated Pascal**
-lists the 36 adapters, including 20 whose trap words Qt reached on cmdo.
+filtered list as CSV. **From ShowWindow** filters the gaps from the first display onward. **Generated Pascal**
+lists the 51 adapters, including 34 whose trap words Qt reached on cmdo.
 
-## At the ShowWindow stop
+## At the visible Commando dialog
 
 | Family | Routed / inventory | Routed / Q800 cmdo ls |
 |---|---:|---:|
-| Toolbox trap words | 100 / 859 | 79 / 97 |
+| Toolbox trap words | 115 / 859 | 90 / 97 |
 | AUXDispatch | 2 / 61 | 2 / 2 |
 | OSDispatch | 2 / 80 | 2 / 2 |
 | HFSDispatch sync | 2 / 47 | 2 / 2 |
@@ -20,20 +20,23 @@ lists the 36 adapters, including 20 whose trap words Qt reached on cmdo.
 | UNIX syscall slots | 44 / 148 | 18 / 20 |
 | uinter0 | 5 / 67 | 5 / 5 |
 | Other observed ioctl requests | 0 / 1 | 0 / 1 |
-| **Total** | **155 / 1,305 (11.9%)** | **108 / 129 (83.7%)** |
+| **Total** | **170 / 1,305 (13.0%)** | **119 / 129 (92.2%)** |
 
 The Q800 replay on 2026-12-19 recorded 1,216 outer A-line calls and
 105 selected syscall requests. Apple displayed the dialog, executed
-ls and exited zero. Qt cmdo reached 101 of the 129 distinct routed-or-missing
-entries (78.3%). Seven routed reference calls are still ahead of Qt
-on this path, including DisposeDialog, GetPort, PtInRect, TEIdle, exit,
-write and execve. CommandShell is a second Qt consumer.
+ls and exited zero. Qt cmdo reached 114 of the 129 distinct reference
+entries with a route (88.4%). The replay ends with aux-stop after a
+real update. It does not execute ls. Five routed calls were not reached
+here, namely HideWindow, DisposeDialog, exit, write and execve.
+TEActivate and utssys were seen in Qt only. CommandShell is a second Qt consumer.
 It has no Q800 run in this comparison.
 
-At NewDialog there were 48 reference gaps. Of the 21 remaining gaps,
-18 have a classic name match. Three earlier gaps are getdomainname (#100),
+At NewDialog there were 48 reference gaps. Of the 10 remaining gaps,
+seven have a classic name match. Three earlier gaps are getdomainname (#100),
 _gettimeofday (#136) and a terminal ioctl (40125401). DrawMenuBar is
-a suppressed background draw. The other 17 start at ShowWindow. These
+suppressed. Six remain after ShowWindow. WaitNextEvent counts as
+routed for activation and update even though keyboard and mouse input
+remain open. These
 are counts of unique dispatch points. They give equal weight to a
 small utility and a dialog with callbacks. They cannot estimate
 remaining engineering effort or certify API correctness.

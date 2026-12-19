@@ -5,7 +5,7 @@ reach `open("/dev/uinter0", 2)`. Executor reports ENOENT and exits 1.
 On the Q800 it returns fd 3. Apple then attaches shared Macintosh low
 memory and calls NewPtr. The unmodified program displayed **ls Options**
 under QEMU, accepted Return, printed the directory in CommandShell and
-returned to its prompt. See [hidden dialogs](#h2--hidden-dialogs) for the current stopping point.
+returned to its prompt. See [foreground dialog](#h2--foreground-dialog) for current behavior.
 
 ## Replay
 
@@ -23,8 +23,9 @@ manifest=$PWD/tools/aux311/hybrid.sha256
 executor/tests/desktop_hybrid.sh build/executor-desktop "$root"
 ```
 
-The last command succeeds when **both** original binaries reproduce the
-current stops at ShowWindow and CommToolboxDispatch. Add an Apple System
+The last command checks that cmdo brings its first dialog forward and
+updates it, then stops the job with aux-stop and checks CommandShell
+at CommToolboxDispatch. Add an Apple System
 disk as the optional third argument to also assert Finder is still active. This uses
 the Qt request interface with argv separated by a newline. No placeholder
 devices or account files. Both programs reach their AppleDouble companions.
@@ -515,7 +516,7 @@ passed on Qt. The intermittent Finder fault remains open.
 
 ## H2 — Hidden dialogs
 
-**Qt and Chromium stop at ShowWindow (A915).** The original /mac/bin/cmdo
+**Earlier checkpoint at ShowWindow (A915).** The original /mac/bin/cmdo
 with argv ls builds three hidden ROMlib dialogs. Executor measured 28, 25
 and 16 items in 682, 608 and 248 bytes. Q800 agrees on the three counts.
 The first control on Qt has type 6, title length 10 and initial value 0.
@@ -549,7 +550,7 @@ The guest sees menu headers and partial window records. Direct guest
 edits, full regions, nested text references and callbacks remain open.
 SetHandleSize copies regular allocations, keeps the master stable and
 rejects pinned records, zero sizes and some cross-zone cases. HUnlock
-assumes a noncompacting heap. No visible window or ls execution yet.
+assumes a noncompacting heap. That checkpoint stopped before display.
 
 The synthetic [COFF test](../../executor/tests/aux_dialog.s) runs on the
 built-in System with m68k GNU binutils. It checks a word result, signed
@@ -560,3 +561,47 @@ guest fields. The test rejects a list one byte short between two successful
 launches. HybridHandleResize separately checks data and size after a failed
 growth. The private Qt fixture checks call counts and the two successful
 lookups. Chromium runs cmdo twice around CommandShell, then a shell pipeline.
+
+## H2 — Foreground dialog
+
+The unmodified cmdo ls shows its first dialog in [Qt](http://devel.home.arpa:8313/cmdo-qt.png)
+and [Chromium](http://devel.home.arpa:8313/cmdo.png). The other two stay
+hidden. Finder returns after aux-stop. This is a host cancellation.
+Return, Cancel, clicking a control and executing ls are still open.
+
+* The Q800 trace shows A915 with 00e15a5c, the first NewDialog result.
+  A924 returns that same pointer. On Qt those three values were 00e20a9c.
+  The fixture checks identity without fixing the address. The real program
+  changes windowKind from dialogKind (2) to 256. Missing that write made
+  ROMlib classify the window as a standard dialog and the guest went
+  through DialogSelect. Respecting it led to Apple's BeginUpdate →
+  UpdateDialog → EndUpdate path as on Q800. Guest visRgn has a stable
+  private handle and bounding box. UpdateDialog accepts that identity
+  inside a matching update and uses the live ROMlib clipping region.
+* ShowWindow requests promotion and yields with its USP, PC and trap
+  intact. In the caller's world the Process Manager checks modal and
+  switch holds, then runs its existing bring_to_front. The resumed trap
+  shows the window. The session supplies bounded turns at event polls
+  and explicit requests. An automatic turn runs at most once a tick.
+  The front COFF process stays out of ordinary background scheduling.
+  Cleanup runs inside the owner partition. aux-stop preserves imported
+  files. aux-reset also discards them.
+* WaitNextEvent uses ROMlib's event selection without recursively
+  invoking host polling. Only activation, update and null events are
+  supported. Window messages translate both ways. A timed wait keeps
+  its trap frame until an event or deadline. Even a zero-sleep null
+  poll yields. Qt asked for zero ticks where Q800 used 32. Qt also
+  called TEActivate and handled two updates. Investigate that difference
+  before relying on event timing. No keyboard, clicks or mouse regions.
+* The title overlaps the radio group. The help and command preview
+  are incomplete and the menu bar is blank. Custom CDEFs still use
+  ordinary controls. Neither user-item drawing nor callback dispatch
+  into the UNIX CPU has been implemented. Do not infer interactivity
+  or pixel parity from the API count.
+* The synthetic COFF fixture now shows, checks visibility and FrontWindow,
+  updates through the guest port, hides, checks FrontWindow is nil and
+  disposes. The private Qt replay checks the first dialog's identity
+  through redraw. The web test runs two foreground launches, stops both,
+  checks Finder and then runs the shell pipeline. Set SHOTS to an existing
+  directory for a browser screenshot. A separate Chromium check opened
+  Macintosh HD by double-click after both launches.

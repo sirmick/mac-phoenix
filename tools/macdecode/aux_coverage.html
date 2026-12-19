@@ -82,10 +82,10 @@ function card(title,n,d,foot){
 $('cards').innerHTML=card('Q800 · cmdo ls',nref,ref.length,(ref.length-nref)+' APIs still need a route')+
  card('Qt · reached on cmdo',nqt,ref.length,(nref-nqt)+' other reference APIs have a route')+
  card('Full candidate inventory',nall,all.length,fmt(all.length-nall)+' entries without a route');
-const stop=ref.find(r=>r.stop&&r.cmdo);
+const boundary=ref.find(r=>r.stop&&r.cmdo) || ref.find(r=>r.code==='A915');
 const presets={
  'Reference gaps':r=>r.ref&&gap(r),
- ['From '+(stop?.name||'stop')]:r=>gap(r)&&r.first>=(stop?.first||Infinity),
+ ['From '+(boundary?.name||'stop')]:r=>gap(r)&&r.first>=(boundary?.first||Infinity),
  'Generated Pascal':r=>r.source.startsWith('pascal.inc:'),
  'Classic reuse leads':r=>r.ref&&gap(r)&&r.classic.length,
  'All reference calls':r=>r.ref,

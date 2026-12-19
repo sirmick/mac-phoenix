@@ -11,22 +11,24 @@ OUTPUT = CORE / 'aux68k/pascal.inc'
 # Custom adapters see guest addresses. Direct calls only get checked copies
 # and objects previously registered by the current Machine.
 CUSTOM = set('''NewDialog GetDialogItem SetDialogItem DisposeDialog NewControl
-SetPort GetPort NewMenu TENew'''.split())
+SetPort GetPort NewMenu TENew ShowWindow HideWindow FrontWindow
+BeginUpdate EndUpdate UpdateDialog WaitNextEvent IsDialogEvent DialogSelect'''.split())
 DIRECT = set('''HiliteControl SetControlReference GetControlReference SetControlValue
 GetControlValue GetControlMinimum GetControlMaximum SetControlMinimum SetControlMaximum
 HideControl ShowControl GetControlTitle SetControlTitle GetControlVariant
-TEAutoView TESetSelect TEIdle
+TEAutoView TESetSelect TEIdle TEActivate TEDeactivate TEUpdate
 InsertMenuItem SetMenuItemText GetMenuItemText GetItemMark SetItemMark SetItemStyle
-DisableItem EnableItem CountMItems PtInRect'''.split())
+DisableItem EnableItem CountMItems PtInRect InvalRect GetMouse SystemTask'''.split())
 
 # Byte arguments occupy the high byte of a word. Pointer width never
 # depends on the build host. Unknown types require an explicit decision.
 WIDTH = {'Boolean': 1, 'INTEGER': 2, 'CharParameter': 2, 'LONGINT': 4, 'Point': 4}
 OBJECT = {'MenuHandle': 'menus', 'ControlHandle': 'controls', 'TEHandle': 'texts'}
 COPY = {'ConstStringPtr': 'Str255', 'const Rect*': 'Rect', 'Point': 'GUEST<Point>'}
-OUT = {'INTEGER*': 'GUEST<INTEGER>', 'StringPtr': 'Str255'}
+OUT = {'Point*': 'GUEST<Point>', 'INTEGER*': 'GUEST<INTEGER>', 'StringPtr': 'Str255'}
 ADDRESS = set(OBJECT) | set(COPY) | set(OUT) | {
-    'Handle', 'DialogPtr', 'WindowPtr', 'void*', 'Rect*', 'Handle*', 'GrafPtr', 'GrafPtr*'}
+    'Handle', 'DialogPtr', 'WindowPtr', 'void*', 'Rect*', 'Handle*', 'GrafPtr', 'GrafPtr*',
+    'EventRecord*', 'DialogPtr*', 'RgnHandle'}
 
 
 def width(t):
@@ -66,7 +68,7 @@ def adapter(fun):
             checks.append('!' + var)
             params.append(var)
             if t == 'TEHandle':
-                post.append(f'write(m.handles.at({expr}) + offsetof(TERec, selStart), &(*{var})->selStart, 4);')
+                post.append(f'write(m.handles.at({expr}) + offsetof(TERec, selStart), &(*{var})->selStart, 6);')
             if t == 'ControlHandle' and not name.startswith('Get'):
                 post.append(f'syncControl(m.mem.read32(usp + {offset}), {var});')
         elif t in COPY:
@@ -93,6 +95,8 @@ def adapter(fun):
             raise ValueError(f'{name} needs result mapping')
         lines.append('    ' + ('auto result = ' if ret else '') + f'C_{name}({", ".join(params)});')
     lines.extend('    ' + s for s in post)
+    if name == 'WaitNextEvent':
+        lines.append('    if (retry) return true;')
     if ret:
         lines.append(f'    m.mem.write{result*8}(usp + {pop}, result);')
     lines += [f'    return finish({pop});', '}']
@@ -102,7 +106,7 @@ def adapter(fun):
 def generate():
     found = {}
     headers = CORE / 'romlib/generated/api'
-    for stem in ('DialogMgr', 'ControlMgr', 'MenuMgr', 'QuickDraw', 'TextEdit'):
+    for stem in ('DialogMgr', 'ControlMgr', 'MenuMgr', 'QuickDraw', 'TextEdit', 'WindowMgr', 'ToolboxEvent', 'DeskMgr'):
         api = (headers / (stem + '.h')).read_text()
         for entry in yaml.safe_load((CORE / 'multiversal/defs' / (stem + '.yaml')).read_text()):
             f = entry.get('function', {})

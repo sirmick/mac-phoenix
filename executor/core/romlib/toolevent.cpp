@@ -484,6 +484,13 @@ done:
 std::atomic<bool> Executor::ROMlib_app_polled_events{false};
 void (*Executor::ROMlib_event_poll_hook)(void) = nullptr;
 
+// A COFF turn already runs inside the host's event poll. Re-entering
+// GetNextEvent here would recursively schedule processes and requests.
+bool Executor::ROMlib_coff_event(INTEGER mask, EventRecord *event)
+{
+    return doevent(mask & (activMask | updateMask), event, true);
+}
+
 Boolean Executor::C_GetNextEvent(INTEGER em, EventRecord *evt)
 {
     Boolean retval;

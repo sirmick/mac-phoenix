@@ -3,6 +3,8 @@
 #include "machine.h"
 #include <ControlMgr.h>
 #include <DialogMgr.h>
+#include <DeskMgr.h>
+#include <ToolboxEvent.h>
 #include <MemoryMgr.h>
 #include <MenuMgr.h>
 #include <OSUtil.h>
@@ -27,6 +29,7 @@ struct Machine::Bridge
     struct Dialog
     {
         DialogPtr ptr;
+        uint32_t vis;
         std::vector<uint32_t> items, owned;
     };
     std::map<uint32_t, Dialog> dialogs;
@@ -40,6 +43,7 @@ struct Machine::Bridge
     ~Bridge()
     {
         if (!process_is_coff()) return;
+        if (updating) C_EndUpdate(dialogs.at(updating).ptr);
         for (auto &[id, te] : texts) C_TEDispose(te);
         for (auto &[id, dialog] : dialogs) C_DisposeDialog(dialog.ptr);
         for (auto &[id, menu] : menus) C_DisposeMenu(menu);
@@ -136,7 +140,10 @@ struct Machine::Bridge
                                goAway, ref, copy);
         if (!ptr) { DisposeHandle(copy); return false; }
         auto &d = dialogs[dp];
-        d = {ptr, std::move(items), {list}};
+        auto vis = m.newHandle(sizeof(Region), alloc);
+        d = {ptr, vis, std::move(items), {list, vis}};
+        if (!vis) return false;
+        m.pinned.insert(vis);
         m.pinned.insert(dp);
         m.pinned.insert(list);
         DialogRecord record{};
@@ -151,6 +158,8 @@ struct Machine::Bridge
         record.editOpen = DIALOG_EDIT_OPEN(ptr);
         record.aDefItem = 1;
         write(dp, record);
+        m.mem.write32(dp + offsetof(GrafPort, visRgn), vis);
+        syncWindow(dp);
         m.mem.write32(dp + offsetof(DialogRecord, items), list);
         for (unsigned i = 0; i < count; ++i)
         {
@@ -243,7 +252,7 @@ struct Machine::Bridge
         Str255 s{};
         if (!dialogs.count(dp) || !read(bounds, r) || !read(title, s)) return false;
         // Private CDEFs cannot execute on the Mac CPU. Keep a standard
-        // backing control for state while the dialog remains hidden.
+        // backing control for state. Drawing and tracking are approximate.
         if (proc == 0x1010 || proc == 0x1024 || (proc >= 0x1028 && proc <= 0x102a)) proc = 0;
         if (proc < 0 || proc > 2) return false;
         out = control(dp, C_NewControl(dialogs.at(dp).ptr, &r, s, vis, value, min, max, proc, ref));
@@ -252,7 +261,7 @@ struct Machine::Bridge
 
     bool doDisposeDialog(uint32_t dp)
     {
-        if (!dialogs.count(dp)) return false;
+        if (!dialogs.count(dp) || updating == dp) return false;
         auto &d = dialogs.at(dp);
         if (m.currentPort() == dp && !doSetPort(0x8100)) return false;
         for (auto h : d.owned)
@@ -340,10 +349,166 @@ struct Machine::Bridge
         return true;
     }
 
+    uint32_t updating = 0;
+
+    uint32_t guestWindow(WindowPtr ptr) const
+    {
+        for (auto &[id, d] : dialogs)
+            if (d.ptr == ptr) return id;
+        return 0;
+    }
+
+    void syncWindow(uint32_t id)
+    {
+        auto &d = dialogs.at(id);
+        auto w = reinterpret_cast<WindowPeek>(d.ptr);
+        m.mem.write8(id + offsetof(WindowRecord, visible), w->visible);
+        m.mem.write8(id + offsetof(WindowRecord, hilited), w->hilited);
+        // Guest code passes the port's visRgn back to UpdateDialog.
+        // Keep the full clipping region on the Mac side.
+        auto p = m.handles.at(d.vis);
+        m.mem.write16(p, sizeof(Region));
+        write(p + 2, (*d.ptr->visRgn)->rgnBBox);
+    }
+
+    bool doShowWindow(uint32_t id)
+    {
+        if (!dialogs.count(id)) return false;
+        if (!ROMlib_process_is_front())
+        {
+            process_coff_request_front();
+            retry = true;
+            m.yield = true;
+            return true;
+        }
+        // Commando takes over dispatch by changing dialogKind to a
+        // private application window kind before showing the window.
+        auto kind = int16_t(m.mem.read16(id + offsetof(WindowRecord, windowKind)));
+        if (kind < 0) return false;
+        reinterpret_cast<WindowPeek>(dialogs.at(id).ptr)->windowKind = kind;
+        C_ShowWindow(dialogs.at(id).ptr);
+        syncWindow(id);
+        if (trace) fprintf(stderr, "  ShowWindow dp=%08x front=%08x\n", id, guestWindow(C_FrontWindow()));
+        return true;
+    }
+
+    bool doHideWindow(uint32_t id)
+    {
+        if (!dialogs.count(id) || updating) return false;
+        C_HideWindow(dialogs.at(id).ptr);
+        syncWindow(id);
+        return true;
+    }
+
+    bool doFrontWindow(uint32_t &out)
+    {
+        auto w = C_FrontWindow();
+        out = guestWindow(w);
+        return !w || out;
+    }
+
+    bool doBeginUpdate(uint32_t id)
+    {
+        if (updating || !dialogs.count(id)) return false;
+        C_BeginUpdate(dialogs.at(id).ptr);
+        updating = id;
+        syncWindow(id);
+        return true;
+    }
+
+    bool doUpdateDialog(uint32_t id, uint32_t region)
+    {
+        if (!id || updating != id) return false;
+        auto &d = dialogs.at(id);
+        if (region != d.vis) return false;
+        C_UpdateDialog(d.ptr, d.ptr->visRgn);
+        if (trace) fprintf(stderr, "  UpdateDialog dp=%08x vis=%08x\n", id, region);
+        return true;
+    }
+
+    bool doEndUpdate(uint32_t id)
+    {
+        if (!id || updating != id) return false;
+        C_EndUpdate(dialogs.at(id).ptr);
+        updating = 0;
+        syncWindow(id);
+        return true;
+    }
+
+    bool waiting = false;
+    uint32_t deadline = 0;
+    bool doWaitNextEvent(int16_t mask, uint32_t dest, int32_t sleep, uint32_t mouse, uint32_t &out)
+    {
+        if (mouse || updating || !m.valid(dest, sizeof(EventRecord))) return false;
+        EventRecord event{};
+        out = ROMlib_coff_event(mask, &event);
+        if (event.what == activateEvt || event.what == updateEvt)
+        {
+            auto id = guestWindow(guest_cast<WindowPtr>(event.message));
+            if (!id) return false;
+            event.message = id;
+            if (trace) fprintf(stderr, "  WNE what=%d dp=%08x\n", int(event.what), id);
+        }
+        else if (event.what != nullEvent) return false;
+        // Keep the Pascal frame intact while asleep. Each host turn
+        // checks for pending activation or redraw before the timeout.
+        if (!out) m.yield = true; // zero-sleep polling still ends this turn
+        if (!out && sleep)
+        {
+            auto now = C_TickCount();
+            if (!waiting) deadline = now + std::min(uint32_t(sleep), uint32_t(INT32_MAX));
+            if (int32_t(now - deadline) < 0)
+            {
+                waiting = retry = true;
+                return true;
+            }
+        }
+        waiting = false;
+        write(dest, event);
+        return true;
+    }
+
+    bool readEvent(uint32_t address, EventRecord &event)
+    {
+        if (!read(address, event)) return false;
+        if (event.what == activateEvt || event.what == updateEvt)
+        {
+            auto it = dialogs.find(event.message);
+            if (it == dialogs.end()) return false;
+            event.message = guest_cast<LONGINT>(it->second.ptr);
+        }
+        else if (event.what != nullEvent) return false;
+        return true;
+    }
+
+    bool doDialogSelect(uint32_t address, uint32_t dialog, uint32_t item, uint32_t &out)
+    {
+        EventRecord event;
+        if (!readEvent(address, event) || !m.valid(dialog, 4) || !m.valid(item, 2)) return false;
+        GUEST<DialogPtr> dp{};
+        GUEST<INTEGER> hit{};
+        out = C_DialogSelect(&event, &dp, &hit);
+        m.mem.write32(dialog, guestWindow(dp.get()));
+        write(item, hit);
+        return true;
+    }
+
+    bool doIsDialogEvent(uint32_t address, uint32_t &out)
+    {
+        EventRecord event;
+        if (!readEvent(address, event)) return false;
+        out = C_IsDialogEvent(&event);
+        return true;
+    }
+
+    bool retry = false;
+
     bool dispatch(uint16_t op)
     {
+        retry = false;
         auto usp = m.core->reg(USP);
         auto finish = [&](unsigned pop) {
+            if (retry) return true;
             m.core->set_reg(USP, usp + pop);
             auto pc = m.core->reg(A7) + 2;
             m.mem.write32(pc, m.mem.read32(pc) + 2);

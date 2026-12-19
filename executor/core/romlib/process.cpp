@@ -165,6 +165,7 @@ struct process_info
     bool control_panel = false;
     std::function<bool()> coff_step;
     process_info *coff_caller = nullptr;
+    bool coff_raise = false;
     /* Its launcher supplied the opening Apple event (see process_launch). */
     bool posted_open_event = false;
     /* Its launcher's ApplScratch: switched low memory that a new process
@@ -1795,6 +1796,14 @@ bool Executor::process_is_coff()
     return coff_process && current_process_info == coff_process;
 }
 
+static void bring_to_front(process_info_t *);
+static bool front_window_modal();
+
+void Executor::process_coff_request_front()
+{
+    if(process_is_coff()) coff_process->coff_raise = true;
+}
+
 void Executor::process_coff_step(const std::string &name, std::function<bool()> step)
 {
     process_bootstrap();
@@ -1815,6 +1824,15 @@ void Executor::process_coff_step(const std::string &name, std::function<bool()> 
     p->launcher = current_process_info->serial_number;
     p->coff_caller = current_process_info;
     switch_to(p);
+    // ShowWindow stopped before advancing the guest PC. Raise the layer
+    // from its caller's world, after the UNIX CPU and trap have yielded.
+    if(coff_process == p && p->coff_raise && current_process_info == front_process
+       && !front_hold && !switch_hold && !front_window_modal())
+    {
+        p->coff_raise = false;
+        p->mode &= ~0x0400;
+        bring_to_front(p);
+    }
 }
 
 /* A process's life, on its coroutine. */
@@ -1994,7 +2012,8 @@ void Executor::ROMlib_process_event_hook(INTEGER mask)
         if(!wants_event(me, true) || ++me->background_calls > 4)
         {
             me->background_calls = 0;
-            switch_to(front_process);
+            // The host poll supplies the COFF turn and its return target.
+            if(!front_process->coff_step) switch_to(front_process);
         }
         return;
     }

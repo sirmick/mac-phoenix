@@ -92,6 +92,7 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     uint32_t heap = 0, brk = 0;
     std::string fault;
     int trap = -1;
+    bool yield = false;
 
     std::string load(const Files &files, const std::string &program, const Args &argv, const Args &env);
     std::unique_ptr<Machine> fork() const;

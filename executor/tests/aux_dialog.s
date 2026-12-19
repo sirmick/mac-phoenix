@@ -121,6 +121,33 @@ start:
         .word 0xa8ad
         cmpi.w #0x017e,(%sp)+
         bne fail
+
+        | ShowWindow must resume with the same stack and identity.
+        move.l %a3,-(%sp)
+        .word 0xa915
+        tst.b 110(%a3)
+        beq fail
+        clr.l -(%sp)
+        .word 0xa924
+        cmpa.l (%sp)+,%a3
+        bne fail
+        move.l %a3,-(%sp)
+        .word 0xa873
+        move.l %a3,-(%sp)
+        .word 0xa922
+        move.l %a3,-(%sp)
+        move.l 24(%a3),-(%sp)
+        .word 0xa978
+        move.l %a3,-(%sp)
+        .word 0xa923
+        move.l %a3,-(%sp)
+        .word 0xa916
+        tst.b 110(%a3)
+        bne fail
+        clr.l -(%sp)
+        .word 0xa924
+        tst.l (%sp)+
+        bne fail
         move.l %a3,-(%sp)
         .word 0xa983      | DisposeDialog invalidates the control master
         tst.l (%a2)

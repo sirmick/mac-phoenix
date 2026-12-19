@@ -1,17 +1,18 @@
-# A/UX on Executor • handover after the first generated batch
+# A/UX on Executor • handover after the first visible dialog
 
-**Resume at ShowWindow (A915).** Work on `wash/aux311` in
+**Resume with input and teardown.** Work on `wash/aux311` in
 `~/src/mac-phoenix-wt/aux311`. Local changes only. The product is
 Executor with stock Finder on Qt and WASM, using a separate 68040 for
 UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
 
 * [Live coverage](http://devel.home.arpa:8313/) → **From ShowWindow**
-  for 17 remaining calls from that boundary. Four earlier gaps remain.
-  **Generated Pascal** lists 36 adapters. [Counting rules](AUX-Coverage.md).
-* [Differential and shortcuts](AUX-Hybrid.md#h2--hidden-dialogs) covers
-  three hidden dialogs, 24 NewControl calls and the environment difference.
-  108/129 reference APIs have a route. 101 were reached by Qt cmdo.
-  The full candidate inventory stands at 155/1,305.
+  for six remaining calls from that boundary. Four earlier gaps remain.
+  **Generated Pascal** lists 51 adapters. [Counting rules](AUX-Coverage.md).
+* [Foreground behavior and shortcuts](AUX-Hybrid.md#h2--foreground-dialog).
+  Apple cmdo ls shows the first of three dialogs on Qt and WASM.
+  The job stays alive. Use aux-stop to return to Finder and retain files.
+  119/129 reference APIs have a route. 114 were reached by Qt cmdo.
+  The full candidate inventory stands at 170/1,305.
 * [Roadmap and deferred work](AUX-Roadmap.md), [runtime](AUX311.md)
   and [reference machine](../cpu/AUX311.md). Leave the demos alone.
 
@@ -40,16 +41,15 @@ UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
 
 ## Next batch
 
-Before showing anything, implement deliberate foreground ownership and
-return to Finder in the existing Process Manager. OSDispatch selector
-0x11 currently checks a task ID. Keep switching at event boundaries.
-Capture the first ShowWindow argument, window order and update regions
-from Q800. Tackle ShowWindow, HideWindow, FrontWindow, BeginUpdate,
-EndUpdate, InvalRect and UpdateDialog together. Handle guest user-item
-callbacks and custom control definitions explicitly. A substitute control
-cannot establish drawing parity. Follow with events, Return, Cancel,
-changed options and teardown. Keep CommandShell as the second consumer.
-The intermittent Finder fault at 00004d76 remains open.
+Capture Return and Cancel as separate Q800 traces. Extend the existing
+event adapter to deliver keyboard input only to the front session. Check
+the guest event record, command text, status and cleanup. Cover Delay,
+CloseResFile, DisposeHandle, DisposePixPat, SetMenuBar and ExitToShell
+as a family. Check the original script reaches /bin/sh, runs ls and
+returns to Finder. Keep guest callbacks on the UNIX CPU. The custom
+control frames, title, preview and help still need real drawing.
+Keep CommandShell as a second consumer at A08B. The intermittent
+Finder fault at 00004d76 remains open.
 
 ## Apple did generate glue
 
@@ -92,7 +92,7 @@ ninja -C build-wasm -j8 executor-web-page executor_aux_tests executor_tests
 python3 -B tools/macdecode/test_aux_coverage.py
 ```
 
-Native and browser tests currently expect the ShowWindow stop and
+Native and browser tests currently expect a visible cmdo session and
 CommandShell A08B. Change both when progress moves either boundary. Run
 `executor/tests/web/tab_aux.mjs` with the WASM page directory, the System
 image and the hybrid fixture root as its three arguments. The configured
@@ -100,7 +100,8 @@ CTest Playwright directory was stale. The direct Chromium run used
 `NODE_PATH=~/.npm/_npx/e41f203b7505f1fb/node_modules` and
 `CHROMIUM=~/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell`. Verify installed paths before reuse.
 
-Verified this batch with 85 focused native tests and 81 WASM tests,
+Verified this batch with 93 focused native passes and 89 WASM passes
+(PartitionFromSizeZero explicitly skips both gtest hosts),
 the private Qt replay on the built-in System and System 7.6.1 (including
 five consecutive pairs), and Chromium with Finder. The generator check
 and three coverage tests passed. The live page passed stop selection,

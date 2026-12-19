@@ -300,12 +300,21 @@ void aux_tick()
 void aux_event()
 {
     aux_tick();
-    if (runtime && !runtime->coffName().empty()) advance(2, true);
+    // Finder may poll thousands of times a second. Bound automatic
+    // session turns to one per tick. Explicit requests still step now.
+    if (runtime && runtime->running() && !runtime->coffName().empty())
+    {
+        static uint32_t lastTick;
+        auto now = Executor::C_TickCount();
+        if (now == lastTick) return;
+        lastTick = now;
+        advance(2, true);
+    }
 }
 
 std::optional<std::string> aux_request(const std::string &op, const std::string &arg)
 {
-    if (op == "aux-reset")
+    if (op == "aux-reset" || op == "aux-stop")
     {
         if (!terminal) Executor::background_slice = nullptr;
         if (runtime && runtime->running() && !runtime->coffName().empty())
@@ -315,7 +324,8 @@ std::optional<std::string> aux_request(const std::string &op, const std::string 
                 return false;
             });
         }
-        runtime.reset();
+        else if (runtime) runtime->stop();
+        if (op == "aux-reset") runtime.reset();
         return "true";
     }
     if (!runtime) runtime = std::make_unique<aux68k::Runtime>(mac_new_ptr, mac_event_state,

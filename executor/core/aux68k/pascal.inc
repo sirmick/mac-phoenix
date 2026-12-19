@@ -14,7 +14,7 @@ case 0xa813: // TEAutoView
     auto a1 = lookup(texts, m.mem.read32(usp + 0));
     if (!a1) return false;
     C_TEAutoView(m.mem.read8(usp + 4), a1);
-    write(m.handles.at(m.mem.read32(usp + 0)) + offsetof(TERec, selStart), &(*a1)->selStart, 4);
+    write(m.handles.at(m.mem.read32(usp + 0)) + offsetof(TERec, selStart), &(*a1)->selStart, 6);
     return finish(6);
 }
 case 0xa826: // InsertMenuItem
@@ -25,6 +25,19 @@ case 0xa826: // InsertMenuItem
     if (!a0 || !read(m.mem.read32(usp + 2), a1)) return false;
     C_InsertMenuItem(a0, a1, int16_t(m.mem.read16(usp + 0)));
     return finish(10);
+}
+case 0xa860: // WaitNextEvent
+{
+    if (!m.valid(usp, 16)) return false;
+    uint32_t result = 0;
+    if (!doWaitNextEvent(int16_t(m.mem.read16(usp + 12)),
+            m.mem.read32(usp + 8),
+            int32_t(m.mem.read32(usp + 4)),
+            m.mem.read32(usp + 0),
+            result)) return false;
+    if (retry) return true;
+    m.mem.write8(usp + 14, result);
+    return finish(14);
 }
 case 0xa873: // SetPort
 {
@@ -47,6 +60,46 @@ case 0xa8ad: // PtInRect
     auto result = C_PtInRect(a0, &a1);
     m.mem.write8(usp + 8, result);
     return finish(8);
+}
+case 0xa915: // ShowWindow
+{
+    if (!m.valid(usp, 4)) return false;
+    if (!doShowWindow(m.mem.read32(usp + 0))) return false;
+    return finish(4);
+}
+case 0xa916: // HideWindow
+{
+    if (!m.valid(usp, 4)) return false;
+    if (!doHideWindow(m.mem.read32(usp + 0))) return false;
+    return finish(4);
+}
+case 0xa922: // BeginUpdate
+{
+    if (!m.valid(usp, 4)) return false;
+    if (!doBeginUpdate(m.mem.read32(usp + 0))) return false;
+    return finish(4);
+}
+case 0xa923: // EndUpdate
+{
+    if (!m.valid(usp, 4)) return false;
+    if (!doEndUpdate(m.mem.read32(usp + 0))) return false;
+    return finish(4);
+}
+case 0xa924: // FrontWindow
+{
+    if (!m.valid(usp, 4)) return false;
+    uint32_t result = 0;
+    if (!doFrontWindow(result)) return false;
+    m.mem.write32(usp + 0, result);
+    return finish(0);
+}
+case 0xa928: // InvalRect
+{
+    if (!m.valid(usp, 4)) return false;
+    Rect a0{};
+    if (!read(m.mem.read32(usp + 0), a0)) return false;
+    C_InvalRect(&a0);
+    return finish(4);
 }
 case 0xa931: // NewMenu
 {
@@ -265,6 +318,22 @@ case 0xa965: // SetControlMaximum
     syncControl(m.mem.read32(usp + 2), a0);
     return finish(6);
 }
+case 0xa972: // GetMouse
+{
+    if (!m.valid(usp, 4)) return false;
+    GUEST<Point> a0{};
+    auto out0 = m.mem.read32(usp + 0);
+    if (!m.valid(out0, sizeof a0)) return false;
+    C_GetMouse(&a0);
+    write(out0, a0);
+    return finish(4);
+}
+case 0xa978: // UpdateDialog
+{
+    if (!m.valid(usp, 8)) return false;
+    if (!doUpdateDialog(m.mem.read32(usp + 4), m.mem.read32(usp + 0))) return false;
+    return finish(8);
+}
 case 0xa97d: // NewDialog
 {
     if (!m.valid(usp, 34)) return false;
@@ -281,6 +350,22 @@ case 0xa97d: // NewDialog
             result)) return false;
     m.mem.write32(usp + 30, result);
     return finish(30);
+}
+case 0xa97f: // IsDialogEvent
+{
+    if (!m.valid(usp, 6)) return false;
+    uint32_t result = 0;
+    if (!doIsDialogEvent(m.mem.read32(usp + 0), result)) return false;
+    m.mem.write8(usp + 4, result);
+    return finish(4);
+}
+case 0xa980: // DialogSelect
+{
+    if (!m.valid(usp, 14)) return false;
+    uint32_t result = 0;
+    if (!doDialogSelect(m.mem.read32(usp + 8), m.mem.read32(usp + 4), m.mem.read32(usp + 0), result)) return false;
+    m.mem.write8(usp + 12, result);
+    return finish(12);
 }
 case 0xa983: // DisposeDialog
 {
@@ -308,13 +393,19 @@ case 0xa98e: // SetDialogItem
             m.mem.read32(usp + 0))) return false;
     return finish(16);
 }
+case 0xa9b4: // SystemTask
+{
+    if (!m.valid(usp, 0)) return false;
+    C_SystemTask();
+    return finish(0);
+}
 case 0xa9d1: // TESetSelect
 {
     if (!m.valid(usp, 12)) return false;
     auto a2 = lookup(texts, m.mem.read32(usp + 0));
     if (!a2) return false;
     C_TESetSelect(int32_t(m.mem.read32(usp + 8)), int32_t(m.mem.read32(usp + 4)), a2);
-    write(m.handles.at(m.mem.read32(usp + 0)) + offsetof(TERec, selStart), &(*a2)->selStart, 4);
+    write(m.handles.at(m.mem.read32(usp + 0)) + offsetof(TERec, selStart), &(*a2)->selStart, 6);
     return finish(12);
 }
 case 0xa9d2: // TENew
@@ -325,12 +416,40 @@ case 0xa9d2: // TENew
     m.mem.write32(usp + 8, result);
     return finish(8);
 }
+case 0xa9d3: // TEUpdate
+{
+    if (!m.valid(usp, 8)) return false;
+    Rect a0{};
+    auto a1 = lookup(texts, m.mem.read32(usp + 0));
+    if (!read(m.mem.read32(usp + 4), a0) || !a1) return false;
+    C_TEUpdate(&a0, a1);
+    write(m.handles.at(m.mem.read32(usp + 0)) + offsetof(TERec, selStart), &(*a1)->selStart, 6);
+    return finish(8);
+}
+case 0xa9d8: // TEActivate
+{
+    if (!m.valid(usp, 4)) return false;
+    auto a0 = lookup(texts, m.mem.read32(usp + 0));
+    if (!a0) return false;
+    C_TEActivate(a0);
+    write(m.handles.at(m.mem.read32(usp + 0)) + offsetof(TERec, selStart), &(*a0)->selStart, 6);
+    return finish(4);
+}
+case 0xa9d9: // TEDeactivate
+{
+    if (!m.valid(usp, 4)) return false;
+    auto a0 = lookup(texts, m.mem.read32(usp + 0));
+    if (!a0) return false;
+    C_TEDeactivate(a0);
+    write(m.handles.at(m.mem.read32(usp + 0)) + offsetof(TERec, selStart), &(*a0)->selStart, 6);
+    return finish(4);
+}
 case 0xa9da: // TEIdle
 {
     if (!m.valid(usp, 4)) return false;
     auto a0 = lookup(texts, m.mem.read32(usp + 0));
     if (!a0) return false;
     C_TEIdle(a0);
-    write(m.handles.at(m.mem.read32(usp + 0)) + offsetof(TERec, selStart), &(*a0)->selStart, 4);
+    write(m.handles.at(m.mem.read32(usp + 0)) + offsetof(TERec, selStart), &(*a0)->selStart, 6);
     return finish(4);
 }

@@ -764,8 +764,13 @@ void Runtime::run(unsigned rounds)
                     }
                 }
                 m.toolbox(s.allocatePtr, s.initManager, s.toolbox, s.fs, p.pid, s.trace);
-                if (s.trace)
+                if (s.trace && (m.trap != 10 || !m.fault.empty()))
                     fprintf(stderr, "  bridge %04x %u %s\n", op, selector, m.fault.empty() ? "returned" : "stopped");
+            }
+            if (m.yield && m.fault.empty())
+            {
+                m.yield = false;
+                return;
             }
             if (!m.fault.empty())
             {

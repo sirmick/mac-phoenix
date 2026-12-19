@@ -27,20 +27,29 @@ try {
         assert.equal(await request(page, 'aux-load', '/' + file + ' /tmp/prog'), true);
     }
     if (hybrid) {
-        for (const [argv, stop] of [
-            ['/mac/bin/cmdo\nls', 'a915 at '],
-            ['/mac/bin/CommandShell', 'a08b at 1002825a'],
-            ['/mac/bin/cmdo\nls', 'a915 at ']
-        ]) {
-            let r = await request(page, 'aux-exec', argv);
-            for (let i = 0; r.status === -1 && i < 32; ++i)
+        async function dialog() {
+            let r = await request(page, 'aux-exec', '/mac/bin/cmdo\nls');
+            for (let i = 0; r.status === -1 && i < 32; ++i) {
+                if (await request(page, 'app') === 'cmdo') break;
                 r = await request(page, 'aux-poll');
-            assert.equal(r.status, 139);
-            assert(r.error.startsWith('unsupported Toolbox trap ' + stop), r.error);
+            }
+            assert.equal(r.status, -1, r.error);
+            assert.equal(await request(page, 'app'), 'cmdo');
+            assert.equal((await request(page, 'aux-poll')).status, -1);
+            if (process.env.SHOTS)
+                await page.locator('#screen').screenshot({ path: path.join(process.env.SHOTS, 'cmdo.png') });
+            assert.equal(await request(page, 'aux-stop'), true);
+            assert.equal(await request(page, 'app'), 'Finder');
         }
-        assert.equal(await request(page, 'app'), 'Finder');
+        await dialog();
+        let shell = await request(page, 'aux-exec', '/mac/bin/CommandShell');
+        for (let i = 0; shell.status === -1 && i < 32; ++i)
+            shell = await request(page, 'aux-poll');
+        assert.equal(shell.status, 139);
+        assert(shell.error.startsWith('unsupported Toolbox trap a08b at 1002825a'), shell.error);
+        await dialog();
         assert(await until(() => request(page, 'windows').then(ws => ws.some(w => w.title === 'Desktop')), 15000));
-        console.log('PASS hybrid startup through three hidden Commando dialogs to ShowWindow');
+        console.log('PASS Commando foreground and return to Finder twice');
     }
     if (probe)
         assert.deepEqual(await request(page, 'aux-exec', '/bin/probe'),

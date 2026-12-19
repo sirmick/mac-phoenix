@@ -19,14 +19,14 @@ for ((i=0; i<pairs; ++i)); do
     args+=(--request $'aux-exec /mac/bin/cmdo\nls')
     # Layout takes several bounded turns. The outer Qt request list is fixed.
     for ((n=0; n<24; ++n)); do args+=(--request aux-poll); done
-    args+=(--request 'aux-exec /mac/bin/CommandShell' --request app)
+    args+=(--request app --request aux-stop --request 'aux-exec /mac/bin/CommandShell' --request app)
 done
 QT_QPA_PLATFORM=offscreen EXECUTOR_AUX_TRACE=1 "$bin" "${args[@]}" >"$work/log" 2>&1 || { tail -30 "$work/log"; exit 1; }
 if grep -Eq '\[Executor\] fatal:|syn68k: illegal instruction' "$work/log"; then
     grep -A18 -E '\[Executor\] fatal:|syn68k: illegal instruction' "$work/log"
     exit 1
 fi
-grep -E 'trap(0|15) #|^  (bridge|path|unsupported|47e|InitGraf|manager|MenuKey|OpenPort|TENew|First control|EqualString|PtrToHand|NewDialog|GetMenuBar|OpenResFile|Get1Resource|InitZone|LoadSeg|PBGetWDInfo|PBOpenWD|UI_ATTACHLAYER|AUXDispatch|OSDispatch|EventAvail)|request aux-|^ls:' "$work/log"
+grep -E 'trap(0|15) #|^  (bridge|path|unsupported|47e|InitGraf|manager|MenuKey|OpenPort|TENew|First control|EqualString|PtrToHand|NewDialog|ShowWindow|UpdateDialog|WNE|GetMenuBar|OpenResFile|Get1Resource|InitZone|LoadSeg|PBGetWDInfo|PBOpenWD|UI_ATTACHLAYER|AUXDispatch|OSDispatch|EventAvail)|request aux-|^ls:' "$work/log"
 [[ $(grep -c 'request aux-load .*: true$' "$work/log") == 10 ]]
 grep -Fxq '  path /mac/bin/%cmdo' "$work/log"
 grep -Fxq '  path /mac/bin/%CommandShell' "$work/log"
@@ -68,10 +68,14 @@ for expected in a98d=65 a954=24 a98e=30 a95d=22 a963=30 a95b=3 a958=4 a813=3 a9d
                 a931=2 a826=11 a943=22 a946=2 a024=11 a025=11; do
     [[ $(grep -Fc "bridge ${expected%=*} 0 returned" "$work/log") == "$((${expected#*=} * pairs))" ]]
 done
-# Count the first stop per invocation, since later polls repeat the status.
-awk '/request aux-exec .*cmdo/ { waiting=1 }
-     waiting && /"status":139.*unsupported Toolbox trap a915 at / { hits++; waiting=0 }
-     END { exit hits != expected }' expected="$pairs" "$work/log"
+# The first dialog owns the front layer and receives an update before
+# cancellation. The subsequent job reuses the imported files.
+[[ $(grep -Fc 'request app: "cmdo"' "$work/log") == "$pairs" ]]
+[[ $(grep -Fc 'request aux-stop: true' "$work/log") == "$pairs" ]]
+awk '/NewDialog items=28 / { first=$4 }
+     /ShowWindow dp=/ && $2 == first && substr($3,7) == substr(first,4) { visible=1 }
+     /UpdateDialog dp=/ && visible && $2 == first { updates++; visible=0 }
+     END { exit updates != expected }' expected="$pairs" "$work/log"
 [[ $(grep -Fc 'CommandShell: {"status":139,"output":"","error":"unsupported Toolbox trap a08b at 1002825a' "$work/log") == "$pairs" ]]
 if [[ -n $system ]]; then
     [[ $(grep -Fc 'request app: "Finder"' "$work/log") == "$pairs" ]]
