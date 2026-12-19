@@ -67,6 +67,16 @@ def report(message):
     print(message, flush=True)
 
 
+def quickdraw(stage, a5):
+    # A/UX qdvar followed by the A5 pointer to its thePort slot.
+    data = user(a5 - 206, 210)
+    report(f'  InitGraf {stage} a5={a5:08x} qd={data.hex()}')
+    if stage == 'after' and len(data) == 210:
+        port = int.from_bytes(data[202:206], 'big')
+        if port:
+            report(f'  port={port:08x} bytes={user(port, 108).hex()}')
+
+
 def observe():
     # Break at kernel entry. Stepping over a TRAP #15 in user code
     # under QEMU/GDB can skip the call entirely.
@@ -91,6 +101,8 @@ def observe():
             addr = saved_pc()
             op = user(addr, 2)
             report(f'aline {addr:08x} {op.hex()} D0={reg("d0"):08x} A5={reg("a5"):08x} USP={usp:08x}')
+            if op == b'\xa8\x6e':
+                quickdraw('before', reg('a5'))
             event = int.from_bytes(user(usp, 4), 'big') if op == b'\xa9\x71' else 0
             if op == b'\xab\xf9':
                 report(f'  before ticks={user(0x16a, 4).hex()} app={user(0x910, 16).hex()}')
@@ -114,6 +126,8 @@ def observe():
             report(f'  SR={reg("ps"):04x} stack={user(usp, 12).hex()}')
             if op == b'\xab\xf9':
                 report(f'  after ticks={user(0x16a, 4).hex()} app={user(0x910, 16).hex()}')
+            if op == b'\xa8\x6e':
+                quickdraw('after', reg('a5'))
             if event:
                 report(f'  EventRecord={user(event, 16).hex()} ticks={user(0x16a, 4).hex()}')
             if pb:

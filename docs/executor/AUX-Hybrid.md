@@ -5,7 +5,7 @@ reach `open("/dev/uinter0", 2)`. Executor reports ENOENT and exits 1.
 On the Q800 it returns fd 3. Apple then attaches shared Macintosh low
 memory and calls NewPtr. The unmodified program displayed **ls Options**
 under QEMU, accepted Return, printed the directory in CommandShell and
-returned to its prompt. See [H2](#h2--the-first-toolbox-allocation) for the current stopping point.
+returned to its prompt. See [COFF process and InitGraf](#h2--coff-process-and-initgraf) for the current stopping point.
 
 ## Replay
 
@@ -24,7 +24,7 @@ executor/tests/desktop_hybrid.sh build/executor-desktop "$root"
 ```
 
 The last command succeeds when **both** original binaries reproduce the
-current stops at InitGraf and MaxApplZone. Add an Apple System
+current stops at InitFonts and MaxApplZone. Add an Apple System
 disk as the optional third argument to also assert Finder is still active. This uses
 the Qt request interface with argv separated by a newline. No placeholder
 devices or account files. Both programs reach their AppleDouble companions.
@@ -135,7 +135,7 @@ Limits for this experiment:
 * tLOW uses the private low page with a provisional CurrentA5 of 8000.
   It does not share Finder globals or implement task switching. Fork
   after attach is unsupported. The bridge has no general shared memory,
-  application heap, window support or general event queue yet.
+  UNIX access to the Mac application heap, window support or general event queue yet.
 * Unsupported Toolbox calls stop the UNIX job (status 139 with diagnostic).
   The first window milestone remains open. No Finder launch association yet.
 
@@ -204,15 +204,6 @@ The synthetic HybridStartup test checks the Pascal slots, masked poll,
 suspend and null records, and Ticks against a supplied clock. These
 startup events do not implement normal window input or timer interrupts.
 
-**Resume at InitGraf.** cmdo now stops at A86E, PC 47e0a5c0. QEMU
-passes 00e768a0 (CurrentA5 minus four) on the stack and pops four bytes.
-Inspect the QuickDraw globals around A5 before and after. Check whether
-the wrapper can safely use a private port without changing Finder's port.
-The next Q800 calls include InitFonts, FlushEvents, InitWindows,
-InitMenus and TEInit. CommandShell takes a different path in Executor
-through unsupported TRAP #15 syscall 88 and then MaxApplZone (A063 at
-47e09762). The current Q800 observer targets cmdo only.
-
 ## H2 research — COFF process ownership
 
 Apple's [A/UX 3.0 Toolbox manual, Appendix C](https://mirrors.apple2.org.za/www.bitsavers.org/pdf/apple/mac/a_ux/aux_3.0/AUX_3.0_AUX_Toolbox_Macintosh_ROM_Interface_1992.pdf#page=130)
@@ -254,19 +245,65 @@ each trap's Pascal stack effect.
   Thus the 206-byte globals end at A5, with thePort at A5 minus four.
   The Q800 argument 00e768a0 and A5 00e768a4 match.
 
-### Smallest next test
+## H2 — COFF process and InitGraf
 
-Use [process_body and process_layout_partition](../../executor/core/romlib/process.cpp)
-to give a test hybrid its own switched Mac context. The no-CODE-0 default
-is 4 bytes above A5 and zero below. Override the layout for COFF only.
-The [control panel shell](../../executor/core/romlib/cdevshell.cpp) shows
-how to enter a nonstandard application. It allocates separate QDGlobals,
-whereas cmdo computes an A5-relative address directly.
+**Resume at InitFonts.** On Qt and WASM, cmdo ls returns from A86E
+and stops at A8FE (47e07928). On QEMU the next sequence includes
+FlushEvents, InitWindows, InitMenus, TEInit and InitDialogs. Trace
+which ports are first needed. CommandShell instead reaches MaxApplZone
+(A063 at 47e09762) after unsupported TRAP #15 syscall 88. The Q800
+observer targets cmdo only.
 
-Run [C_InitGraf](../../executor/core/romlib/quickdraw/qGrafport.cpp)
-only with that context active. It writes through EM_A5, creates Window
-Manager ports and changes low memory. Compare the A5 pointer, thePort,
-screenBits and patterns with QEMU. Switch back to Finder, redraw, quit
-and repeat. Retain the UNIX CPU and stack. Keep the existing bounds on
-cross-address-space accesses. A pointer returned by ROMlib still needs
-a mapping before COFF can dereference it.
+### Process ownership
+
+* [Runtime](../../executor/core/aux68k/runtime.cpp) finishes UI_ATTACHLAYER
+  and stops before the next user instruction. [The host](../../executor/host/auxiliary.cpp)
+  switches only from event calls and requests. A CPU slice hook can run
+  inside another Toolbox call and must never switch the Mac process.
+* [process_coff_step](../../executor/core/romlib/process.cpp) uses the
+  existing process list, coroutine, partition, save/restore and exit paths.
+  A background COFF process gets 32 bytes above A5 and 206 below. It
+  uses the default partition size and skips HFS lookup for SIZE and CODE 0.
+  The UNIX CPU and user stack stay private. A bounded turn can yield and
+  return to its caller. Reset also unwinds a parked process.
+* One hybrid job is supported in automation. Foreground activation,
+  resource-map registration, Finder launch, multiple hybrid jobs and
+  callbacks from the Mac CPU into UNIX remain open. The Mac partition
+  exists, but COFF NewPtr still uses the bounded System heap bridge.
+
+### QuickDraw measurements
+
+The [GDB observer](../../tools/aux311/hybrid_trace.py) now samples 210
+bytes around A5. On the Q800, cmdo passed 00e768a0 at USP to InitGraf
+and returned with USP advanced by four. The first long at A5 pointed to
+thePort, but thePort itself remained nil. Preserve that distinction.
+The [ROMlib call](../../executor/core/romlib/quickdraw/qGrafport.cpp)
+runs inside the COFF process without replacing the Window Manager ports.
+
+| Field after InitGraf | Q800 | Executor COFF view |
+|---|---|---|
+| A5 and pointer stored there | 00e768a4 → 00e768a0 | 00008000 → 00007ffc |
+| thePort | nil | nil |
+| randSeed | 1 | 1 |
+| screenBits rowBytes | 144 for width 1152 | 80 for width 640 |
+| gray, first long | aa55aa55 | aa55aa55 |
+
+The guest receives a snapshot of value fields, not a direct mapping.
+Private QuickDraw bytes and screenBits.baseAddr are zeroed. The Q800
+contains pointers there. Revisit before implementing direct drawing or
+making the two views writable by both CPUs. A86E register side effects
+beyond stack and PC are not emulated.
+
+### What the tests prove
+
+* Aux68k.HybridGraf executes synthetic COFF, parks at attach, follows
+  the A5 pointer after InitGraf and writes two pattern bytes via UNIX.
+  It checks the argument was popped and the caller's stack survived.
+* QuickDraw.CoffProcessSwitch initializes ROMlib in the child, returns
+  to the parent and then resumes the child. It checks two pixels drawn
+  into an offscreen port in the child and checks parent drawing, A5,
+  application heap and Window Manager port identity after each switch.
+  This drawing is driven from the test, not by cmdo.
+* The Qt and Chromium fixture replays exercise both original binaries.
+  In a separate Chromium check Finder opened Macintosh HD by double-click
+  after both jobs stopped. No hybrid application window yet.

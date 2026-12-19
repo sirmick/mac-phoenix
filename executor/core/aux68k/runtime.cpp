@@ -150,6 +150,8 @@ struct Runtime::State
 {
     Runtime::NewPtr allocatePtr;
     Runtime::Sample sample;
+    Runtime::InitGraf initGraf;
+    std::string coffName;
     const bool trace = std::getenv("EXECUTOR_AUX_TRACE") != nullptr;
     Files fs;
     // The front process owns this invocation. Children are reaped by wait,
@@ -571,6 +573,7 @@ struct Runtime::State
                         return done(0);
                     case 0x800a5125: // UI_ATTACHLAYER
                         if (!m.valid(c, 10)) return done(badAddress);
+                        if (initGraf && !coffName.empty()) return done(-16);
                         if (m.ui != Machine::UI::attached || mem.read32(c) != 0) return done(invalid);
                         // One local resource file refnum. Zero leaves libmac1_s
                         // on its OpenRFPerm fallback when no fork was supplied.
@@ -578,6 +581,12 @@ struct Runtime::State
                         if (trace) fprintf(stderr, "  UI_ATTACHLAYER CurApRefNum=%u fork=%zu\n",
                                            mem.read16(0x900), m.applicationFork.size());
                         if (sample) mem.write32(0x16a, sample().ticks);
+                        if (initGraf)
+                        {
+                            for (unsigned i = 0; i < mem.read8(0x910); ++i)
+                                coffName += char(mem.read8(0x911 + i));
+                            if (coffName.empty()) coffName = "COFF";
+                        }
                         m.ui = Machine::UI::layer;
                         return done(0);
                     case 0x20005101: // UI_SET
@@ -648,10 +657,11 @@ struct Runtime::State
     }
 };
 
-Runtime::Runtime(NewPtr allocate, Sample sample) : state(new State)
+Runtime::Runtime(NewPtr allocate, Sample sample, InitGraf initGraf) : state(new State)
 {
     state->allocatePtr = allocate;
     state->sample = sample;
+    state->initGraf = initGraf;
 }
 
 Runtime::~Runtime() = default;
@@ -671,6 +681,7 @@ std::string Runtime::start(const Args &args)
     if (args.empty()) return "missing program";
     auto &s = *state;
     s.tasks.clear();
+    s.coffName.clear();
     s.in.clear();
     s.out.clear();
     s.error.clear();
@@ -702,11 +713,17 @@ bool Runtime::input(const std::string &bytes, bool eof)
     return true;
 }
 
+const std::string &Runtime::coffName() const
+{
+    return state->coffName;
+}
+
 void Runtime::run(unsigned rounds)
 {
     auto &s = *state;
     // A tight guest loop must not monopolise the browser's worker or the
     // desktop emulator thread. Short syscalls can still finish in one poll.
+    bool attached = !s.coffName.empty();
     unsigned quanta = 0;
     while (rounds-- && running())
     {
@@ -726,7 +743,7 @@ void Runtime::run(unsigned rounds)
                 if (m.trap < 0) ++quanta;
                 progress = true;
             }
-            if (m.trap == 10 && m.fault.empty()) m.toolbox(s.allocatePtr, p.pid, s.trace);
+            if (m.trap == 10 && m.fault.empty()) m.toolbox(s.allocatePtr, s.initGraf, p.pid, s.trace);
             if (!m.fault.empty())
             {
                 s.error = m.fault;
@@ -734,6 +751,9 @@ void Runtime::run(unsigned rounds)
             }
             else if (m.trap >= 0 && s.syscall(p))
                 progress = true;
+            // Finish the attach syscall first. Stop before returning to
+            // user code so the host can switch the Macintosh world.
+            if (!attached && !s.coffName.empty()) return;
             if (!running())
             {
                 s.tasks.erase(std::next(s.tasks.begin()), s.tasks.end());

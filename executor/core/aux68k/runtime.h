@@ -21,7 +21,11 @@ class Runtime
         uint16_t modifiers;
     };
     using Sample = EventState (*)();
-    explicit Runtime(NewPtr allocate = nullptr, Sample sample = nullptr);
+    static constexpr unsigned qdSize = 206;
+    using InitGraf = bool (*)(uint8_t (&globals)[qdSize]);
+    explicit Runtime(NewPtr allocate = nullptr, Sample sample = nullptr, InitGraf initGraf = nullptr);
+    // When nonempty, advance the job in its own Mac process at event boundaries.
+    const std::string &coffName() const;
     ~Runtime();
     bool put(const std::string &path, std::string bytes);
     // Empty error on success. argv[0] names the executable.

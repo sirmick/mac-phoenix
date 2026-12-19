@@ -14,10 +14,10 @@ Qt and browser WASM together. Use ordinary document associations for COFF
 and scripts. No custom Finder, new Commando interpreter or Apple kernel
 port is required to start. Persistent volume format is still undecided.
 
-**Resume in H2 at InitGraf.** [Replay and measurements](AUX-Hybrid.md).
-cmdo runs the AUXDispatch pair and four EventAvail polls, then passes
-CurrentA5 minus four to InitGraf on the reference. Test the [COFF process layout](AUX-Hybrid.md#h2-research--coff-process-ownership)
-before exposing a port. CommandShell stops at MaxApplZone.
+**Resume in H2 at InitFonts.** [Process and QuickDraw results](AUX-Hybrid.md#h2--coff-process-and-initgraf).
+cmdo now runs InitGraf in a separate Mac process on Qt and WASM. Trace
+InitFonts through InitWindows before exposing a graphics port. CommandShell
+still stops at MaxApplZone.
 Keep the live demo separate from disposable test instances.
 Review [deferred work](#deferred-work) at each milestone.
 
@@ -172,6 +172,9 @@ both Qt and WASM as these paths become reachable.
 | Low memory and UI ownership | tLOW is private, CurrentA5 is provisional and fork after attach is rejected. For H2, trace timer and event callbacks into COFF. Switch to Finder and back during a busy UNIX task and verify A5, heap, event delivery and cleanup. Test fork and exec from an attached process before supporting hybrid children. |
 | Timers and events | AUX_ATTACHTIMER refreshes ticks at CPU run boundaries. BEGINAPPLICATION supplies a private suspend notification. OSDispatch 0013/0011 round-trip a UNIX PID. The archive identifies Mac PID lookup and a foreground request. Verify real foreground switching, timer callbacks, suspend/resume and masks against QEMU before routing input. |
 | CommandShell startup | TRAP #15 syscall 88 at 100003a2 returns ENOSYS before MaxApplZone. Trace CommandShell separately on QEMU before relying on its heap or session state. |
+| Hybrid process lifetime | One background job per automation session uses a default Mac partition. Check the requested layer size, SIZE handling, multiple jobs, foreground switching and exec before sharing this path with Terminal. |
+| QuickDraw globals | InitGraf copies values once. The reserved bytes and framebuffer pointer stay zero in COFF. Before direct drawing, measure when thePort first becomes non-nil and which fields must remain coherent. Check A86E register side effects and callbacks. |
+| Qt reset stress | One run logged a Finder illegal instruction at 00004d76 after the fourth synthetic launch. The desktop exited successfully. Alternate blocking on stdin after InitGraf with input, a second InitGraf and exit on odd launches, and aux-reset on even launches. No recurrence in 20 × 4 and 12 × 12 launches or 90 cmdo/CommandShell pairs. Root cause unknown. The desktop replay now rejects fatal logs. |
 | Toolbox memory | System heap blocks use a 64 KiB alias window with 64 live blocks. Space resets when all blocks are freed. Exercise interleaved disposal, memory pressure, relocatable handles and nested pointers when the first resource or drawing call needs them. Check Finder survives a failed allocation. |
 | Working directories | The observed /mac/bin failure is correct on Apple. Successful WD creation, relative paths, other volumes, async completion and ioCmdAddr remain unverified. Before file selection or F1, capture a successful open, use its reference for a second lookup and close it. |
 | Resource forks | CurApRefNum 2 names a private copy from the v1 % companion. The Q800 trace proves a nonzero refnum only. Before H3, trace resource lookup order, missing or invalid forks, OpenRFPerm fallback and close. Verify the actual Commando resources and ls and grep definitions. |

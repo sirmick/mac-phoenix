@@ -45,7 +45,7 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     bool lowFree = false;
     std::string applicationFork;
     void setApplication(const Files &files, std::string path);
-    void toolbox(Runtime::NewPtr allocate, int pid, bool trace);
+    void toolbox(Runtime::NewPtr allocate, Runtime::InitGraf initGraf, int pid, bool trace);
     cpu::GuestMemory mem;
     std::unique_ptr<cpu::Core> core;
     uint32_t heap = 0, brk = 0;

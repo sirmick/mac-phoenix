@@ -28,7 +28,7 @@ try {
     }
     if (hybrid) {
         for (const [argv, stop] of [
-            ['/mac/bin/cmdo\nls', 'a86e at 47e0a5c0'],
+            ['/mac/bin/cmdo\nls', 'a8fe at 47e07928'],
             ['/mac/bin/CommandShell', 'a063 at 47e09762']
         ]) {
             const r = await request(page, 'aux-exec', argv);
@@ -37,7 +37,7 @@ try {
         }
         assert.equal(await request(page, 'app'), 'Finder');
         assert(await until(() => request(page, 'windows').then(ws => ws.some(w => w.title === 'Desktop')), 15000));
-        console.log('PASS hybrid startup through AUXDispatch');
+        console.log('PASS hybrid startup through InitGraf');
     }
     if (probe)
         assert.deepEqual(await request(page, 'aux-exec', '/bin/probe'),

@@ -177,7 +177,7 @@ void prepare(Options &o, const Setup &setup, const Hooks &hooks)
 
 void event_call_begin()
 {
-    aux_tick();
+    aux_event();
     // Automation requests may run in a background process (Folder Actions
     // on 8.6). Sample the map chain in Finder's own process instead.
     if(trace_finder && pstring(LM(CurApName)) == "Finder")

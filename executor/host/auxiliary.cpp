@@ -4,6 +4,8 @@
 #include "../core/aux68k/terminal.h"
 #include "internal.h"
 #include <Gestalt.h>
+#include <QuickDraw.h>
+#include <rsys/process.h>
 #include <MemoryMgr.h>
 #include <ToolboxEvent.h>
 #include <mman/mman.h>
@@ -41,6 +43,24 @@ aux68k::Runtime::EventState mac_event_state()
     using namespace Executor;
     auto point = LMGetMouseLocation2();
     return {C_TickCount(), point.v, point.h, uint16_t(ROMlib_GetModifiers())};
+}
+
+bool mac_init_graf(uint8_t (&globals)[aux68k::Runtime::qdSize])
+{
+    using namespace Executor;
+    static_assert(sizeof(QDGlobals) == sizeof globals);
+    static_assert(offsetof(QDGlobals, thePort) == sizeof globals - 4);
+    if (!process_is_coff() || EM_A5 != US_TO_SYN68K(LMGetCurrentA5())) return false;
+    auto qd = reinterpret_cast<QDGlobals *>(LMGetCurrentA5() - sizeof(QDGlobals));
+    C_InitGraf(&qd->thePort);
+    if (&qdGlobals() != qd || qd->thePort) return false;
+    // Copy the value fields only. Direct framebuffer access needs a
+    // guest mapping and cannot use the Mac screen's raw base address.
+    QDGlobals copy = *qd;
+    memset(copy.privates, 0, sizeof copy.privates);
+    copy.screenBits.baseAddr = nullptr;
+    memcpy(globals, &copy, sizeof copy);
+    return true;
 }
 
 std::unique_ptr<aux68k::Runtime> runtime;
@@ -111,6 +131,19 @@ void aux_prepare()
     runtime.reset();
 }
 
+// Only event calls and requests can switch the active process. A CPU
+// slice hook may run inside a Toolbox call or a Mac context switch.
+static void advance(unsigned rounds, bool event)
+{
+    if (!runtime || !runtime->running() || Executor::process_is_coff()) return;
+    if (runtime->coffName().empty()) runtime->run(rounds);
+    if (event && runtime->running() && !runtime->coffName().empty())
+        Executor::process_coff_step(runtime->coffName(), [] {
+            runtime->run(256);
+            return runtime->running();
+        });
+}
+
 void aux_tick()
 {
     using Clock = std::chrono::steady_clock;
@@ -126,9 +159,15 @@ void aux_tick()
         return;
     }
     if (Clock::now() < next) return;
-    if (runtime) runtime->run(2);
+    advance(2, false);
     if (terminal) terminal->run(2);
     next = Clock::now() + std::chrono::milliseconds(1);
+}
+
+void aux_event()
+{
+    aux_tick();
+    if (runtime && !runtime->coffName().empty()) advance(2, true);
 }
 
 std::optional<std::string> aux_request(const std::string &op, const std::string &arg)
@@ -136,10 +175,15 @@ std::optional<std::string> aux_request(const std::string &op, const std::string 
     if (op == "aux-reset")
     {
         if (!terminal) Executor::background_slice = nullptr;
+        if (runtime && runtime->running() && !runtime->coffName().empty())
+        {
+            runtime->stop();
+            Executor::process_coff_step(runtime->coffName(), {});
+        }
         runtime.reset();
         return "true";
     }
-    if (!runtime) runtime = std::make_unique<aux68k::Runtime>(mac_new_ptr, mac_event_state);
+    if (!runtime) runtime = std::make_unique<aux68k::Runtime>(mac_new_ptr, mac_event_state, mac_init_graf);
     auto &r = *runtime;
     if (op == "aux-load")
     {
@@ -182,7 +226,7 @@ std::optional<std::string> aux_request(const std::string &op, const std::string 
     }
     else if (op != "aux-poll")
         return std::nullopt;
-    r.run(256);
+    advance(256, true);
     if (r.running()) Executor::background_slice = aux_tick;
     return "{\"status\":" + std::to_string(r.status()) + ",\"output\":" + json_string(r.output()) +
            ",\"error\":" + json_string(r.error()) + "}";

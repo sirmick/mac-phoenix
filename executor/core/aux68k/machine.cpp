@@ -356,7 +356,7 @@ bool Machine::startupTrap(uint16_t op, uint32_t pc, int pid, bool trace)
     return true;
 }
 
-void Machine::toolbox(Runtime::NewPtr allocatePtr, int pid, bool trace)
+void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitGraf initGraf, int pid, bool trace)
 {
     auto sp = core->reg(A7);
     auto pc = mem.read32(sp + 2);
@@ -364,6 +364,30 @@ void Machine::toolbox(Runtime::NewPtr allocatePtr, int pid, bool trace)
     auto d0 = core->reg(D0);
     auto a0 = core->reg(A0);
     int err;
+    if (op == 0xa86e && ui == UI::started && initGraf)
+    {
+        auto usp = core->reg(USP);
+        auto a5 = mem.read32(0x904);
+        uint8_t globals[Runtime::qdSize]{};
+        // Only the measured A5-relative qdvar. Keep all ROMlib pointers
+        // out of UNIX memory. The first long at A5 names thePort's slot.
+        if (!valid(usp, 4) || a5 != 0x8000 || mem.read32(usp) != a5 - 4 || !initGraf(globals))
+        {
+            fault = "invalid hybrid InitGraf context";
+            return;
+        }
+        uint32_t base = a5 - sizeof globals;
+        for (unsigned i = 0; i < sizeof globals; ++i) mem.write8(base + i, globals[i]);
+        mem.write32(a5, a5 - 4);
+        core->set_reg(USP, usp + 4);
+        mem.write32(sp + 2, pc + 2);
+        if (trace)
+            fprintf(stderr, "  InitGraf A5=%08x slot=%08x port=%08x seed=%u row=%u gray=%08x\n",
+                    a5, mem.read32(a5), mem.read32(a5 - 4), mem.read32(base + 76),
+                    mem.read16(base + 84), mem.read32(base + 178));
+        trap = -1;
+        return;
+    }
     if (op == 0xa260 && d0 == 1)
         err = openWD(a0, trace);
     else if (op == 0xa01f) // DisposePtr accepts only a live allocation base

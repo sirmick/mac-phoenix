@@ -308,4 +308,32 @@ TEST(Aux68k, HybridStartup)
     EXPECT_EQ(expected, std::string(reinterpret_cast<char *>(bytes.get()), 52));
     bytes.reset();
 }
+
+TEST(Aux68k, HybridGraf)
+{
+    Runtime r([](uint32_t size) {
+        return std::shared_ptr<uint8_t>(new uint8_t[size](), std::default_delete<uint8_t[]>());
+    }, nullptr, [](uint8_t (&qd)[Runtime::qdSize]) {
+        // Mark the first two pattern bytes the guest prints.
+        qd[178] = 'Q';
+        qd[179] = 'D';
+        return true;
+    });
+    auto image = hybrid({
+        0x42a7, 0x3f3c, 47, 0x42a7, 0xabf9, 0x588f, // attach timer
+        0x42a7, 0x3f3c, 46, 0x42a7, 0xabf9, 0x588f, // begin application
+        0x4878, 7, 0x486d, 0xfffc, 0xa86e, // sentinel under InitGraf(&qd.thePort)
+        0x241f, 0x2055,                   // pop sentinel, follow A5 to thePort
+        0x4878, 2, 0x4868, 0xffe8, 0x4878, 1, 0x42a7, 0x7004, 0x4e40, // write gray[0..1]
+        0x2042, 0x7001, 0x4e4f // exit(sentinel)
+    });
+    ASSERT_TRUE(r.put("/graf", image));
+    ASSERT_EQ("", r.start({"/graf"}));
+    r.run(64);
+    ASSERT_TRUE(r.running());
+    ASSERT_EQ("COFF", r.coffName());
+    r.run(64);
+    EXPECT_EQ(7, r.status()) << r.error();
+    EXPECT_EQ("QD", r.output());
+}
 } // namespace

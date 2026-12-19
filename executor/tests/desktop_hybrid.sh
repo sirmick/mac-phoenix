@@ -15,7 +15,11 @@ done
 QT_QPA_PLATFORM=offscreen EXECUTOR_AUX_TRACE=1 "$bin" "${args[@]}" \
     --request $'aux-exec /mac/bin/cmdo\nls' \
     --request 'aux-exec /mac/bin/CommandShell' --request app >"$work/log" 2>&1 || { tail -30 "$work/log"; exit 1; }
-grep -E 'trap(0|15) #|^  (path|unsupported|47e|PBOpenWD|UI_ATTACHLAYER|AUXDispatch|OSDispatch|EventAvail)|request aux-|^ls:' "$work/log"
+if grep -Eq '\[Executor\] fatal:|syn68k: illegal instruction' "$work/log"; then
+    tail -40 "$work/log"
+    exit 1
+fi
+grep -E 'trap(0|15) #|^  (path|unsupported|47e|InitGraf|PBOpenWD|UI_ATTACHLAYER|AUXDispatch|OSDispatch|EventAvail)|request aux-|^ls:' "$work/log"
 [[ $(grep -c 'request aux-load .*: true$' "$work/log") == 10 ]]
 grep -Fxq '  path /mac/bin/%cmdo' "$work/log"
 grep -Fxq '  path /mac/bin/%CommandShell' "$work/log"
@@ -29,6 +33,7 @@ for selector in 47 46; do
 done
 [[ $(grep -Fc 'EventAvail what=15 ' "$work/log") == 1 ]]
 [[ $(grep -Fc 'EventAvail what=0 ' "$work/log") == 3 ]]
-grep -Fq 'ls: {"status":139,"output":"","error":"unsupported Toolbox trap a86e at 47e0a5c0' "$work/log"
+grep -Eq '^  InitGraf A5=00008000 slot=00007ffc port=00000000 seed=1 row=[1-9][0-9]* gray=aa55aa55$' "$work/log"
+grep -Fq 'ls: {"status":139,"output":"","error":"unsupported Toolbox trap a8fe at 47e07928' "$work/log"
 grep -Fq 'CommandShell: {"status":139,"output":"","error":"unsupported Toolbox trap a063 at 47e09762' "$work/log"
 if [[ -n $system ]]; then grep -Fq 'request app: "Finder"' "$work/log"; fi
