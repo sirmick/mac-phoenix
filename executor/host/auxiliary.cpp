@@ -1,10 +1,14 @@
 /* A/UX programs in the running session. Only the front end can import a
  * file. A guest pathname is never passed to the host filesystem. */
 #include "../core/aux68k/runtime.h"
+#include "../core/aux68k/terminal.h"
 #include "internal.h"
+#include <Gestalt.h>
 #include <chrono>
+#include <cstring>
 #include <fstream>
 #include <memory>
+#include <syn68k_public.h>
 #include <time/syncint.h>
 
 namespace executor_host::session
@@ -12,6 +16,58 @@ namespace executor_host::session
 namespace
 {
 std::unique_ptr<aux68k::Runtime> runtime;
+// Terminal has its own guest-only files. It cannot access the automation
+// session or pass a path to the native file importer.
+std::unique_ptr<aux68k::Runtime> terminal;
+// Publish the callback once the guest CPU is initialised (first event).
+bool installed = false;
+
+int32_t terminal_call(unsigned op, uint32_t buf, unsigned len, uint32_t name)
+{
+    if (op == termOpen)
+    {
+        terminal = std::make_unique<aux68k::Runtime>();
+        return 0;
+    }
+    if (!terminal) return -1;
+    auto &r = *terminal;
+    if (op == termClose)
+    {
+        terminal.reset();
+        return 0;
+    }
+    if (op == termStart)
+    {
+        r.stop();
+        if (!r.start({"/bin/sh", "-i"}).empty()) return -1;
+        Executor::background_slice = aux_tick;
+        return 0;
+    }
+    if (op == termStatus) return r.running() ? -1 : r.status();
+    if (!buf || len > (1u << 20) || uint64_t(buf) + len > ROMlib_sizes[0]) return -1;
+    char *bytes = reinterpret_cast<char *>(SYN68K_TO_US(buf));
+    if (op == termLoad)
+    {
+        if (!name || uint64_t(name) + 256 > ROMlib_sizes[0]) return -1;
+        auto path = reinterpret_cast<const char *>(SYN68K_TO_US(name));
+        return r.put(std::string(path + 1, uint8_t(path[0])), std::string(bytes, len)) ? 0 : -1;
+    }
+    if (op == termInput) return r.input(std::string(bytes, len), !len) ? 0 : -1;
+    if (op == termRead)
+    {
+        r.run(32);
+        auto output = r.output(len);
+        memcpy(bytes, output.data(), output.size());
+        return output.size();
+    }
+    return -1;
+}
+
+syn68k_addr_t terminal_entry(syn68k_addr_t, void *)
+{
+    EM_D0 = terminal_call(EM_D0, EM_A0, EM_D1, EM_A1);
+    return POPADDR();
+}
 
 std::string failure(const std::string &message)
 {
@@ -19,17 +75,31 @@ std::string failure(const std::string &message)
 }
 } // namespace
 
+void aux_prepare()
+{
+    Executor::background_slice = nullptr;
+    installed = false;
+    terminal.reset();
+    runtime.reset();
+}
+
 void aux_tick()
 {
     using Clock = std::chrono::steady_clock;
     static Clock::time_point next;
-    if (!runtime || !runtime->running())
+    if (!installed)
+    {
+        Executor::C_SetGestaltValue(terminalSelector, callback_install(terminal_entry, nullptr));
+        installed = true;
+    }
+    if ((!runtime || !runtime->running()) && (!terminal || !terminal->running()))
     {
         Executor::background_slice = nullptr;
         return;
     }
     if (Clock::now() < next) return;
-    runtime->run(2);
+    if (runtime) runtime->run(2);
+    if (terminal) terminal->run(2);
     next = Clock::now() + std::chrono::milliseconds(1);
 }
 
@@ -37,7 +107,7 @@ std::optional<std::string> aux_request(const std::string &op, const std::string 
 {
     if (op == "aux-reset")
     {
-        Executor::background_slice = nullptr;
+        if (!terminal) Executor::background_slice = nullptr;
         runtime.reset();
         return "true";
     }
@@ -85,7 +155,7 @@ std::optional<std::string> aux_request(const std::string &op, const std::string 
     else if (op != "aux-poll")
         return std::nullopt;
     r.run(256);
-    Executor::background_slice = r.running() ? aux_tick : nullptr;
+    if (r.running()) Executor::background_slice = aux_tick;
     return "{\"status\":" + std::to_string(r.status()) + ",\"output\":" + json_string(r.output()) +
            ",\"error\":" + json_string(r.error()) + "}";
 }

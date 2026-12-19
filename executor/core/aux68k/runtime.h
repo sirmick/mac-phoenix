@@ -15,11 +15,13 @@ class Runtime
     bool put(const std::string &path, std::string bytes);
     // Empty error on success. argv[0] names the executable.
     std::string start(const std::vector<std::string> &argv);
+    // Abandon the job, retaining the imported tools and session files.
+    void stop();
     bool input(const std::string &bytes, bool eof = false);
     void run(unsigned rounds);
     bool running() const;
     int status() const;
-    std::string output();
+    std::string output(size_t limit = std::string::npos);
     std::string error() const;
 
   private:

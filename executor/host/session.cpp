@@ -121,7 +121,7 @@ void add_to_system(const std::string &path, bool live)
 
 void prepare(Options &o, const Setup &setup, const Hooks &hooks)
 {
-    aux_request("aux-reset", {});
+    aux_prepare();
     setup_ = setup;
     hooks_ = hooks;
     trace_finder = std::getenv("EXECUTOR_BOOT_TRACE") != nullptr;

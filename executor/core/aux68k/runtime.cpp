@@ -629,6 +629,11 @@ std::string Runtime::start(const Args &args)
     return {};
 }
 
+void Runtime::stop()
+{
+    state->tasks.clear();
+}
+
 bool Runtime::input(const std::string &bytes, bool eof)
 {
     if (state->eof || bytes.size() > capacity - state->in.size()) return false;
@@ -685,8 +690,14 @@ int Runtime::status() const
     return (status & 255) ? 128 + (status & 255) : status >> 8;
 }
 
-std::string Runtime::output()
+std::string Runtime::output(size_t limit)
 {
+    if (limit < state->out.size())
+    {
+        auto chunk = state->out.substr(0, limit);
+        state->out.erase(0, limit);
+        return chunk;
+    }
     return std::exchange(state->out, {});
 }
 

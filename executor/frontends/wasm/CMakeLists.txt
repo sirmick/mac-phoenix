@@ -113,6 +113,16 @@ endif()
 set(EXECUTOR_WEB_SYSTEM "$ENV{HOME}/storage/images/tests-7.5.5.img" CACHE FILEPATH
     "System image for executor.web.finder")
 if(NODE_COMMAND)
+    set(EXECUTOR_TERMINAL_IMAGE "" CACHE FILEPATH "Private Terminal disk from tools/aux311/terminal.py")
+    if(EXECUTOR_TERMINAL_IMAGE)
+        add_test(NAME executor.web.terminal
+            COMMAND ${NODE_COMMAND} ${PROJECT_SOURCE_DIR}/executor/tests/web/tab_terminal.mjs
+                    $<TARGET_FILE_DIR:executor-web> ${EXECUTOR_WEB_SYSTEM} ${EXECUTOR_TERMINAL_IMAGE}
+                    ${CMAKE_CURRENT_BINARY_DIR}/terminal.png)
+        set_tests_properties(executor.web.terminal PROPERTIES LABELS "executor;web" TIMEOUT 180
+            SKIP_RETURN_CODE 77
+            ENVIRONMENT "NODE_PATH=${EXECUTOR_WEB_NODE_PATH};CHROMIUM=${EXECUTOR_WEB_CHROMIUM}")
+    endif()
     if(EXECUTOR_AUX_ROOT)
         add_test(NAME executor.web.aux311
             COMMAND ${NODE_COMMAND} ${PROJECT_SOURCE_DIR}/executor/tests/web/tab_aux.mjs
