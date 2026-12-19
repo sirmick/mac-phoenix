@@ -1,0 +1,151 @@
+"""GDB observer for /mac/bin/cmdo ls on the A/UX 3.1.1 Q800 snapshot.
+
+Source after attaching with gdb-multiarch. See docs/executor/AUX-Hybrid.md.
+Keep the trace private. Only the first A-line and selected syscalls after
+it are interesting here. Tracing the live event loop slows the UI down.
+"""
+
+import re
+
+import gdb
+
+
+def run(command):
+    return gdb.execute(command, to_string=True)
+
+
+def reg(name):
+    return int(gdb.parse_and_eval('$' + name)) & 0xffffffff
+
+
+def watch(address):
+    point = gdb.Breakpoint('*0x%x' % address, type=gdb.BP_HARDWARE_BREAKPOINT,
+                          internal=True)
+    point.silent = True
+    return point
+
+
+def physical(address, size):
+    dump = run('monitor xp /%dbx 0x%x' % (size, address))
+    data = bytes.fromhex(''.join(re.findall(r'0x([0-9a-f]{2})\b', dump)))
+    if len(data) != size:
+        raise ValueError('short QEMU physical read')
+    return data
+
+
+def word(address):
+    return int.from_bytes(physical(address, 4), 'big')
+
+
+def user(address, size):
+    # The stub reads supervisor space. Walk the 68040 URP for resident
+    # 4K direct pages only. Don't fault absent pages into the guest.
+    data = b''
+    while size and address < 2**32:
+        r = word(root + 4 * (address >> 25))
+        if not r & 2:
+            break
+        p = word((r & ~511) + 4 * ((address >> 18) & 127))
+        if not p & 2:
+            break
+        d = word((p & ~255) + 4 * ((address >> 12) & 63))
+        if not d & 1:
+            break
+        count = min(size, 4096 - (address & 4095))
+        data += physical((d & ~4095) + (address & 4095), count)
+        address += count
+        size -= count
+    return data
+
+
+def saved_pc():
+    frame = gdb.selected_inferior().read_memory(reg('sp') + 2, 4)
+    return int.from_bytes(frame, 'big')
+
+
+def report(message):
+    print(message, flush=True)
+
+
+def observe():
+    # Break at kernel entry. Stepping over a TRAP #15 in user code
+    # under QEMU/GDB can skip the call entirely.
+    aline = 0x10012456
+    sites = {0x54a26: 0, 0x549ca: 15}
+    first = watch(aline)
+    for site in sites:
+        watch(site)
+    pending = {}
+    returns = {}
+    after_line = False
+    resume = None
+    while True:
+        run('continue')
+        pc = reg('pc')
+        registers = run('monitor info registers')
+        if int(registers.split('URP ')[1][:8], 16) != root:
+            continue
+        usp = int(registers.split('A7(USP) = ')[1][:8], 16) if pc in sites or pc == aline else reg("sp")
+        if pc == aline:
+            addr = saved_pc()
+            report(f'aline {addr:08x} {user(addr, 2).hex()} D0={reg("d0"):08x} A5={reg("a5"):08x} USP={usp:08x}')
+            first.delete()
+            after_line = True
+            resume = addr + 2
+            line_return = watch(resume)
+            continue
+        elif pc == resume:
+            report(f'aline return {pc:08x} D0={reg("d0"):08x} A0={reg("a0"):08x} USP={usp:08x}')
+            line_return.delete()
+            resume = None
+            continue
+        elif pc in sites:
+            nr = reg('d0')
+            if after_line and nr not in (1, 5, 59):
+                continue
+            target = saved_pc()
+            if sites[pc]:
+                args = [reg(r) for r in ('a0', 'd1', 'a1')]
+            else:
+                count = 16 if nr == 52 else 12
+                buf = user(usp + 4, count)
+                if len(buf) != count:
+                    report(f'unreadable args at {usp:08x} #{nr}')
+                    continue
+                args = [int.from_bytes(buf[i:i+4], 'big') for i in range(0, count, 4)]
+            a, b, c = args[:3]
+            detail = ' '.join(f'{v:08x}' for v in args)
+            out, length = 0, 0
+            if nr in (5, 33, 59, 125):
+                detail += ' ' + repr(user(a, 128).split(b'\0')[0])
+            if nr == 54:
+                size = min(64, (b >> 16) & 127)
+                if b & 0x80000000:
+                    detail += ' in=' + user(c, size).hex()
+                if b & 0x40000000:
+                    out, length = c, size
+            report(f'{target:08x} trap{sites[pc]} #{nr} {detail}')
+            if nr == 1:
+                return
+        elif (pc, usp) in pending:
+            nr, out, length = pending.pop((pc, usp))
+            if not any(addr == pc for addr, sp in pending):
+                returns.pop(pc).delete()
+            detail = f'out={user(out, length).hex()}' if length else ''
+            if nr == 52:
+                detail += ' CurrentA5=' + user(0x904, 4).hex()
+            report(f' -> D0={reg("d0"):08x} D1={reg("d1"):08x} C={reg("ps") & 1} A0={reg("a0"):08x} {detail}')
+            continue
+        else:
+            continue
+        pending[target, usp] = nr, out, length
+        if target not in returns:
+            returns[target] = watch(target)
+
+
+entry = watch(0x100001ee)
+run('continue')
+entry.delete()
+root = int(run('monitor info registers').split('URP ')[1][:8], 16)
+report(f'cmdo URP={root:08x}')
+observe()

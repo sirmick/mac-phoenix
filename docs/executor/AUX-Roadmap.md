@@ -14,42 +14,15 @@ Qt and browser WASM together. Use ordinary document associations for COFF
 and scripts. No custom Finder, new Commando interpreter or Apple kernel
 port is required to start. Persistent volume format is still undecided.
 
-**Start here after compaction.** Get a repeatable native failure and a
-QEMU success trace for the *same* `/mac/bin/cmdo ls`. Add an opt-in hybrid
-fixture set to [extract.py](../../tools/aux311/extract.py) and a replay
-alongside [desktop_aux.sh](../../executor/tests/desktop_aux.sh). The
-existing 25-file shell extraction and Terminal disk must still work.
-Use a disposable copy of the working reference. Do not alter the running
-demo or depend on a fresh install for this experiment.
+**Resume at H2.** [H1 replay, measurements and next experiment](AUX-Hybrid.md).
+The Q800 ran cmdo ls through the dialog and shell. Executor stops at
+/dev/uinter0. First test the measured NewPtr(52) path and low memory.
+Keep the live demo separate from disposable test instances.
 
-## H1 — Pin and trace hybrid startup
+## H1 — Pin and trace hybrid startup (complete)
 
-* Import /mac/bin/cmdo, /mac/bin/%cmdo, /mac/bin/Commando,
-  /mac/lib/cmdo/l/ls, /bin/ls, /bin/sh, /shlib/libc1_s and
-  /shlib/libmac1_s. Include CommandShell and %CommandShell as a second
-  consumer. Keep original paths. The Terminal packager currently reads
-  only its fixed PROGRAMS list. Use session aux-load and aux-exec for the
-  first trials. aux-exec separates argv entries with newlines.
-* Observed on Qt: cmdo, cmdo24 and CommandShell loaded, looked for System
-  files and their % companions, then exited 1 at /dev/uinter0. With
-  temporary regular files standing in for /dev/uinter0 and /dev/console,
-  the two 32-bit programs issued ioctl 0x20005100 on fd 3 and rejected
-  the missing driver version. Those files were diagnostic only.
-  `/usr/include/sys/uinter.h` identifies UI_GETVERSION. The diagnostic
-  says Toolbox version 5. Measure the real return and subsequent calls
-  before implementing them. Also log earlier tolerated failures, including
-  syscall 100, /etc/passwd and the System file searches.
-* Run the real cmdo in QEMU from a CommandShell session with the Mac
-  environment up. Capture open, ioctl, mapped addresses, first A-line
-  trap, first resource open and completion. Filter by process/address
-  space. Compare TRAP #0 stack and TRAP #15 register arguments, D0/D1,
-  carry and output bytes, normalising addresses and process IDs. Reuse
-  [the debugger setup](../cpu/AUX311.md#repeat-the-measurement) and
-  [disk tracer](../../tools/aux311/disk_trace.py) as examples of GDB
-  attachment and observers. Its disk breakpoints are unrelated to UI.
-* **Pass** when one command reproduces the Executor failure and the
-  reference establishes the first material divergence. Record exact
-  inputs, tool versions, required library paths and checksums.
+The [H1 report](AUX-Hybrid.md) includes both replay commands, the fixture
+manifest and the measured UI and shared memory sequence.
 
 ## H2 — One hybrid process, one working Toolbox call
 

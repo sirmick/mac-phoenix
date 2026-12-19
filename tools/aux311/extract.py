@@ -15,7 +15,11 @@ PROGRAMS = ('bin/sh bin/echo bin/ls bin/cat bin/grep bin/expr bin/wc bin/sed '
             'usr/bin/uniq shlib/libc1_s shlib/libc_s').split()
 
 
-def extract(image, out):
+HYBRID = ('mac/bin/cmdo mac/bin/%cmdo mac/bin/Commando mac/lib/cmdo/l/ls '
+          'mac/bin/CommandShell mac/bin/%CommandShell shlib/libmac1_s').split()
+
+
+def extract(image, out, hybrid=False):
     # Locate the root partition by Apple Partition Map name and type.
     for index in range(1, 65):
         image.seek(index * 512)
@@ -70,19 +74,21 @@ def extract(image, out):
         raise ValueError(f'missing {leaf} in directory {directory}')
 
     out.mkdir(mode=0o700)
-    for name in PROGRAMS:
+    names = PROGRAMS + HYBRID if hybrid else PROGRAMS
+    for name in names:
         number = 2
         for leaf in name.split('/'):
             number = lookup(number, leaf)
         target = out / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(contents(number, 8))
-    print(f'Extracted {len(PROGRAMS)} files to {out}')
+    print(f'Extracted {len(names)} files to {out}')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('image', type=argparse.FileType('rb'))
     parser.add_argument('output', type=Path, help='new private directory outside the source tree')
+    parser.add_argument("--hybrid", action="store_true", help="also extract Commando and CommandShell")
     args = parser.parse_args()
-    extract(args.image, args.output)
+    extract(args.image, args.output, args.hybrid)
