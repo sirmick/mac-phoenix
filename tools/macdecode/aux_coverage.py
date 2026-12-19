@@ -173,6 +173,8 @@ def routes():
 
 def workload(trace):
     # Only expose the pinned test labels, never arbitrary guest arguments.
+    if "b'grep et /tmp/lines'" in trace:
+        return 'grep et /tmp/lines'
     if "b'grep et'" in trace:
         return 'grep et'
     return 'ls -a' if "b'ls -a'" in trace else 'ls'
@@ -283,6 +285,7 @@ def inventory(files, system, pairs, exports):
 
 
 NOTES = {
+    'ADEA': 'Pack3 auto-pop, selector 4. Only the measured Commando DITL 4000 and guest file list.',
     'A97D': 'Three hidden ROMlib dialogs with 28, 25 and 16 items. Restricted DITL types.',
     'A915': 'The first dialog comes forward and draws. Return executes ls.',
     'A860': 'Activation, update, keyboard and mouse events. No mouse region yet.',

@@ -11,6 +11,31 @@ namespace aux68k
 {
 
 using Files = std::map<std::string, std::shared_ptr<std::string>>;
+
+// One session tree shared by getdirentries and the Toolbox picker.
+struct FileTree
+{
+    Files fs;
+    bool isDir(const std::string &path) const
+    {
+        if (directories.count(path)) return true;
+        auto it = fs.lower_bound(path + "/");
+        return it != fs.end() && it->first.compare(0, path.size() + 1, path + "/") == 0;
+    }
+
+    std::set<std::string> directories{"/", "/tmp", "/dev"};
+    std::map<std::string, unsigned> numbers;
+    unsigned nextIno = 4; // 1..3 reserved for the console
+
+    unsigned ino(const std::string &name)
+    {
+        auto [it, inserted] = numbers.emplace(name, nextIno);
+        if (inserted) ++nextIno;
+        return it->second;
+    }
+    std::set<std::string> children(const std::string &name) const;
+};
+
 using Args = std::vector<std::string>;
 
 // A distinct machine so UNIX text at $a8 and stacks near $ffffffff never
@@ -59,7 +84,7 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     std::set<uint32_t> pinned;
     struct Bridge;
     std::shared_ptr<Bridge> bridge;
-    friend bool Runtime::macToolbox(Machine &, uint16_t, NewPtr, bool);
+    friend bool Runtime::macToolbox(Machine &, uint16_t, NewPtr, bool, FileTree &);
     std::map<int, std::string> resourceFiles;
     struct Segment
     {
@@ -69,7 +94,7 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     std::map<uint32_t, Segment> segments;
     void releaseHandle(uint32_t master);
     int resizeHandle(uint32_t h, uint32_t size, Runtime::NewPtr alloc);
-    uint32_t loadDefinition(uint16_t id, Runtime::NewPtr alloc);
+    uint32_t loadResource(uint32_t type, uint16_t id, Runtime::NewPtr alloc);
     uint32_t newPtr(uint32_t size, Runtime::NewPtr allocatePtr);
     uint32_t newHandle(uint32_t size, Runtime::NewPtr allocatePtr);
     bool resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allocatePtr,
@@ -89,7 +114,7 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     bool hasApplicationFork() const { return resourceFiles.count(2); }
     void setApplication(const Files &files, std::string path);
     void toolbox(Runtime::NewPtr allocate, Runtime::InitManager initManager, Runtime::Toolbox call,
-                 const Files &files, int pid, bool trace);
+                 FileTree &tree, int pid, bool trace);
     cpu::GuestMemory mem;
     std::unique_ptr<cpu::Core> core;
     uint32_t heap = 0, brk = 0;

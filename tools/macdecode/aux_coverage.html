@@ -88,8 +88,8 @@ const presets={
  'Reference gaps':r=>r.ref&&gap(r),
  ...(boundary ? {['From '+boundary.name]:r=>gap(r)&&r.first>=boundary.first} : {}),
  ...(data.command.includes('grep') ? {
-   'grep reference':r=>r.sources.includes('Q800 grep et'),
-   'New in grep':r=>r.sources.includes('Q800 grep et')&&!r.sources.some(s=>s.startsWith('Q800 ls'))
+   'grep reference':r=>r.sources.some(s=>s.startsWith('Q800 grep ')),
+   'New in grep':r=>r.sources.some(s=>s.startsWith('Q800 grep '))&&!r.sources.some(s=>s.startsWith('Q800 ls'))
  } : {}),
  'Generated Pascal':r=>r.source.startsWith('pascal.inc:'),
  'Classic reuse leads':r=>r.ref&&gap(r)&&r.classic.length,

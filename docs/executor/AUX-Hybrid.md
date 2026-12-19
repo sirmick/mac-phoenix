@@ -759,11 +759,53 @@ and reads the bytes itself. The generator emits the same synchronization
 for TEDelete. Free-form text selection, popup tracking and arbitrary
 region mutation have not been verified.
 
-**Files to search** is a separate boundary. Clicking (185,182) on Qt
-selects item 19, reads DLOG 4000 and stops on ADEA at 00e1d1fe.
-The CODE 1 stub at offset 6772 uses the auto-pop form of Pack3.
-The selector 4 entry at 6774 corresponds to SFPGetFile. Confirm the
-live selector and callback arguments on Q800 before implementing it.
-The interactive file dialog must resolve guest filenames against the
-same private UNIX tree the eventual command reads. Keep real account
-data and host paths out of that tree. Current tests use stdin.
+## H3 — Files to search
+
+[Picker](http://devel.home.arpa:8313/cmdo-files.png) ·
+[Command preview](http://devel.home.arpa:8313/cmdo-selected.png)
+
+On the isolated Q800 snapshot, grep item 19 opened dialog 4000.
+The CODE 1 stub at offset 6772 executed ADEA with the return address
+on top of the selector word 4 (SFPGetFile). The frame is 38 bytes.
+The modal filter, hook and file filter were A5+1450, A5+1442 and
+A5+1458. The reply pointer was A5−3982. The observer now resumes
+at the stacked return address. With /tmp/lines containing alpha and
+beta on separate lines, Add and Done gave the command
+`grep et /tmp/lines`, matching beta and exiting zero.
+
+The important state was outside SFReply. CODE 4's hook built a linked
+list at A5−4222. Each 22-byte record contains a parent ID, volume,
+Pascal leaf, two independent C string pointers and next pointer at +18.
+The observed path strings were both /tmp/lines. The application frees
+all four objects separately. Executor calls the guest's C allocator via
+its A5+666 jump-table slot, saving registers and retrying across normal
+CPU slices. A private return trap checks stack cleanup. The original
+guest command builder handles quoting and execution.
+
+This is a compatibility adapter for the measured Commando layout.
+It checks the selector, resource ID and hook slots and recreates the
+hook's result. It does not run arbitrary Standard File hooks. The
+original DITL supplies the window items. Executor implements browsing
+and selection with ROMlib controls, Up and Root, keyboard navigation,
+typeahead, Add, Remove, Done and Cancel. The picker and getdirentries
+use FileTree::children, including empty guest directories. A path can
+only be selected from the session file map. There is no host file
+picker or host path lookup. The current SFReply uses a provisional
+working directory and TEXT type. It limits names to 63 bytes and paths
+to 255 bytes. File filters, aliases, other selectors and volumes remain
+open. Verify before generalizing to another Commando build.
+
+Run the desktop replay with AUX_COMMAND=grep AUX_FILES=1. It imports
+one file and checks the guest open, five-byte write and zero exits.
+Chromium creates both files using the original shell, closes stdin,
+cancels and reopens the picker, tests removing and adding files, and
+checks exact output. Selecting /tmp/lines and /tmp/two words produced
+
+```text
+grep et /tmp/lines '/tmp/two words'
+/tmp/lines:beta
+/tmp/two words:zeta
+```
+
+The Q800 reference covers single selection. Multiple selection and
+cancellation are Executor tests. The disposable reference VM is stopped.

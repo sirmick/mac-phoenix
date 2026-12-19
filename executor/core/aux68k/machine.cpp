@@ -377,7 +377,7 @@ void Machine::exitToShell(uint32_t handler)
 }
 
 void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitManager initManager, Runtime::Toolbox call,
-                      const Files &files, int pid, bool trace)
+                      FileTree &tree, int pid, bool trace)
 {
     auto sp = core->reg(A7);
     auto pc = mem.read32(sp + 2);
@@ -561,8 +561,8 @@ void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitManager initMana
     else
     {
         if (startupTrap(op, pc, pid, trace)) return;
-        if (windowsReady && (resourceTrap(op, files, allocatePtr, initManager, trace) ||
-                             (call && call(*this, op, allocatePtr, trace)) ||
+        if (windowsReady && (resourceTrap(op, tree.fs, allocatePtr, initManager, trace) ||
+                             (call && call(*this, op, allocatePtr, trace, tree)) ||
                              graphicsTrap(op, allocatePtr, initManager, trace))) return;
         char message[80];
         snprintf(message, sizeof message, "unsupported Toolbox trap %04x at %08x D0=%08x A0=%08x",

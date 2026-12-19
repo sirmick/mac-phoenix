@@ -16,10 +16,9 @@ Qt and browser WASM together. Use ordinary document associations for COFF
 and scripts. No custom Finder, new Commando interpreter or Apple kernel
 port is required to start. Persistent volume format is still undecided.
 
-**Resume with the Standard File package.** [grep](AUX-Hybrid.md#h3--grep)
-executes from the original Commando dialog on both targets with stdin.
-Files to search reaches ADEA. Trace the selector, hooks and pathname
-translation with a disposable Q800 file. CommandShell remains at
+**Resume with popup tracking.** [Files to search](AUX-Hybrid.md#h3--files-to-search)
+now bridges Commando's DITL 4000 to the private session tree. Verify
+CDEF 257 and command redirection next. CommandShell remains at
 CommToolboxDispatch. See the [milestone retro](AUX-Retro.md).
 Keep the live demo separate from disposable test instances.
 Review [deferred work](#deferred-work) and refresh the [API coverage report](AUX-Coverage.md) at each milestone.
@@ -56,7 +55,7 @@ manifest and the measured UI and shared memory sequence.
 The original cmdo, Commando, sh and ls passed default execution and
 keyboard cancellation on both targets. The checkbox and preview work
 on both. Chromium also passed a radio selection, Run, mouse Cancel and
-release outside a button. The second definition, grep, passed with stdin. Interactive file selection is open.
+release outside a button. The second definition, grep, passed with stdin. Single and multiple file selection work for the measured grep dialog.
 
 * Trace how cmdo obtains its MPST/MPS resource file and the script.
   Supply only accessed resources first. Compare ls options, help, file

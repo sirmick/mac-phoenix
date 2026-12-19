@@ -8,6 +8,7 @@ namespace aux68k
 {
 
 class Machine;
+struct FileTree;
 
 // One isolated session. Guest paths refer only to files supplied here.
 class Runtime
@@ -28,8 +29,8 @@ class Runtime
     // Value snapshots only. No ROMlib address crosses into UNIX memory.
     using InitManager = bool (*)(uint16_t op, uint8_t (&data)[qdSize]);
     // Keep the standalone UNIX runtime independent of the full Macintosh UI.
-    using Toolbox = bool (*)(Machine &, uint16_t, NewPtr, bool);
-    static bool macToolbox(Machine &, uint16_t, NewPtr, bool);
+    using Toolbox = bool (*)(Machine &, uint16_t, NewPtr, bool, FileTree &);
+    static bool macToolbox(Machine &, uint16_t, NewPtr, bool, FileTree &);
     explicit Runtime(NewPtr allocate = nullptr, Sample sample = nullptr,
                      InitManager initManager = nullptr, Toolbox toolbox = nullptr);
     // When nonempty, advance the job in its own Mac process at event boundaries.

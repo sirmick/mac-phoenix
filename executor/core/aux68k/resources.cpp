@@ -188,11 +188,11 @@ int Machine::resizeHandle(uint32_t h, uint32_t size, Runtime::NewPtr allocatePtr
     return 0;
 }
 
-uint32_t Machine::loadDefinition(uint16_t id, Runtime::NewPtr alloc)
+uint32_t Machine::loadResource(uint32_t type, uint16_t id, Runtime::NewPtr alloc)
 {
     for (auto it = resourceFiles.rbegin(); it != resourceFiles.rend(); ++it)
     {
-        auto code = resource(it->second, 0x43444546, id); // CDEF
+        auto code = resource(it->second, type, id);
         if (!code.empty()) return copyHandle(alloc, code.data(), code.size(), 4);
     }
     return 0;

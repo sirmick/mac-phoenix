@@ -8,6 +8,8 @@ pairs=${4:-1}
 jobs=$((2 * pairs))
 command=${AUX_COMMAND:-ls}
 [[ $command == ls || $command == grep ]] || exit 2
+pick=${AUX_FILES:-0}
+[[ $pick == 0 || ($pick == 1 && $command == grep) ]] || exit 2
 option=${AUX_ALL:-0}
 [[ $command == ls || $option == 0 ]] || exit 2
 [[ $option == 0 || $option == 1 ]] || exit 2
@@ -22,6 +24,10 @@ for name in "bin/$command" bin/sh shlib/{libc1_s,libmac1_s} mac/bin/{cmdo,%cmdo,
     [[ -f "$root/$name" ]] || { echo "Missing fixture $name" >&2; exit 1; }
     args+=(--request "aux-load /$name $root/$name")
 done
+if ((pick)); then
+    printf 'alpha\nbeta\n' >"$work/lines"
+    args+=(--request "aux-load /tmp/lines $work/lines")
+fi
 for ((i=0; i<pairs; ++i)); do
     args+=(--request 'aux-exec /mac/bin/CommandShell' --request app)
     args+=(--request $'aux-exec /mac/bin/cmdo\n'"$command")
@@ -34,8 +40,16 @@ for ((i=0; i<pairs; ++i)); do
         if [[ $command == grep ]]; then
             # Same pattern and stdin as the reference. The ADB messages
             # enter the live text field and trigger the preview callbacks.
-            args+=(--request $'aux-input alpha\nbeta\n' --request aux-eof
-                   --request 'aux-key 0e65' --request aux-poll --request 'aux-key 1174' --request aux-poll)
+            if ((!pick)); then args+=(--request $'aux-input alpha\nbeta\n'); fi
+            args+=(--request aux-eof --request 'aux-key 0e65' --request aux-poll --request 'aux-key 1174' --request aux-poll)
+            if ((pick)); then
+                # Files to search, type tmp, Open, Add, Done.
+                for event in 'aux-click 185 182' 'aux-key 1174' 'aux-key 2e6d' 'aux-key 2370' \
+                             'aux-click 437 322' 'aux-click 437 322' 'aux-click 437 219'; do
+                    args+=(--request "$event")
+                    for ((turn=0; turn<5; ++turn)); do args+=(--request aux-poll); done
+                done
+            fi
         elif ((option)); then
             args+=(--request 'aux-click 107 221' --request aux-poll --request aux-poll)
         fi
@@ -49,8 +63,8 @@ if grep -Eq '\[Executor\] fatal:|syn68k: illegal instruction' "$work/log"; then
     grep -A18 -E '\[Executor\] fatal:|syn68k: illegal instruction' "$work/log"
     exit 1
 fi
-grep -E 'trap(0|15) #|^  (bridge|path|unsupported|47e|InitGraf|manager|MenuKey|OpenPort|TENew|First control|EqualString|PtrToHand|callback|TESetText|DialogSelect|NewDialog|ShowWindow|UpdateDialog|WNE|ExitToShell|GetMenuBar|OpenResFile|Get1Resource|InitZone|LoadSeg|PBGetWDInfo|PBOpenWD|UI_ATTACHLAYER|AUXDispatch|OSDispatch|EventAvail)|request aux-|^ls:' "$work/log"
-[[ $(grep -c 'request aux-load .*: true$' "$work/log") == 10 ]]
+grep -E 'trap(0|15) #|^  (bridge|path|unsupported|47e|InitGraf|manager|MenuKey|OpenPort|TENew|First control|EqualString|PtrToHand|callback|TESetText|DialogSelect|NewDialog|ShowWindow|UpdateDialog|WNE|Pack3|ExitToShell|GetMenuBar|OpenResFile|Get1Resource|InitZone|LoadSeg|PBGetWDInfo|PBOpenWD|UI_ATTACHLAYER|AUXDispatch|OSDispatch|EventAvail)|request aux-|^ls:' "$work/log"
+[[ $(grep -c 'request aux-load .*: true$' "$work/log") == "$((10 + pick))" ]]
 grep -Fxq '  path /mac/bin/%cmdo' "$work/log"
 grep -Fxq '  path /mac/bin/%CommandShell' "$work/log"
 [[ $(grep -Ec '^  47e08352 NewPtr\(52\) -> [0-9a-f]{8} MemErr=0$' "$work/log") == "$jobs" ]]
@@ -131,6 +145,10 @@ if [[ $key == return ]]; then
     grep -Fq 'bridge a916 0 returned' "$work/log"
     grep -Fxq '  path /bin/sh' "$work/log"
     if [[ $command == grep ]]; then
+        if ((pick)); then
+            grep -Fq 'Pack3 files=1 ' "$work/log"
+            grep -Fxq '  path /tmp/lines' "$work/log"
+        fi
         grep -Eq '^2 .* trap0 #4 00000001 [0-9a-f]+ 00000005$' "$work/log"
     fi
     grep -Fxq "  path /bin/$command" "$work/log"

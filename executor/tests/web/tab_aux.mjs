@@ -44,11 +44,11 @@ try {
             assert(await drawn(name + ' Options'));
         }
 
+        const box = await screen.boundingBox();
+        const point = (x, y) => [box.x + box.width * x / 640, box.y + box.height * y / 480];
+        const click = (x, y) => page.mouse.click(...point(x, y), { delay: 100 });
         async function dialog(key, option = '') {
             await startDialog('ls');
-            const box = await screen.boundingBox();
-            const point = (x, y) => [box.x + box.width * x / 640, box.y + box.height * y / 480];
-            const click = (x, y) => page.mouse.click(...point(x, y), { delay: 100 });
             if (option) {
                 if (option === '-a') await click(107, 221); // List all files
                 else await click(335, 170); // Long format
@@ -126,6 +126,53 @@ try {
                 assert.deepEqual(await finish('grep ' + pattern), {
                     status: match ? 0 : 1, output: 'grep ' + pattern + '\n' + (match ? 'beta\n' : ''), error: ''
                 });
+            }
+            // Make files through the original UNIX shell. The picker only
+            // sees the guest tree. No stdin is supplied to these grep jobs.
+            const setup = "echo alpha >/tmp/lines; echo beta >>/tmp/lines; echo zeta >'/tmp/two words'";
+            assert.equal((await request(page, 'aux-shell', setup)).status, 0);
+            for (const multi of [false, true]) {
+                await startDialog('grep');
+                await request(page, 'aux-eof');
+                await page.keyboard.type('et', { delay: 90 });
+                await click(185, 182); // Files to search
+                assert(await drawn('Selected files'));
+                if (!multi) {
+                    await click(438, 243); // Cancel the chooser only
+                    await page.waitForTimeout(200);
+                    assert.equal(await request(page, 'app'), 'cmdo');
+                    await click(185, 182);
+                }
+                await page.keyboard.type('tmp', { delay: 80 });
+                await click(438, 322); // Open
+                assert(await drawn('/tmp/'));
+                await click(438, 322); // Add lines
+                assert(await drawn('/tmp/lines'));
+                if (multi) {
+                    await click(437, 347); // Remove the first choice, then restore it
+                    await click(438, 322);
+                    await click(192, 136);
+                    await click(438, 322);
+                    assert(await drawn('/tmp/two words'));
+                }
+                if (process.env.SHOTS)
+                    await screen.screenshot({ path: path.join(process.env.SHOTS, 'cmdo-files.png') });
+                await click(438, 219); // Done
+                await page.waitForTimeout(400);
+                if (process.env.SHOTS)
+                    await screen.screenshot({ path: path.join(process.env.SHOTS, 'cmdo-selected.png') });
+                if (!multi) {
+                    await click(185, 182); // Cancel must preserve the accepted list
+                    await page.waitForTimeout(200);
+                    await click(438, 243);
+                    await page.waitForTimeout(200);
+                }
+                await page.keyboard.press('Enter');
+                const result = await finish('grep files');
+                assert.equal(result.status, 0, result.error);
+                if (multi) assert.equal(result.output,
+                    "grep et /tmp/lines '/tmp/two words'\n/tmp/lines:beta\n/tmp/two words:zeta\n");
+                else assert.equal(result.output, 'grep et /tmp/lines\nbeta\n');
             }
         }
         // Apple's ls -l resolves uid and gid through these guest files.

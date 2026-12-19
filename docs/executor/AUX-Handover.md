@@ -1,14 +1,17 @@
-# A/UX on Executor • handover after Commando grep
+# A/UX on Executor • handover after Commando file selection
 
-**Resume with Standard File in H3.** Work on `wash/aux311` in
+**Resume with CDEF 257 popup tracking.** Work on `wash/aux311` in
 `~/src/mac-phoenix-wt/aux311`. Topic branch on origin. No main merge. The product is
 Executor with stock Finder on Qt and WASM, using a separate 68040 for
 UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
 
-* [Live coverage](http://devel.home.arpa:8313/) shows 153/156 reference
-  entries reached, including 124/124 Toolbox words. **Generated Pascal**
-  lists 83 adapters. The candidate inventory stands at 205/1,305.
+* [Live coverage](http://devel.home.arpa:8313/) shows 154/157 reference
+  entries reached, including 125/125 Toolbox words. **Generated Pascal**
+  lists 83 adapters. The candidate inventory stands at 206/1,306.
   [Counting rules](AUX-Coverage.md).
+* [Files to search](AUX-Hybrid.md#h3--files-to-search) uses the private
+  UNIX tree. Qt runs grep on a selected file. Chromium also covers
+  cancellation, removal, multiple files, quoting and Finder return.
 * [grep with stdin](AUX-Hybrid.md#h3--grep) and [milestone retro](AUX-Retro.md).
   The original grep dialog accepts edits, executes and handles no matches.
 * [Mouse and callbacks](AUX-Hybrid.md#h3--mouse-and-callbacks).
@@ -47,12 +50,11 @@ UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
 
 ## Next batch
 
-Click Files to search on Q800 with a known file in /tmp. Inspect the
-ADEA auto-pop Pack3 selector, dialog hook, filter, reply and resulting
-argv. Qt reaches the trap after loading DLOG 4000. Determine the
-smallest part of Standard File that can share the UNIX runtime's tree.
-Keep the original control logic on the UNIX CPU. Popup tracking and
-secondary options dialogs still need work. The three missing reference
+Trace the Output and Error popups on Q800 and compare the resulting
+redirection in the shell. CDEF 257 draws but tracking is incomplete.
+Keep the Pack3 bridge scoped to 4000 until a trace establishes another
+layout. Its multi-file list is specific to this guest. Verify a second
+dialog family before widening it. The three missing reference
 calls are getdomainname, _gettimeofday and TCGETA. They did not prevent
 the default ls command from running.
 Keep CommandShell as a second consumer at A08B. The intermittent
@@ -82,7 +84,7 @@ Finder fault at 00004d76 remains open.
 ## Restart and verification
 
 Local inputs already exist under `build/auxdisk`. Use `trace/option.log`
-and `trace/grep.log` with `build/ls-all-qt.log` and `build/grep-qt.log`
+`trace/grep.log` and `trace/picker.log` with the Qt logs in AUX-Coverage.md
 for the current pairs and `gh/` for the four archived
 source inputs. The ROM, disk, traces and extracted binaries stay private.
 The isolated GDB VM was stopped. Leave the user-facing QEMU and Terminal
@@ -96,6 +98,7 @@ ninja -C build -j8 executor-desktop executor_aux_tests executor_tests
 ctest --test-dir build -j3 -R '^executor\.(Aux68k\..*|QuickDraw\..*|Dialogs\..*|desktop\.(aux_dialog|aux311|finder|apple761))$' --output-on-failure
 AUX_ALL=1 executor/tests/desktop_hybrid.sh build/executor-desktop build/auxdisk/trace/h3 ~/storage/web-library/boot-7.6.1.img
 AUX_COMMAND=grep executor/tests/desktop_hybrid.sh build/executor-desktop build/auxdisk/trace/h3 ~/storage/web-library/boot-7.6.1.img
+AUX_COMMAND=grep AUX_FILES=1 executor/tests/desktop_hybrid.sh build/executor-desktop build/auxdisk/trace/h3 ~/storage/web-library/boot-7.6.1.img
 ninja -C build-wasm -j8 executor-web-page executor_aux_tests executor_tests
 python3 -B tools/macdecode/test_aux_coverage.py
 ```

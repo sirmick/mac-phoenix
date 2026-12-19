@@ -156,9 +156,20 @@ def observe():
             after_line = True
             # LoadSeg retries the jump-table entry after patching it.
             resume = addr - 4 if op == b'\xa9\xf0' else addr + 2
+            if op.hex() == 'adea':  # Pack3 auto-pops the glue's return address
+                args = user(usp, 38)
+                resume = int.from_bytes(args[:4], 'big')
+                reply = int.from_bytes(args[12:16], 'big')
+                report(f'  Pack3 frame={args.hex()}')
             line_return = watch(resume)
             continue
         elif pc == resume:
+            if op.hex() == 'adea' and args[4:6] == bytes.fromhex('0004'):
+                report(f'  SFReply={user(reply, 74).hex()}')
+                if args[10:12] == bytes.fromhex('0fa0'):
+                    head = int.from_bytes(user(reply - 240, 4), 'big')
+                    if head:
+                        report(f'  first FileRec={user(head, 22).hex()}')
             report(f'aline return {pc:08x} D0={reg("d0"):08x} A0={reg("a0"):08x} USP={usp:08x}')
             report(f'  SR={reg("ps"):04x} stack={user(usp, 12).hex()}')
             if op == b'\xab\xf9':

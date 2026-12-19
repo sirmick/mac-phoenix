@@ -7,13 +7,13 @@ row for its sources, aliases, Qt hits, Q800 PC, matching CFM-68K exports
 and limitations. Filter by family, search a wrapper name, or export the
 filtered list as CSV. **Generated Pascal** lists the 83 adapters,
 including 65 whose trap words Qt reached on cmdo. **New in grep**
-shows the 12 reference entries added by the second definition.
+shows the 13 entries added by grep with stdin and selected files.
 
 ## Combined ls -a and grep et runs
 
 | Family | Routed / inventory | Routed / Q800 union |
 |---|---:|---:|
-| Toolbox trap words | 150 / 859 | 124 / 124 |
+| Toolbox trap words | 151 / 860 | 125 / 125 |
 | AUXDispatch | 2 / 61 | 2 / 2 |
 | OSDispatch | 2 / 80 | 2 / 2 |
 | HFSDispatch sync | 2 / 47 | 2 / 2 |
@@ -21,19 +21,21 @@ shows the 12 reference entries added by the second definition.
 | UNIX syscall slots | 44 / 148 | 18 / 20 |
 | uinter0 | 5 / 67 | 5 / 5 |
 | Other observed ioctl requests | 0 / 1 | 0 / 1 |
-| **Total** | **205 / 1,305 (15.7%)** | **153 / 156 (98.1%)** |
+| **Total** | **206 / 1,306 (15.8%)** | **154 / 157 (98.1%)** |
 
 On the individual Q800 workloads, Qt reached 141/144 entries with
 routes for ls -a and 148/151 for grep et. Combining the runs counts
 each API once and sums the hits. The first PC is the first occurrence
 in trace order. Check Sources in a row for the individual runs. Each
-Qt log also includes CommandShell, so its startup is counted twice.
+Qt log also includes CommandShell, so its startup is counted three times.
 
 The first ls run covered 129 entries. The checkbox and nested drawing
 trace brought it to 144. The grep run added 12 entries, including
-TEKey, clipping and text drawing. Both runs lack routes for
+TEKey, clipping and text drawing. Selecting /tmp/lines added the
+auto-pop ADEA form of Pack3. It counts as one trap word even though
+only Commando selector 4 and DITL 4000 are supported. All runs lack routes for
 getdomainname (#100), _gettimeofday (#136) and TCGETA (40125401).
-Both completed despite these gaps. Qt also recorded
+All completed despite these gaps. Qt also recorded
 fork, wait, utssys and sigblock outside the Q800 census.
 The observer filters by address space and code address, so syscall
 counts across exec and child processes are not directly comparable.
@@ -96,7 +98,10 @@ command with `AUX_CENSUS=1 AUX_NESTED=1` and redirect output to
 preview before pressing Return. For the second trace run
 `/mac/bin/cmdo grep </tmp/lines` with alpha and beta on separate lines,
 type et and press Return. Save this trace as `$d/trace/grep.log`.
-The reference command labels come from the pinned argv traces.
+For the third run, use the same file and start `/mac/bin/cmdo grep`.
+Type et, open Files to search, select /tmp/lines, click Add and Done
+and press Return. Capture the run with AUX_CENSUS=1 in
+`$d/trace/picker.log`. The reference command labels come from the pinned argv traces.
 Check the listing or match and exit before
 generating the report. The usual diagnostic mode cuts off after 500
 A-lines. The census requires ExitToShell, /bin/sh and exit zero.
@@ -113,10 +118,13 @@ AUX_ALL=1 executor/tests/desktop_hybrid.sh build/executor-desktop "$d/trace/h3" 
   ~/storage/web-library/boot-7.6.1.img >build/ls-all-qt.log
 AUX_COMMAND=grep executor/tests/desktop_hybrid.sh build/executor-desktop "$d/trace/h3" \
   ~/storage/web-library/boot-7.6.1.img >build/grep-qt.log
+AUX_COMMAND=grep AUX_FILES=1 executor/tests/desktop_hybrid.sh build/executor-desktop "$d/trace/h3" \
+  ~/storage/web-library/boot-7.6.1.img >build/picker-qt.log
 python3 -B tools/macdecode/libraries.py --aux \
   --raw "$d/original.raw" --system71 "$d/gh" \
   --qemu "$d/trace/option.log" --qt build/ls-all-qt.log \
-  --qemu "$d/trace/grep.log" --qt build/grep-qt.log
+  --qemu "$d/trace/grep.log" --qt build/grep-qt.log \
+  --qemu "$d/trace/picker.log" --qt build/picker-qt.log
 python3 -B tools/macdecode/test_aux_coverage.py
 ```
 

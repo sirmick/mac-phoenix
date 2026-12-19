@@ -1,6 +1,7 @@
 // COFF and ROMlib have separate address spaces. The generated Pascal
 // adapters pass scalars, checked copies and objects from this process only.
 #include "machine.h"
+#include "picker.h"
 #include <ControlMgr.h>
 #include <DialogMgr.h>
 #include <DeskMgr.h>
@@ -118,6 +119,11 @@ struct Machine::Bridge
         Str255 s{};
         if (storage || visible || behind != UINT32_MAX || proc != 1 || !read(bounds, r) ||
             !read(title, s) || !m.handles.count(list) || m.pinned.count(list) || dialogs.size() >= 8) return false;
+        return openDialog(r, s, goAway, ref, list, dp);
+    }
+
+    bool openDialog(const Rect &r, ConstStringPtr s, bool goAway, int32_t ref, uint32_t list, uint32_t &dp)
+    {
         auto base = m.handles.at(list), size = m.handleSizes.at(list);
         if (size < 2 || size > 32768 || !m.valid(base, size) || m.mem.read32(list) != base) return false;
         unsigned count = m.mem.read16(base) + 1u;
@@ -141,7 +147,7 @@ struct Machine::Bridge
         auto copy = NewHandleClear(size + 2);
         if (!copy) return false;
         read(base, *copy, size);
-        auto ptr = C_NewDialog(nullptr, &r, s, false, proc, reinterpret_cast<WindowPtr>(-1),
+        auto ptr = C_NewDialog(nullptr, &r, s, false, 1, reinterpret_cast<WindowPtr>(-1),
                                goAway, ref, copy);
         if (!ptr) { DisposeHandle(copy); return false; }
         auto &d = dialogs[dp];
@@ -201,7 +207,7 @@ struct Machine::Bridge
                         int(type), m.mem.read8(data + 40), int16_t(m.mem.read16(data + 18)));
             }
         }
-        if (trace) fprintf(stderr, "  NewDialog items=%u bytes=%u dp=%08x visible=%d\n", count, pos, dp, visible);
+        if (trace) fprintf(stderr, "  NewDialog items=%u bytes=%u dp=%08x visible=%d\n", count, pos, dp, 0);
         return true;
     }
 
@@ -396,6 +402,18 @@ struct Machine::Bridge
     std::map<uint16_t, uint32_t> definitions;
     std::map<uint32_t, uint16_t> variants;
 
+    void saveRegisters(uint32_t sp)
+    {
+        resumeSR = m.mem.read16(sp);
+        for (int i = 0; i < cpu::m68k::A7; ++i) registers[i] = m.core->reg(i);
+    }
+
+    void restoreRegisters(uint32_t sp)
+    {
+        for (int i = 0; i < cpu::m68k::A7; ++i) m.core->set_reg(i, registers[i]);
+        m.mem.write16(sp, resumeSR);
+    }
+
     bool nextCallback()
     {
         auto sp = m.core->reg(A7);
@@ -403,15 +421,13 @@ struct Machine::Bridge
         {
             resumeSP = m.core->reg(USP);
             resumePC = m.mem.read32(sp + 2);
-            resumeSR = m.mem.read16(sp);
-            for (int i = 0; i < cpu::m68k::A7; ++i) registers[i] = m.core->reg(i);
+            saveRegisters(sp);
         }
         else
         {
             auto expected = resumeSP - (draws[nextDraw - 1].definition ? 4 : 0);
             if (m.core->reg(USP) != expected) return false;
-            for (int i = 0; i < cpu::m68k::A7; ++i) m.core->set_reg(i, registers[i]);
-            m.mem.write16(sp, resumeSR);
+            restoreRegisters(sp);
         }
         if (nextDraw == draws.size())
         {
@@ -694,7 +710,7 @@ struct Machine::Bridge
             auto &definition = definitions[proc >> 4];
             if (!definition)
             {
-                definition = m.loadDefinition(proc >> 4, alloc);
+                definition = m.loadResource(0x43444546, proc >> 4, alloc); // CDEF
                 if (!definition) return false;
                 m.pinned.insert(definition);
             }
@@ -843,10 +859,149 @@ struct Machine::Bridge
         return true;
     }
 
+    Picker picker;
+
+    // Commando CODE 4's getManyFiles hook maintains a linked FileRec list
+    // alongside SFReply. Its free routine expects its own malloc headers.
+    // Call the guest's allocator via the jump table for each owned object.
+    bool allocateSelection(FileTree &tree)
+    {
+        auto sp = m.core->reg(A7);
+        if (picker.allocating)
+        {
+            if (m.core->reg(USP) != resumeSP - 4) return false;
+            auto ptr = m.core->reg(cpu::m68k::D0);
+            if (!ptr) return false;
+            picker.pointers.push_back(ptr);
+            restoreRegisters(sp);
+        }
+        else
+        {
+            picker.allocating = true;
+            resumeSP = m.core->reg(USP);
+            saveRegisters(sp);
+        }
+        auto a5 = m.core->reg(cpu::m68k::A5);
+        auto count = picker.pointers.size();
+        if (count < 4 * picker.selected.size())
+        {
+            auto &path = picker.selected[count / 4];
+            unsigned size = count % 4 == 0 ? 22 : path.size() + 1;
+            m.mem.write16(returnPC + 2, callbackReturn);
+            m.mem.write32(resumeSP - 8, returnPC + 2);
+            m.mem.write32(resumeSP - 4, size);
+            m.core->set_reg(USP, resumeSP - 8);
+            m.mem.write32(sp + 2, a5 + 0x29a);
+            m.trap = -1;
+            return true;
+        }
+        auto &ptr = picker.pointers;
+        uint32_t tail = a5 - 4222;
+        for (size_t i = 0; i < picker.selected.size(); ++i)
+        {
+            auto &path = picker.selected[i];
+            auto name = path.substr(path.rfind('/') + 1);
+            auto node = ptr[4 * i], leaf = ptr[4 * i + 1];
+            auto absolute = ptr[4 * i + 2], display = ptr[4 * i + 3];
+            if (!m.valid(node, 22) || !m.valid(leaf, name.size() + 1) ||
+                !m.valid(absolute, path.size() + 1) || !m.valid(display, path.size() + 1)) return false;
+            m.mem.write8(leaf, name.size());
+            write(leaf + 1, name.data(), name.size());
+            write(absolute, path.c_str(), path.size() + 1);
+            write(display, path.c_str(), path.size() + 1);
+            auto dir = path.substr(0, path.rfind('/'));
+            m.mem.write32(node, dir.empty() ? 2 : tree.ino(dir));
+            m.mem.write16(node + 4, -1);
+            m.mem.write32(node + 6, leaf);
+            m.mem.write32(node + 10, absolute);
+            m.mem.write32(node + 14, display);
+            m.mem.write32(tail, node);
+            tail = node + 18;
+        }
+        m.mem.write32(tail, 0);
+        m.mem.write32(a5 - 4100, tail);
+        const auto &last = picker.selected.back();
+        auto name = last.substr(last.rfind('/') + 1);
+        auto reply = a5 - 3982;
+        m.mem.write8(reply, 1);
+        m.mem.write32(reply + 2, 0x54455854);
+        m.mem.write16(reply + 6, rootWD);
+        m.mem.write8(reply + 10, name.size());
+        write(reply + 11, name.data(), name.size());
+        return finishPicker();
+    }
+
+    bool finishPicker()
+    {
+        auto usp = m.core->reg(USP);
+        if (picker.allocating) usp = resumeSP;
+        auto target = m.mem.read32(usp);
+        if (trace) fprintf(stderr, "  Pack3 files=%zu return=%08x\n", picker.pointers.size() / 4, target);
+        picker = {};
+        m.mem.write32(m.core->reg(A7) + 2, target);
+        m.core->set_reg(USP, usp + 38); // auto-pop return, selector and SFPGetFile args
+        m.trap = -1;
+        return true;
+    }
+
+    bool pickFiles(FileTree &tree)
+    {
+        auto usp = m.core->reg(USP), a5 = m.core->reg(cpu::m68k::A5);
+        if (!picker.dialog)
+        {
+            // Restrict private layout assumptions to the measured Commando
+            // dialog and its three hook slots. Other Pack3 calls stay visible.
+            if (picker.allocating || !ROMlib_process_is_front() || !m.valid(usp - 8, 46) || !m.valid(a5 - 4222, 4222 + 1464) || updating ||
+                m.mem.read16(usp + 4) != 4 || m.mem.read16(usp + 10) != 4000 ||
+                m.mem.read16(usp + 24) != 0xffff ||
+                m.mem.read32(usp + 6) != a5 + 1450 || m.mem.read32(usp + 12) != a5 - 3982 ||
+                m.mem.read32(usp + 16) != a5 + 1442 || m.mem.read32(usp + 26) != a5 + 1458 ||
+                !m.valid(m.mem.read32(usp), 2)) return false;
+            // Reopen with the previous list from the caller's FileRec**.
+            auto owner = m.mem.read32(a5 - 4096);
+            if (!m.valid(owner, 4)) return false;
+            for (auto node = m.mem.read32(owner); node; node = m.mem.read32(node + 18))
+            {
+                if (!m.valid(node, 22) || picker.selected.size() >= 128) return false;
+                auto path = m.mem.read32(node + 10);
+                std::string name;
+                while (name.size() < 256 && m.valid(path, 1) && m.mem.read8(path))
+                    name += char(m.mem.read8(path++));
+                if (!tree.fs.count(name) || name.size() > 255) return false;
+                picker.selected.push_back(name);
+            }
+            auto list = m.loadResource(0x4449544c, 4000, alloc);
+            if (!list) return false;
+            auto pos = point(m.mem.read32(usp + 34));
+            Rect bounds{};
+            C_SetRect(&bounds, pos.h, pos.v, pos.h + 352, pos.v + 298);
+            Str255 title{};
+            if (!openDialog(bounds, title, false, 0, list, picker.dialog) ||
+                dialogs.at(picker.dialog).items.size() != 18 ||
+                !picker.setup(dialogs.at(picker.dialog).ptr, tree)) return false;
+            if (trace) fprintf(stderr, "  Pack3 SFPGetFile dialog=4000 origin=%d,%d\n", pos.h, pos.v);
+        }
+        auto result = picker.poll(dialogs.at(picker.dialog).ptr, tree);
+        if (result == Picker::wait)
+        {
+            m.yield = true;
+            return true;
+        }
+        if (!doDisposeDialog(picker.dialog)) return false;
+        picker.dialog = 0;
+        for (int i = 0; i < 74; ++i) m.mem.write8(a5 - 3982 + i, 0);
+        m.mem.write32(a5 - 4222, 0);
+        if (result == Picker::cancel) return finishPicker();
+        return allocateSelection(tree);
+    }
+
     bool retry = false;
 
-    bool dispatch(uint16_t op)
+    bool dispatch(uint16_t op, FileTree &tree)
     {
+        if (op == 0xadea) return pickFiles(tree);
+        if (op == callbackReturn && m.mem.read32(m.core->reg(A7) + 2) == returnPC + 2 && picker.allocating)
+            return allocateSelection(tree);
         if (op == callbackReturn && m.mem.read32(m.core->reg(A7) + 2) == returnPC && nextDraw)
             return nextCallback();
         retry = false;
@@ -891,10 +1046,10 @@ struct Machine::Bridge
     }
 };
 
-bool Runtime::macToolbox(Machine &m, uint16_t op, NewPtr alloc, bool trace)
+bool Runtime::macToolbox(Machine &m, uint16_t op, NewPtr alloc, bool trace, FileTree &tree)
 {
     if (!process_is_coff()) return false;
     if (!m.bridge) m.bridge = std::make_shared<Machine::Bridge>(m, alloc, trace);
-    return m.bridge->dispatch(op);
+    return m.bridge->dispatch(op, tree);
 }
 } // namespace aux68k

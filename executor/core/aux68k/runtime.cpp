@@ -146,7 +146,23 @@ bool stringsAt(Machine &m, uint32_t address, Args &out)
 }
 } // namespace
 
-struct Runtime::State
+std::set<std::string> FileTree::children(const std::string &name) const
+{
+    std::string prefix = name == "/" ? "/" : name + "/";
+    std::set<std::string> children;
+    for (const auto &dir : directories)
+        if (dir != name && dir.compare(0, prefix.size(), prefix) == 0)
+            children.insert(dir.substr(prefix.size(), dir.find('/', prefix.size()) - prefix.size()));
+    for (auto &[key, contents] : fs)
+    {
+        if (key.compare(0, prefix.size(), prefix)) continue;
+        auto leaf = key.substr(prefix.size());
+        children.insert(leaf.substr(0, leaf.find('/')));
+    }
+    return children;
+}
+
+struct Runtime::State : FileTree
 {
     Runtime::NewPtr allocatePtr;
     Runtime::Sample sample;
@@ -154,31 +170,12 @@ struct Runtime::State
     Runtime::Toolbox toolbox;
     std::string coffName;
     const bool trace = std::getenv("EXECUTOR_AUX_TRACE") != nullptr;
-    Files fs;
     // The front process owns this invocation. Children are reaped by wait,
     // and the entire job is discarded on exit of the front process.
     std::list<Process> tasks;
     int nextPid = 1;
     std::string in, out, error;
     bool eof = false;
-
-    bool isDir(const std::string &path) const
-    {
-        if (directories.count(path)) return true;
-        auto it = fs.lower_bound(path + "/");
-        return it != fs.end() && it->first.compare(0, path.size() + 1, path + "/") == 0;
-    }
-
-    std::set<std::string> directories{"/", "/tmp", "/dev"};
-    std::map<std::string, unsigned> numbers;
-    unsigned nextIno = 4; // 1..3 reserved for the console
-
-    unsigned ino(const std::string &name)
-    {
-        auto [it, inserted] = numbers.emplace(name, nextIno);
-        if (inserted) ++nextIno;
-        return it->second;
-    }
 
     // A/UX getdirentries uses BSD variable-length records and 512-byte blocks.
     std::string directoryData(const std::string &name)
@@ -208,19 +205,7 @@ struct Runtime::State
         };
         entry(".");
         entry("..");
-        std::string prefix = name == "/" ? "/" : name + "/";
-        std::set<std::string> children;
-        for (const auto &dir : directories)
-            if (dir != name && dir.compare(0, prefix.size(), prefix) == 0)
-                children.insert(dir.substr(prefix.size(), dir.find('/', prefix.size()) - prefix.size()));
-        for (auto &[key, contents] : fs)
-        {
-            if (key.compare(0, prefix.size(), prefix)) continue;
-            auto leaf = key.substr(prefix.size());
-            children.insert(leaf.substr(0, leaf.find('/')));
-        }
-        for (auto &leaf : children)
-            entry(leaf);
+        for (const auto &leaf : children(name)) entry(leaf);
         finish();
         return result;
     }
@@ -768,7 +753,7 @@ void Runtime::run(unsigned rounds)
                     m.exitToShell(p.signals[15].handler);
                     if (m.fault.empty()) s.coffName.clear();
                 }
-                else m.toolbox(s.allocatePtr, s.initManager, s.toolbox, s.fs, p.pid, s.trace);
+                else m.toolbox(s.allocatePtr, s.initManager, s.toolbox, s, p.pid, s.trace);
                 if (s.trace && (m.trap != 10 || !m.fault.empty()))
                     fprintf(stderr, "  bridge %04x %u %s\n", op, selector, m.fault.empty() ? "returned" : "stopped");
             }
