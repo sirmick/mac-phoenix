@@ -1,11 +1,11 @@
-# H1 — Apple cmdo startup on A/UX 3.1.1
+# Apple cmdo startup on A/UX 3.1.1
 
-**First blocking difference** — at return PC `47f03b48` both machines
+**Original H1 baseline (506ef4cc5)** — at return PC `47f03b48` both machines
 reach `open("/dev/uinter0", 2)`. Executor reports ENOENT and exits 1.
 On the Q800 it returns fd 3. Apple then attaches shared Macintosh low
 memory and calls NewPtr. The unmodified program displayed **ls Options**
 under QEMU, accepted Return, printed the directory in CommandShell and
-returned to its prompt. Executor has no hybrid UI yet.
+returned to its prompt. See [H2](#h2--the-first-toolbox-allocation) for the current stopping point.
 
 ## Replay
 
@@ -24,7 +24,8 @@ executor/tests/desktop_hybrid.sh build/executor-desktop "$root"
 ```
 
 The last command succeeds when **both** original binaries reproduce the
-known failure. Change that assertion when adding the device. This uses
+current PBOpenWD stop after a successful allocation. Add an Apple System
+disk as the optional third argument to also assert Finder is still active. This uses
 the Qt request interface with argv separated by a newline. No placeholder
 devices or account files. Both programs reach their AppleDouble companions.
 Default extraction still yields 25 files. Hybrid adds seven, including
@@ -94,11 +95,51 @@ It saw //mac/lib/cmdo/l/ls and //mac/bin/Commando opened with 80000002
 returning fd 94, plus a plain open of /mac/lib/cmdo/l/ls returning 5.
 Return led to execve /bin/sh at 47f05e84 and exit(0) at 00009cb2.
 
-## H2 first experiment
+## H2 — The first Toolbox allocation
 
-Use NewPtr(52) as the first bridge test. Check the returned block is
-writable and accessible from the COFF CPU and that Finder's heap and
-A5 survive. Test shared low memory at zero and a changing CurrentA5.
-Do not assume the pointer can be passed directly to ROMlib or that the
-entire Apple shared segment is required. Compare the smallest Apple
-sample with this trace before broadening the driver.
+Both original cmdo and CommandShell now run through the measured device
+sequence and NewPtr on Qt and WASM via aux-exec. With /dev/uinter0
+enabled the A-line exception parks the COFF CPU at vector 10, like the
+syscall gates. The runtime reads the opcode at the saved PC, allocates
+a cleared nonrelocatable block with ROMlib NewPtrSysClear and resumes
+the COFF wrapper at PC+2 with A0, D0 and its own MemErr updated.
+
+| Executor observation | Value |
+|---|---|
+| libmac1_s NewPtr at 47e08352 | D0=52 decimal, A0 returns 00e00000, MemErr=0 |
+| Next A-line at 47e09264 | A260, D0=1 (PBOpenWD), A0=00e00000 |
+| WDPBRec at A0 | ioNamePtr points to Pascal /mac/bin on the UNIX stack, ioVRefNum=0, ioWDDirID=0 |
+
+The two address spaces remain separate. The Macintosh block stays
+in the System heap, released with DisposePtr on machine destruction.
+Directly reusing a Macintosh address worked on Apple System 7.6.1 but
+failed in the default configuration. The COFF CPU reserves page zero.
+It now sees bounded aliases in a 64 KiB window at 00e00000, with at
+most 64 live blocks. The slow memory path translates only live bytes.
+A nested pointer in those bytes still belongs to COFF. Never pass the
+whole parameter block straight through to ROMlib.
+
+The synthetic Aux68k.HybridMemory test writes through A0, reads via a
+UNIX syscall, checks release and faults on byte 53. The desktop replay
+checks both original binaries and the pathname. The browser tab_aux.mjs
+test includes them when given a hybrid extraction. A separate Chromium
+check opened Macintosh HD by double-click after both failures. A Qt
+diagnostic run with System 7.6.1 showed the same A5, SP, CurrentA5,
+TheZone, ApplZone, MemErr and FreeMem before and after each launch.
+
+Limits for this experiment:
+
+* Only the automation runtime provides the allocator. The packaged
+  Terminal still runs the shell set. Console open is supported without
+  console I/O. UI state models the observed startup sequence only.
+* tLOW uses the private low page with a provisional CurrentA5 of 8000.
+  It does not share Finder globals or implement task switching. Fork
+  after attach is unsupported. The bridge has no general shared memory,
+  application heap, DisposePtr trap, or window/event support yet.
+* Unsupported Toolbox calls stop the UNIX job (status 139 with diagnostic).
+  The first window milestone remains open. No Finder launch association yet.
+
+Next measure the same PBOpenWD on the reference. Extend the GDB observer
+past the first A-line and capture the 52 bytes before and after, D0 and
+the WD reference consumed next. Test the smallest working-directory
+translation against the imported tree before committing to a volume format.

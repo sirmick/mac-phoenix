@@ -4,6 +4,8 @@
 #include "../core/aux68k/terminal.h"
 #include "internal.h"
 #include <Gestalt.h>
+#include <MemoryMgr.h>
+#include <mman/mman.h>
 #include <chrono>
 #include <cstring>
 #include <fstream>
@@ -15,6 +17,22 @@ namespace executor_host::session
 {
 namespace
 {
+// Allocate outside the foreground application's zone. Dispose only the
+// original ROMlib pointer, never a value supplied by the UNIX process.
+std::shared_ptr<uint8_t> mac_new_ptr(uint32_t size)
+{
+    using namespace Executor;
+    auto err = int16_t(LM(MemErr));
+    Ptr ptr = NewPtrSysClear(size);
+    LM(MemErr) = err;
+    if (!ptr) return {};
+    return {reinterpret_cast<uint8_t *>(ptr), [](uint8_t *p) {
+        auto saved = int16_t(LM(MemErr));
+        DisposePtr(reinterpret_cast<Ptr>(p));
+        LM(MemErr) = saved;
+    }};
+}
+
 std::unique_ptr<aux68k::Runtime> runtime;
 // Terminal has its own guest-only files. It cannot access the automation
 // session or pass a path to the native file importer.
@@ -111,7 +129,7 @@ std::optional<std::string> aux_request(const std::string &op, const std::string 
         runtime.reset();
         return "true";
     }
-    if (!runtime) runtime = std::make_unique<aux68k::Runtime>();
+    if (!runtime) runtime = std::make_unique<aux68k::Runtime>(mac_new_ptr);
     auto &r = *runtime;
     if (op == "aux-load")
     {

@@ -170,4 +170,61 @@ TEST(Aux68k, ForkSharesOpenFilePosition)
     r.run(20);
     EXPECT_EQ('B', r.status()) << r.error();
 }
+
+// High text leaves address zero available for tLOW. Use the same TRAP #0
+// stack layout as libmac1_s, including the slot for a return address.
+static std::string hybrid(bool overrun)
+{
+    auto image = program({
+        0x42a7, 0x4878, 2, 0x4879, 0x1000, 0x0100, 0x42a7, 0x7005, 0x4e40, // open uinter0
+        0x4878, 0x2000, 0x2f3c, 0x8004, 0x5132, 0x4878, 3, 0x42a7, 0x7036, 0x4e40, // UI_SYNC
+        0x4878, 0x180, 0x42a7, 0x2f3c, 0x744c, 0x4f57, 0x4878, 3, 0x42a7, 0x7034, 0x4e40, // shmget
+        0x4878, 0x2000, 0x4878, 1, 0x2f00, 0x42a7, 0x42a7, 0x7034, 0x4e40, // shmat
+        0x4878, 0x2000, 0x2f3c, 0x800a, 0x5125, 0x4878, 3, 0x42a7, 0x7036, 0x4e40, // UI_ATTACHLAYER
+        0x4878, 1, 0x2f3c, 0x2000, 0x5101, 0x4878, 3, 0x42a7, 0x7036, 0x4e40, // UI_SET
+        0x2a78, 0x0904, 0x7034, 0xa11e, // movea.l CurrentA5,a5; NewPtr(52)
+        0x214d, 18,                      // store A5 at the PB's unaligned ioNamePtr
+        0x217c, 0x4142, 0x4344, 48,      // last four bytes
+        0x117c, 0x45, overrun ? 52u : 51u,
+        0x4878, 4, 0x4868, 48, 0x4878, 1, 0x42a7, 0x7004, 0x4e40, // write(1,ptr+48,4)
+        0x2068, 18, 0x2008, 0xe088, 0x2040, 0x7001, 0x4e4f // exit(A5 >> 8) via #15
+    });
+    for (int off : {36, 40, 56, 60}) put(image, off, 0x10000000);
+    image.resize(88 + 256);
+    image.append("/dev/uinter0", 13);
+    put(image, 64, image.size() - 88);
+    put(image, 24, image.size() - 88);
+    return image;
+}
+
+TEST(Aux68k, HybridMemory)
+{
+    static std::shared_ptr<uint8_t> allocation;
+    Runtime r([](uint32_t size) {
+        EXPECT_EQ(52u, size);
+        allocation.reset(new uint8_t[53](), std::default_delete<uint8_t[]>());
+        return allocation;
+    });
+    for (bool overrun : {false, true})
+    {
+        ASSERT_TRUE(r.put("/hybrid", hybrid(overrun)));
+        ASSERT_EQ("", r.start({"/hybrid"}));
+        r.run(32);
+        ASSERT_NE(nullptr, allocation) << r.error();
+        EXPECT_EQ(1, allocation.use_count());
+        EXPECT_EQ(0, allocation.get()[52]);
+        EXPECT_EQ(0x80, allocation.get()[20]);
+        if (overrun)
+        {
+            EXPECT_EQ(139, r.status());
+            EXPECT_NE(std::string::npos, r.error().find("unmapped address 00e00034"));
+        }
+        else
+        {
+            EXPECT_EQ(128, r.status()) << r.error();
+            EXPECT_EQ("ABCE", r.output());
+        }
+        allocation.reset();
+    }
+}
 } // namespace

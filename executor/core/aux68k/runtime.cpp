@@ -27,6 +27,8 @@ enum Kind
     outputFile,
     regular,
     directory,
+    userInterface,
+    console,
     pipeRead,
     pipeWrite
 };
@@ -146,6 +148,7 @@ bool stringsAt(Machine &m, uint32_t address, Args &out)
 
 struct Runtime::State
 {
+    Runtime::NewPtr allocatePtr;
     const bool trace = std::getenv("EXECUTOR_AUX_TRACE") != nullptr;
     Files fs;
     // The front process owns this invocation. Children are reaped by wait,
@@ -287,6 +290,7 @@ struct Runtime::State
 
     int write(Machine &m, const Fd &fd, uint32_t addr, uint32_t size)
     {
+        if (fd->kind == userInterface || fd->kind == console) return badFd;
         if (!size) return 0;
         if (!m.valid(addr, size)) return badAddress;
         if (fd->kind == pipeWrite && fd->peer.expired()) return -32;
@@ -348,6 +352,7 @@ struct Runtime::State
                 return true;
             case 2:
             { // fork
+                if (m.ui >= Machine::UI::attached) return done(notImplemented);
                 if (tasks.size() >= 16) return done(-11);
                 auto &child = tasks.emplace_back(++nextPid, p.pid);
                 child.machine = m.fork();
@@ -370,6 +375,7 @@ struct Runtime::State
             case 3:
             { // read
                 if (!fd || (fd->flags & 3) == 1) return done(badFd);
+                if (fd->kind == userInterface || fd->kind == console) return done(badFd);
                 if (!c) return done(0);
                 auto &bytes = fd->kind == inputFile ? in : *fd->data;
                 bool stream = fd->kind == inputFile || fd->kind == pipeRead;
@@ -402,7 +408,10 @@ struct Runtime::State
                 }
                 return done(total);
             }
-            case 5: return done(open(p, path, b));
+            case 5:
+                if (allocatePtr && (path == "/dev/uinter0" || path == "/dev/console"))
+                    return done(p.install(std::make_shared<File>(path == "/dev/uinter0" ? userInterface : console, b)));
+                return done(open(p, path, b));
             case 6:
                 if (!fd) return done(badFd);
                 p.files[a].reset();
@@ -527,7 +536,47 @@ struct Runtime::State
                 p.signals[a] = {b, 0, 0};
                 return done(old);
             }
-            case 54: return done(fd ? -25 : badFd);
+            case 52: // shmsys: only the Macintosh low memory segment
+                if (!allocatePtr || !m.lowFree) return done(invalid);
+                if (a == 3 && b == 0x744c4f57 && !c && m.ui == Machine::UI::synced)
+                {
+                    m.ui = Machine::UI::located;
+                    return done(1); // shmget("tLOW")
+                }
+                if (a != 0 || b != 1 || c != 1 || m.arg(3) != 0x2000 || m.ui != Machine::UI::located)
+                    return done(invalid);
+                m.ui = Machine::UI::attached;
+                mem.write32(0x904, 0x8000); // private A5 world within the low page
+                return done(0);
+            case 54:
+                if (!fd) return done(badFd);
+                if (fd->kind != userInterface) return done(-25);
+                switch (b)
+                {
+                    case 0x20005100: return done(5); // UI_GETVERSION
+                    case 0x80045132: // UI_SYNC
+                        if (!m.valid(c, 4)) return done(badAddress);
+                        if (mem.read32(c) || m.ui != Machine::UI::inactive) return done(invalid);
+                        m.ui = Machine::UI::synced;
+                        return done(0);
+                    case 0xc00a513f: // UI_SETCOFFNAME
+                        if (!m.valid(c, 10)) return done(badAddress);
+                        if (mem.read32(c) != unsigned(p.pid)) return done(invalid);
+                        if (!stringAt(m, mem.read32(c + 4), path)) return done(badAddress);
+                        if (path.size() != mem.read16(c + 8)) return done(invalid);
+                        if (trace) fprintf(stderr, "  UI_SETCOFFNAME %s length %u\n", path.c_str(), mem.read16(c + 8));
+                        return done(0);
+                    case 0x800a5125: // UI_ATTACHLAYER
+                        if (!m.valid(c, 10)) return done(badAddress);
+                        if (m.ui != Machine::UI::attached || mem.read32(c) != 0) return done(invalid);
+                        m.ui = Machine::UI::layer;
+                        return done(0);
+                    case 0x20005101: // UI_SET
+                        if (m.ui != Machine::UI::layer || c != 1) return done(invalid);
+                        m.ui = Machine::UI::enabled;
+                        return done(0);
+                    default: return done(-25);
+                }
             case 57:
             { // utssys: uname, five 9-byte fields
                 if (c) return done(notImplemented);
@@ -590,8 +639,9 @@ struct Runtime::State
     }
 };
 
-Runtime::Runtime() : state(new State)
+Runtime::Runtime(NewPtr allocate) : state(new State)
 {
+    state->allocatePtr = allocate;
 }
 
 Runtime::~Runtime() = default;
@@ -661,6 +711,7 @@ void Runtime::run(unsigned rounds)
                 if (m.trap < 0) ++quanta;
                 progress = true;
             }
+            if (m.trap == 10 && m.fault.empty()) m.toolbox(s.allocatePtr, s.trace);
             if (!m.fault.empty())
             {
                 s.error = m.fault;

@@ -15,6 +15,9 @@ try {
     await firstFrame(page, 60000);
     assert(await until(() => request(page, 'app').then(a => a === 'Finder'), 30000));
     const files = ['bin/sh', 'bin/cat', 'bin/expr', 'bin/grep', 'bin/ls', 'shlib/libc1_s'];
+    const hybrid = fs.existsSync(path.join(root, 'mac/bin/cmdo'));
+    if (hybrid) files.push('mac/bin/cmdo', 'mac/bin/%cmdo', 'mac/bin/CommandShell',
+        'mac/bin/%CommandShell', 'mac/bin/Commando', 'mac/lib/cmdo/l/ls', 'shlib/libmac1_s');
     const probe = fs.existsSync(path.join(root, 'bin/probe'));
     if (probe) files.push('bin/probe');
     for (const file of files) {
@@ -22,6 +25,16 @@ try {
         await page.evaluate(s => executor.request('write',
             ['/tmp/prog', Uint8Array.from(atob(s), c => c.charCodeAt(0))]), bytes.toString('base64'));
         assert.equal(await request(page, 'aux-load', '/' + file + ' /tmp/prog'), true);
+    }
+    if (hybrid) {
+        for (const argv of ['/mac/bin/cmdo\nls', '/mac/bin/CommandShell']) {
+            assert.deepEqual(await request(page, 'aux-exec', argv), {
+                status: 139, output: '', error: 'unsupported Toolbox trap a260 at 47e09264 D0=00000001 A0=00e00000'
+            });
+        }
+        assert.equal(await request(page, 'app'), 'Finder');
+        assert(await until(() => request(page, 'windows').then(ws => ws.some(w => w.title === 'Desktop')), 15000));
+        console.log('PASS hybrid startup through NewPtr');
     }
     if (probe)
         assert.deepEqual(await request(page, 'aux-exec', '/bin/probe'),

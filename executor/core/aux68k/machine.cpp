@@ -15,6 +15,9 @@ namespace
 // the CPU's C++ stack. RTE restores the guest PC, CCR and user stack.
 constexpr uint32_t vectors = 0xff000000, gate = vectors + 1024;
 constexpr uint32_t stack = 0xfffc0000;
+// One private 64 KiB guest window for ROMlib blocks. Even valid Mac
+// addresses may alias COFF low memory on the smaller System heap.
+constexpr uint32_t toolboxBase = 0x00e00000;
 constexpr uint32_t imageLimit = 0x80000000;
 
 uint16_t word(const char *p)
@@ -39,6 +42,7 @@ bool Machine::allocate(uint32_t addr, uint32_t count)
     for (uint64_t base = addr & ~(page - 1); base < uint64_t(addr) + count; base += page)
     {
         if (pages.count(base)) continue;
+        if (base == toolboxBase && !blocks.empty()) return false;
         if (pages.size() >= 128) return false;
         auto &bytes = pages[base];
         bytes.resize(page);
@@ -49,7 +53,7 @@ bool Machine::allocate(uint32_t addr, uint32_t count)
 
 bool Machine::valid(uint32_t addr, uint32_t count) const
 {
-    if (!count) return true;
+    if (!count || block(addr, count)) return true;
     if (!addr || uint64_t(addr) + count > (1ULL << 32)) return false;
     for (uint64_t base = addr & ~(page - 1); base < uint64_t(addr) + count; base += page)
         if (base == vectors || !mem.mapped(base)) return false;
@@ -136,6 +140,7 @@ std::string Machine::load(const Files &files, const std::string &program, const 
     }
     if (!executable || (entry & 1)) return "invalid COFF entry";
     brk = heap;
+    lowFree = !mem.mapped(0);
     if (!allocate(0, page) || !allocate(vectors, page) || !allocate(stack, 0u - stack))
         return "no stack space";
     for (unsigned i = 0; i < 256; ++i)
@@ -182,6 +187,7 @@ std::unique_ptr<Machine> Machine::fork() const
     std::vector<uint8_t> context(core->context_size());
     core->save_context(context.data());
     child->core->restore_context(context.data());
+    child->lowFree = lowFree;
     child->heap = heap;
     child->brk = brk;
     child->trap = trap;
@@ -190,7 +196,9 @@ std::unique_ptr<Machine> Machine::fork() const
 
 cpu::Host::OpResult Machine::host_op(cpu::Core &c, uint32_t, uint32_t pc)
 {
-    if ((pc == gate + 32 * 4 || pc == gate + 47 * 4) && (c.reg(SR) & 0x2000))
+    if (pc == gate + 10 * 4 && ui == UI::enabled && (c.reg(SR) & 0x2000))
+        trap = 10;
+    else if ((pc == gate + 32 * 4 || pc == gate + 47 * 4) && (c.reg(SR) & 0x2000))
     {
         trap = pc == gate + 32 * 4 ? 0 : 15;
     }
@@ -203,8 +211,94 @@ cpu::Host::OpResult Machine::host_op(cpu::Core &c, uint32_t, uint32_t pc)
     return OpResult::Stop;
 }
 
-uint32_t Machine::read(uint32_t addr, int)
+// Translate only live bytes. A direct page mapping would expose
+// unrelated Macintosh objects and heap metadata.
+uint8_t *Machine::block(uint32_t addr, uint32_t count) const
 {
+    auto it = blocks.upper_bound(addr);
+    if (it == blocks.begin()) return nullptr;
+    --it;
+    auto offset = addr - it->first;
+    return uint64_t(offset) + count <= it->second.size ? it->second.data.get() + offset : nullptr;
+}
+
+void Machine::toolbox(Runtime::NewPtr allocatePtr, bool trace)
+{
+    auto sp = core->reg(A7);
+    auto pc = mem.read32(sp + 2);
+    auto op = mem.read16(pc);
+    auto size = core->reg(D0);
+    if (op != 0xa11e)
+    {
+        if (trace)
+        {
+            fprintf(stderr, "  %08x trap %04x D0=%08x A0=%08x A5=%08x\n", pc, op, size, core->reg(A0), core->reg(A5));
+            if (op == 0xa260 && size == 1 && block(core->reg(A0), 52))
+            {
+                auto pb = core->reg(A0);
+                auto name = mem.read32(pb + 18);
+                fprintf(stderr, "  PBOpenWD name=%08x vRefNum=%04x dirID=%08x", name,
+                        mem.read16(pb + 22), mem.read32(pb + 48));
+                if (valid(name, 1))
+                {
+                    auto length = mem.read8(name);
+                    if (valid(name, 1u + length))
+                    {
+                        fprintf(stderr, " path(hex)=");
+                        for (unsigned i = 1; i <= length; ++i) fprintf(stderr, "%02x", mem.read8(name + i));
+                    }
+                }
+                fprintf(stderr, "\n");
+            }
+        }
+        char message[80];
+        snprintf(message, sizeof message, "unsupported Toolbox trap %04x at %08x D0=%08x A0=%08x",
+                 op, pc, size, core->reg(A0));
+        fault = message;
+        return;
+    }
+    uint32_t ptr = 0;
+    // Bound system heap pressure until the hybrid has its own zone.
+    if (size && size <= page - sharedBytes && blocks.size() < 64 && !mem.mapped(toolboxBase))
+    {
+        if (auto bytes = allocatePtr(size))
+        {
+            ptr = toolboxBase + sharedBytes;
+            blocks.emplace(ptr, Block{size, std::move(bytes)});
+            sharedBytes += (size + 3) & ~3u;
+        }
+    }
+    int err = ptr ? 0 : -108;
+    if (trace) fprintf(stderr, "  %08x NewPtr(%u) -> %08x MemErr=%d\n", pc, size, ptr, err);
+    mem.write16(0x220, err); // MemErr
+    mem.write32(sp + 2, pc + 2);
+    core->set_reg(A0, ptr);
+    core->set_reg(D0, err);
+    trap = -1;
+}
+
+void Machine::write(uint32_t addr, uint32_t value, int size)
+{
+    if (auto p = block(addr, size))
+    {
+        while (size)
+        {
+            p[--size] = value;
+            value >>= 8;
+        }
+        return;
+    }
+    read(addr, size);
+}
+
+uint32_t Machine::read(uint32_t addr, int size)
+{
+    if (auto p = block(addr, size))
+    {
+        uint32_t value = 0;
+        while (size--) value = (value << 8) | *p++;
+        return value;
+    }
     if (fault.empty())
     {
         char buf[80];

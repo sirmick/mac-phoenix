@@ -1,5 +1,6 @@
 #pragma once
 #include "cpu_core.h"
+#include "runtime.h"
 #include <map>
 #include <memory>
 #include <string>
@@ -21,13 +22,24 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     OpResult host_op(cpu::Core &, uint32_t op, uint32_t pc) override;
     void slice_end(cpu::Core &) override;
     uint32_t read(uint32_t addr, int) override;
-
-    void write(uint32_t addr, uint32_t, int) override { read(addr, 1); }
+    void write(uint32_t addr, uint32_t value, int size) override;
+    struct Block
+    {
+        uint32_t size;
+        std::shared_ptr<uint8_t> data;
+    };
+    std::map<uint32_t, Block> blocks;
+    uint32_t sharedBytes = 0;
+    uint8_t *block(uint32_t address, uint32_t size) const;
 
     bool allocate(uint32_t addr, uint32_t count);
 
   public:
     Machine();
+    enum class UI { inactive, synced, located, attached, layer, enabled };
+    UI ui = UI::inactive;
+    bool lowFree = false;
+    void toolbox(Runtime::NewPtr allocate, bool trace);
     cpu::GuestMemory mem;
     std::unique_ptr<cpu::Core> core;
     uint32_t heap = 0, brk = 0;

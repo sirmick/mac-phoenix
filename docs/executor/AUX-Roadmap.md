@@ -14,9 +14,10 @@ Qt and browser WASM together. Use ordinary document associations for COFF
 and scripts. No custom Finder, new Commando interpreter or Apple kernel
 port is required to start. Persistent volume format is still undecided.
 
-**Resume at H2.** [H1 replay, measurements and next experiment](AUX-Hybrid.md).
-The Q800 ran cmdo ls through the dialog and shell. Executor stops at
-/dev/uinter0. First test the measured NewPtr(52) path and low memory.
+**Resume in H2 at PBOpenWD.** [Replay, measurements and next experiment](AUX-Hybrid.md).
+The Q800 ran cmdo ls through the dialog and shell. Both Executor frontends
+now run the original NewPtr(52) and reach HFSDispatch selector 1 with
+/mac/bin in a WDPBRec. Trace that call on the Q800 before implementing it.
 Keep the live demo separate from disposable test instances.
 
 ## H1 — Pin and trace hybrid startup (complete)
