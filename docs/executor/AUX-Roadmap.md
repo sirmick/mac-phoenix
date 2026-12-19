@@ -14,9 +14,10 @@ Qt and browser WASM together. Use ordinary document associations for COFF
 and scripts. No custom Finder, new Commando interpreter or Apple kernel
 port is required to start. Persistent volume format is still undecided.
 
-**Resume in H2 at GetMenuBar.** [Manager startup and trace](AUX-Hybrid.md#h2--manager-startup).
-cmdo reaches A93B after installing its private MenuKey patch. Trace the
-menu handle before OpenResFile. CommandShell reaches CommToolboxDispatch.
+**Resume in H2 at Commando OpenPort.** [Resource and segment trace](AUX-Hybrid.md#h2--commando-resources-and-segments).
+Apple's cmdo loads CODE 0, 1, 14 and 2 from the Commando file. CODE 2
+runs InitGraf with a different A5 layout, then requests a real port.
+CommandShell remains at CommToolboxDispatch.
 Keep the live demo separate from disposable test instances.
 Review [deferred work](#deferred-work) at each milestone.
 
@@ -175,11 +176,12 @@ both Qt and WASM as these paths become reachable.
 | QuickDraw globals | InitGraf copies values once. The reserved bytes and framebuffer pointer stay zero in COFF. InitWindows exposes a snapshot of WMgrPort at 8100. Verify live fields and region handles before drawing. Check A86E register side effects and callbacks. |
 | Qt launch stress | Intermittent Finder illegal instruction at 00004d76 after synthetic reset and repeated Apple launches. [Stress replay and evidence](AUX-Hybrid.md#qt-launch-stress). Reproduce with delayed Finder startup and watch the caller that supplies A4. Root cause unknown. |
 | Manager startup | Only private suspend-event flushing, cursor state and nil InitDialogs callbacks are modeled. Verify foreground menus and input as soon as a window appears. |
-| Trap patches | MenuKey replacement runs in the COFF CPU. Original handler calls and chaining still stop. Trace cleanup and verify restore when canceling and repeating cmdo. |
+| Trap patches | MenuKey and RecoverHandle replacements are private to the COFF CPU. The original MenuKey call still stops. Verify RecoverHandle chaining. Trace cleanup and verify restore when canceling and repeating cmdo. |
 | Syscall 136 | cmdo uses TRAP #15 at 47f0677a after installing MenuKey. QEMU returned zero. Executor reports ENOSYS. Identify its output before relying on the following WD and resource lookups. |
-| Toolbox memory | System heap blocks use a 64 KiB alias window with 64 live blocks. Space resets when all blocks are freed. Exercise interleaved disposal, memory pressure, relocatable handles and nested pointers when the first resource or drawing call needs them. Check Finder survives a failed allocation. |
+| Toolbox memory | The outer 64 KiB alias window now coexists with one guest parsing zone. Master pointers are fixed. Check pressure, compaction, zone disposal, handle reuse and nested color handles before relying on them. Check Finder survives a failed allocation. |
 | Working directories | The observed /mac/bin failure is correct on Apple. Default root open and lookup now work. Verify close, relative names, other directories, async completion and ioCmdAddr before file selection or F1. |
-| Resource forks | CurApRefNum 2 names a private copy from the v1 % companion. The Q800 trace proves a nonzero refnum only. Before H3, trace resource lookup order, missing or invalid forks, OpenRFPerm fallback and close. Verify the actual Commando resources and ls and grep definitions. |
+| Resource forks | CurApRefNum 2 names a private copy from the v1 % companion. The Q800 trace proves a nonzero refnum only. Commando CODE resources load from AppleSingle. Check lookup order, casing, repeated resource identity, missing forks, OpenRFPerm fallback and close. Verify grep as well as ls. |
+| Nested application | The second InitGraf has a distinct thePort slot. Check OpenPort region handles, GetScrap and GetTrapAddress probes, then SysEnvirons and cursor resources. The menu snapshot currently accepts empty bars only. Test restoration of A5, stack, zone and patches on exit. |
 | Launch path | Hybrid support is available through aux-exec only. The packaged Terminal has a separate runtime and 25-file set. At H3/F1, test a real launch from Finder and Terminal with an already busy shell, including Cancel, relaunch and exit status. |
 
 ### UNIX services and provisioning

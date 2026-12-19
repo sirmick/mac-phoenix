@@ -575,11 +575,14 @@ struct Runtime::State
                         if (!m.valid(c, 10)) return done(badAddress);
                         if (initManager && !coffName.empty()) return done(-16);
                         if (m.ui != Machine::UI::attached || mem.read32(c) != 0) return done(invalid);
+                        mem.write32(0x118, 0x8800); // TheZone, guest application heap
+                        mem.write32(0x2aa, 0x8800); // ApplZone
+                        mem.write16(0xa5a, m.hasApplicationFork() ? 2 : 0);
                         // One local resource file refnum. Zero leaves libmac1_s
                         // on its OpenRFPerm fallback when no fork was supplied.
-                        mem.write16(0x900, m.applicationFork.empty() ? 0 : 2);
+                        mem.write16(0x900, !m.hasApplicationFork() ? 0 : 2);
                         if (trace) fprintf(stderr, "  UI_ATTACHLAYER CurApRefNum=%u fork=%zu\n",
-                                           mem.read16(0x900), m.applicationFork.size());
+                                           mem.read16(0x900), m.applicationSize());
                         if (sample) mem.write32(0x16a, sample().ticks);
                         if (initManager)
                         {
@@ -743,7 +746,7 @@ void Runtime::run(unsigned rounds)
                 if (m.trap < 0) ++quanta;
                 progress = true;
             }
-            if (m.trap == 10 && m.fault.empty()) m.toolbox(s.allocatePtr, s.initManager, p.pid, s.trace);
+            if (m.trap == 10 && m.fault.empty()) m.toolbox(s.allocatePtr, s.initManager, s.fs, p.pid, s.trace);
             if (!m.fault.empty())
             {
                 s.error = m.fault;

@@ -32,16 +32,39 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     uint32_t sharedBytes = 0;
     uint8_t *block(uint32_t address, uint32_t size) const;
 
-    // Only MenuKey is patched by the measured startup path. Keep the
-    // saved vector out of ROMlib's trap table and in this CPU's address space.
+    // Each patch and its saved vector belong to the UNIX CPU.
     static constexpr uint32_t originalMenuKey = 0x8200;
-    uint32_t menuKey = originalMenuKey;
+    static constexpr uint32_t originalRecover = 0x8204;
+    uint32_t menuKey = originalMenuKey, recover = originalRecover;
     bool suspendPending = false;
     bool grafReady = false, windowsReady = false;
     bool startupTrap(uint16_t op, uint32_t pc, int pid, bool trace);
     bool rootOpen = false;
     int workingDirectory(uint32_t pb, unsigned selector, bool trace);
     bool allocate(uint32_t addr, uint32_t count);
+    // Only the guest owns these master pointers and zone headers.
+    struct Zone
+    {
+        uint32_t base = 0, size = 0, first = 0, limit = 0;
+        std::map<uint32_t, uint32_t> live;
+        uint32_t take(uint32_t size);
+    } zone;
+    static constexpr uint32_t appZone = 0x8800;
+    uint32_t nextMaster = 0x9000;
+    std::map<uint32_t, uint32_t> handles;
+    std::map<int, std::string> resourceFiles;
+    struct Segment
+    {
+        unsigned count;
+        uint32_t handle;
+    };
+    std::map<uint32_t, Segment> segments;
+    void releaseHandle(uint32_t master);
+    uint32_t newPtr(uint32_t size, Runtime::NewPtr allocatePtr);
+    uint32_t newHandle(uint32_t size, Runtime::NewPtr allocatePtr);
+    bool resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allocatePtr,
+                      Runtime::InitManager manager, bool trace);
+    bool layoutTrap(uint16_t op, Runtime::InitManager manager, bool trace);
 
   public:
     Machine();
@@ -49,9 +72,10 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     Runtime::EventState event{};
     UI ui = UI::inactive;
     bool lowFree = false;
-    std::string applicationFork;
+    size_t applicationSize() const { return hasApplicationFork() ? resourceFiles.at(2).size() : 0; }
+    bool hasApplicationFork() const { return resourceFiles.count(2); }
     void setApplication(const Files &files, std::string path);
-    void toolbox(Runtime::NewPtr allocate, Runtime::InitManager initManager, int pid, bool trace);
+    void toolbox(Runtime::NewPtr allocate, Runtime::InitManager initManager, const Files &files, int pid, bool trace);
     cpu::GuestMemory mem;
     std::unique_ptr<cpu::Core> core;
     uint32_t heap = 0, brk = 0;

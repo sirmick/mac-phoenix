@@ -16,14 +16,17 @@ for name in bin/{ls,sh} shlib/{libc1_s,libmac1_s} mac/bin/{cmdo,%cmdo,Commando,C
     args+=(--request "aux-load /$name $root/$name")
 done
 for ((i=0; i<pairs; ++i)); do
-    args+=(--request $'aux-exec /mac/bin/cmdo\nls' --request 'aux-exec /mac/bin/CommandShell' --request app)
+    args+=(--request $'aux-exec /mac/bin/cmdo\nls')
+    # Layout takes several bounded turns. The outer Qt request list is fixed.
+    for ((n=0; n<24; ++n)); do args+=(--request aux-poll); done
+    args+=(--request 'aux-exec /mac/bin/CommandShell' --request app)
 done
 QT_QPA_PLATFORM=offscreen EXECUTOR_AUX_TRACE=1 "$bin" "${args[@]}" >"$work/log" 2>&1 || { tail -30 "$work/log"; exit 1; }
 if grep -Eq '\[Executor\] fatal:|syn68k: illegal instruction' "$work/log"; then
     grep -A18 -E '\[Executor\] fatal:|syn68k: illegal instruction' "$work/log"
     exit 1
 fi
-grep -E 'trap(0|15) #|^  (path|unsupported|47e|InitGraf|manager|MenuKey|PBGetWDInfo|PBOpenWD|UI_ATTACHLAYER|AUXDispatch|OSDispatch|EventAvail)|request aux-|^ls:' "$work/log"
+grep -E 'trap(0|15) #|^  (path|unsupported|47e|InitGraf|manager|MenuKey|GetMenuBar|OpenResFile|Get1Resource|InitZone|LoadSeg|PBGetWDInfo|PBOpenWD|UI_ATTACHLAYER|AUXDispatch|OSDispatch|EventAvail)|request aux-|^ls:' "$work/log"
 [[ $(grep -c 'request aux-load .*: true$' "$work/log") == 10 ]]
 grep -Fxq '  path /mac/bin/%cmdo' "$work/log"
 grep -Fxq '  path /mac/bin/%CommandShell' "$work/log"
@@ -45,7 +48,16 @@ done
 [[ $(grep -Fc 'MenuKey a047 vector=00e00000 result=0' "$work/log") == "$pairs" ]]
 [[ $(grep -Fc 'PBOpenWD default ref=8003' "$work/log") == "$pairs" ]]
 [[ $(grep -Fc 'PBGetWDInfo ref=0000 result=0' "$work/log") == "$pairs" ]]
-[[ $(grep -Fc 'ls: {"status":139,"output":"","error":"unsupported Toolbox trap a93b at 47e08692' "$work/log") == "$pairs" ]]
+for mark in 'GetMenuBar handle=00009000' 'OpenResFile /mac/lib/cmdo/l/ls ref=-1 err=-39' \
+            'InitZone size=200000 masters=64' 'OpenResFile /mac/bin/Commando ref=4 err=0' \
+            'Get1Resource type=434f4445 id=0 bytes=1952' 'LoadSeg id=1 count=120 bytes=26838' \
+            'LoadSeg id=14 count=1 bytes=2574' 'LoadSeg id=2 count=21 bytes=15722'; do
+    [[ $(grep -Fc "$mark" "$work/log") == "$pairs" ]]
+done
+# Count the first stop per invocation, since later polls repeat the status.
+awk '/request aux-exec .*cmdo/ { waiting=1 }
+     waiting && /"status":139.*unsupported Toolbox trap a86f at / { hits++; waiting=0 }
+     END { exit hits != expected }' expected="$pairs" "$work/log"
 [[ $(grep -Fc 'CommandShell: {"status":139,"output":"","error":"unsupported Toolbox trap a08b at 1002825a' "$work/log") == "$pairs" ]]
 if [[ -n $system ]]; then
     [[ $(grep -Fc 'request app: "Finder"' "$work/log") == "$pairs" ]]

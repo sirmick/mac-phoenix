@@ -222,36 +222,6 @@ uint8_t *Machine::block(uint32_t addr, uint32_t count) const
     return uint64_t(offset) + count <= it->second.size ? it->second.data.get() + offset : nullptr;
 }
 
-// A/UX v1 AppleDouble entry 2. Keep the application resource fork in
-// this machine's private resource space. Do not open a Finder file.
-void Machine::setApplication(const Files &files, std::string path)
-{
-    auto leaf = path.substr(path.rfind('/') + 1);
-    unsigned length = std::min<size_t>(leaf.size(), 31);
-    mem.write8(0x910, length); // CurApName, private Pascal string
-    for (unsigned i = 0; i < length; ++i) mem.write8(0x911 + i, leaf[i]);
-    applicationFork.clear();
-    path.insert(path.rfind('/') + 1, "%");
-    auto it = files.find(path);
-    if (it == files.end()) return;
-    const auto &file = *it->second;
-    const char *p = file.data();
-    if (file.size() < 26 || longword(p) != 0x51607 || longword(p + 4) != 0x10000) return;
-    size_t end = 26 + 12 * word(p + 24);
-    if (end > file.size()) return;
-    for (size_t i = 26; i < end; i += 12)
-    {
-        if (longword(p + i) != 2) continue;
-        auto offset = longword(p + i + 4), length = longword(p + i + 8);
-        if (offset < end || offset > file.size() || length > file.size() - offset || length < 16) return;
-        const char *fork = p + offset;
-        auto map = longword(fork + 4), mapLength = longword(fork + 12);
-        if (map >= 16 && map <= length && mapLength >= 28 && mapLength <= length - map)
-            applicationFork.assign(fork, length);
-        return;
-    }
-}
-
 // Synchronous PBOpenWD and PBGetWDInfo. The reference fails this lookup
 // even though /mac/bin exists in UNIX. There is no Mac volume mapping
 // for slash paths yet. Never hand ROMlib an embedded UNIX pointer.
@@ -380,7 +350,7 @@ bool Machine::startupTrap(uint16_t op, uint32_t pc, int pid, bool trace)
     return true;
 }
 
-void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitManager initManager, int pid, bool trace)
+void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitManager initManager, const Files &files, int pid, bool trace)
 {
     auto sp = core->reg(A7);
     auto pc = mem.read32(sp + 2);
@@ -393,58 +363,67 @@ void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitManager initMana
         auto usp = core->reg(USP);
         auto a5 = mem.read32(0x904);
         uint8_t globals[Runtime::qdSize]{};
-        // Only the measured A5-relative qdvar. Keep all ROMlib pointers
-        // out of UNIX memory. The first long at A5 names thePort's slot.
-        if (!valid(usp, 4) || a5 != 0x8000 || mem.read32(usp) != a5 - 4 || !initManager(op, globals))
+        // A nested CODE application supplies its own qdvar. Its thePort
+        // need not be adjacent to A5. Neither pointer is a host address.
+        auto slot = valid(usp, 4) ? mem.read32(usp) : 0;
+        auto base = slot + 4u - Runtime::qdSize;
+        if (slot < Runtime::qdSize - 4 || !valid(base, sizeof globals) ||
+            !valid(a5, 4) || !initManager(op, globals))
         {
             fault = "invalid hybrid InitGraf context";
             return;
         }
-        uint32_t base = a5 - sizeof globals;
         for (unsigned i = 0; i < sizeof globals; ++i) mem.write8(base + i, globals[i]);
-        mem.write32(a5, a5 - 4);
+        mem.write32(a5, slot);
         grafReady = true;
         core->set_reg(USP, usp + 4);
         mem.write32(sp + 2, pc + 2);
         if (trace)
             fprintf(stderr, "  InitGraf A5=%08x slot=%08x port=%08x seed=%u row=%u gray=%08x\n",
-                    a5, mem.read32(a5), mem.read32(a5 - 4), mem.read32(base + 76),
+                    a5, mem.read32(a5), mem.read32(slot), mem.read32(base + 76),
                     mem.read16(base + 84), mem.read32(base + 178));
         trap = -1;
         return;
     }
-    if (op == 0xa93e && menuKey != originalMenuKey && pc != originalMenuKey)
+    uint32_t patch = 0;
+    if (op == 0xa93e && menuKey != originalMenuKey && pc != originalMenuKey) patch = menuKey;
+    if ((op == 0xa128 || op == 0xa028) && recover != originalRecover && pc != originalRecover)
+        patch = recover;
+    if (patch)
     {
         // Enter the guest handler with a Pascal return address. Only
         // the UNIX core executes it, even when the code is in a NewPtr.
         auto usp = core->reg(USP);
-        if (!valid(usp - 4, 4) || !valid(menuKey, 2))
+        if (!valid(usp - 4, 4) || !valid(patch, 2))
         {
-            fault = "invalid MenuKey patch";
+            fault = "invalid guest trap patch";
             return;
         }
         mem.write32(usp - 4, pc + 2);
         core->set_reg(USP, usp - 4);
-        mem.write32(sp + 2, menuKey);
+        mem.write32(sp + 2, patch);
         trap = -1;
         return;
     }
-    if ((op == 0xa146 || op == 0xa047) && d0 == 0x13e && ui == UI::started)
+    if ((op == 0xa146 || op == 0xa047) && (d0 == 0x13e || d0 == 0x28) && ui == UI::started)
     {
+        auto &vector = d0 == 0x13e ? menuKey : recover;
         if (op == 0xa146)
         {
             // A call through the saved vector must not re-enter the patch.
             mem.write16(originalMenuKey, 0xa93e);
-            core->set_reg(A0, menuKey);
+            mem.write32(originalRecover, 0xa1284e75); // RecoverHandle; RTS
+            core->set_reg(A0, vector);
             err = 0;
         }
-        else if (!(a0 & 1) && valid(a0, 2))
+        else if (a0 && !(a0 & 1) && valid(a0, 2))
         {
-            menuKey = a0;
+            vector = a0;
             err = 0;
         }
         else err = -50;
-        if (trace) fprintf(stderr, "  MenuKey %04x vector=%08x result=%d\n", op, menuKey, err);
+        if (trace) fprintf(stderr, "  %s %04x vector=%08x result=%d\n",
+                           d0 == 0x13e ? "MenuKey" : "RecoverHandle", op, vector, err);
     }
     else if (op == 0xa032 && ui == UI::started) // FlushEvents, private OS event only
     {
@@ -514,24 +493,14 @@ void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitManager initMana
         err = workingDirectory(a0, d0, trace);
     else if (op == 0xa01f) // DisposePtr accepts only a live allocation base
     {
-        err = blocks.erase(a0) ? 0 : -110;
+        err = (zone.live.erase(a0) || blocks.erase(a0)) ? 0 : -110;
         if (blocks.empty()) sharedBytes = 0;
         mem.write16(0x220, err);
         if (trace) fprintf(stderr, "  %08x DisposePtr(%08x) MemErr=%d\n", pc, a0, err);
     }
     else if (op == 0xa11e)
     {
-        uint32_t ptr = 0;
-        // Bound system heap pressure until the hybrid has its own zone.
-        if (d0 && d0 <= page - sharedBytes && blocks.size() < 64 && !mem.mapped(toolboxBase))
-        {
-            if (auto bytes = allocatePtr(d0))
-            {
-                ptr = toolboxBase + sharedBytes;
-                blocks.emplace(ptr, Block{d0, std::move(bytes)});
-                sharedBytes += (d0 + 3) & ~3u;
-            }
-        }
+        uint32_t ptr = newPtr(d0, allocatePtr);
         err = ptr ? 0 : -108;
         if (trace) fprintf(stderr, "  %08x NewPtr(%u) -> %08x MemErr=%d\n", pc, d0, ptr, err);
         mem.write16(0x220, err);
@@ -540,6 +509,8 @@ void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitManager initMana
     else
     {
         if (startupTrap(op, pc, pid, trace)) return;
+        if (windowsReady && (resourceTrap(op, files, allocatePtr, initManager, trace) ||
+                             layoutTrap(op, initManager, trace))) return;
         char message[80];
         snprintf(message, sizeof message, "unsupported Toolbox trap %04x at %08x D0=%08x A0=%08x",
                  op, pc, d0, a0);

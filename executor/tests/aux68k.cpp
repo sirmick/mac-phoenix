@@ -399,4 +399,102 @@ TEST(Aux68k, HybridDefaultDirectory)
     EXPECT_EQ(expected, std::string(reinterpret_cast<char *>(pb.get()), 52));
     pb.reset();
 }
+
+// An AppleSingle v1 container with one TEST resource, ID 7, named "hi".
+static std::string resourceFile()
+{
+    const unsigned fork = 38, map = fork + 24;
+    std::string data(map + 53, 0);
+    put(data, 0, 0x51600);
+    put(data, 4, 0x10000);
+    put(data, 24, 1, 2);
+    put(data, 26, 2);
+    put(data, 30, fork);
+    put(data, 34, data.size() - fork);
+    put(data, fork, 16);
+    put(data, fork + 4, 24);
+    put(data, fork + 8, 8);
+    put(data, fork + 12, 53);
+    put(data, fork + 16, 4);
+    data.replace(fork + 20, 4, "read");
+    put(data, map + 24, 28, 2);
+    put(data, map + 26, 50, 2);
+    data.replace(map + 30, 4, "TEST");
+    put(data, map + 36, 10, 2);
+    put(data, map + 38, 7, 2);
+    data.replace(map + 50, 3, "\002hi");
+    return data;
+}
+
+TEST(Aux68k, HybridResources)
+{
+    Runtime r([](uint32_t size) {
+        return std::shared_ptr<uint8_t>(new uint8_t[size](), std::default_delete<uint8_t[]>());
+    }, nullptr, [](uint16_t, uint8_t (&)[Runtime::qdSize]) { return true; });
+    auto image = hybrid({
+        0x42a7, 0x3f3c, 47, 0x42a7, 0xabf9, 0x588f,
+        0x42a7, 0x3f3c, 46, 0x42a7, 0xabf9, 0x588f,
+        0x486d, 0xfffc, 0xa86e, 0xa912, // InitGraf, InitWindows
+        0x4267, 0x4879, 0x1000, 0x0117, 0xa997, 0x548f, // OpenResFile
+        0x42a7, 0x2f3c, 0x5445, 0x5354, 0x3f3c, 7, 0xa81f, // Get1Resource
+        0x201f, 0x6608, 0x3078, 0x0a60, 0x7001, 0x4e4f, // exit(ResErr) if nil
+        0x2440, 0x4878, 4, 0x2f12, 0x4878, 1, 0x42a7, 0x7004, 0x4e40, // write(1,*h,4)
+        0x2f0a, 0xa9a3, 0x2052, 0x7001, 0x4e4f // release, exit(*h)
+    });
+    image.append("\003/:R", 4);
+    put(image, 24, image.size() - 88);
+    put(image, 64, image.size() - 88);
+    ASSERT_TRUE(r.put("/read", image));
+    for (unsigned bad : {0u, 30u, 34u, 38u + 4, 38u + 16, 62u + 24, 62u + 36, 62u + 43})
+    {
+        auto file = resourceFile();
+        if (bad) put(file, bad, 0xffffffff);
+        ASSERT_TRUE(r.put("/R", file));
+        ASSERT_EQ("", r.start({"/read"}));
+        r.run(64);
+        r.run(64);
+        EXPECT_EQ(bad ? 64 : 0, r.status()) << bad << " " << r.error(); // -192 as exit byte
+        EXPECT_EQ(bad ? "" : "read", r.output()) << bad;
+    }
+}
+
+// A one-entry CODE segment. Execute it, unload it, and reload through
+// the original table entry. A bad entry offset must fail before dispatch.
+TEST(Aux68k, HybridLoadSeg)
+{
+    Runtime r([](uint32_t size) {
+        return std::shared_ptr<uint8_t>(new uint8_t[size](), std::default_delete<uint8_t[]>());
+    }, nullptr, [](uint16_t, uint8_t (&)[Runtime::qdSize]) { return true; });
+    auto file = resourceFile();
+    file.replace(58, 4, "\x00\x00\x00\x01\x70\x2a\x4e\x75", 8);
+    put(file, 34, file.size() - 38);
+    put(file, 42, 28);
+    put(file, 46, 12);
+    put(file, 54, 8);
+    file.replace(66 + 30, 4, "CODE");
+    ASSERT_TRUE(r.put("/R", file));
+    for (bool bad : {false, true})
+    {
+        auto image = hybrid({
+            0x42a7, 0x3f3c, 47, 0x42a7, 0xabf9, 0x588f,
+            0x42a7, 0x3f3c, 46, 0x42a7, 0xabf9, 0x588f,
+            0x486d, 0xfffc, 0xa86e, 0xa912,
+            0x4267, 0x4879, 0x1000, 0x0117, 0xa997, 0x548f,
+            0x31fc, 32, 0x934, // CurJTOffset
+            0x2b7c, bad ? 8u : 0u, 0x3f3c, 32,
+            0x2b7c, 7, 0xa9f0, 36,
+            0x4ead, 34, 0x486d, 34, 0xa9f1,
+            0x7000, 0x4ead, 34, 0x2040, 0x7001, 0x4e4f
+        });
+        image.append("\003/:R", 4);
+        put(image, 24, image.size() - 88);
+        put(image, 64, image.size() - 88);
+        ASSERT_TRUE(r.put("/seg", image));
+        ASSERT_EQ("", r.start({"/seg"}));
+        r.run(64);
+        r.run(64);
+        EXPECT_EQ(bad ? 139 : 42, r.status()) << r.error();
+        if (bad) EXPECT_NE(std::string::npos, r.error().find("trap a9f0"));
+    }
+}
 } // namespace

@@ -5,6 +5,7 @@
 #include "internal.h"
 #include <Gestalt.h>
 #include <QuickDraw.h>
+#include <quickdraw/cquick.h>
 #include <DialogMgr.h>
 #include <FontMgr.h>
 #include <MenuMgr.h>
@@ -56,6 +57,28 @@ bool mac_init_manager(uint16_t op, uint8_t (&globals)[aux68k::Runtime::qdSize])
     static_assert(sizeof(QDGlobals) == sizeof globals);
     static_assert(offsetof(QDGlobals, thePort) == sizeof globals - 4);
     if (!process_is_coff() || EM_A5 != US_TO_SYN68K(LMGetCurrentA5())) return false;
+    if (op == 0xa93b)
+    {
+        // Only the empty startup bar has no nested menu handles.
+        Handle bar = C_GetMenuBar();
+        if (!bar) return false;
+        bool empty = GetHandleSize(bar) == 12 && !(*bar)[0] && !(*bar)[1];
+        if (empty) memcpy(globals, *bar, 12);
+        DisposeHandle(bar);
+        return empty;
+    }
+    if (op == 0xa88c)
+    {
+        static_assert(offsetof(GrafPort, txFont) == 68 && offsetof(GrafPort, txSize) == 74);
+        GrafPort metrics = *LMGetWMgrPort();
+        ThePortGuard guard(&metrics);
+        metrics.txFont = (globals[0] << 8) | globals[1];
+        metrics.txSize = (globals[2] << 8) | globals[3];
+        auto width = C_StringWidth(globals + 4);
+        globals[0] = width >> 8;
+        globals[1] = width;
+        return true;
+    }
     if (op == 0xa063 || op == 0xa036)
     {
         if (op == 0xa063) MaxApplZone();

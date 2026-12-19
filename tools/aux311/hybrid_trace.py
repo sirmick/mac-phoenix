@@ -67,11 +67,11 @@ def report(message):
     print(message, flush=True)
 
 
-def quickdraw(stage, a5):
-    # A/UX qdvar followed by the A5 pointer to its thePort slot.
-    data = user(a5 - 206, 210)
-    report(f'  InitGraf {stage} a5={a5:08x} qd={data.hex()}')
-    if stage == 'after' and len(data) == 210:
+def quickdraw(stage, a5, slot):
+    # Commando supplies a different offset from the outer COFF caller.
+    data = user(slot - 202, 206) if slot >= 202 else b''
+    report(f'  InitGraf {stage} a5={a5:08x} slot={slot:08x} link={user(a5, 4).hex()} qd={data.hex()}')
+    if stage == 'after' and len(data) == 206:
         port = int.from_bytes(data[202:206], 'big')
         if port:
             report(f'  port={port:08x} bytes={user(port, 108).hex()}')
@@ -83,7 +83,7 @@ def observe():
     aline = 0x10012456
     sites = {0x54a26: 0, 0x549ca: 15}
     lines = watch(aline)
-    remaining = 42
+    remaining = 500
     for site in sites:
         watch(site)
     pending = {}
@@ -104,7 +104,17 @@ def observe():
             if op == b'\xa0\x2e':
                 report(f'  BlockMove A1={reg("a1"):08x} count={reg("d0")}')
             if op == b'\xa8\x6e':
-                quickdraw('before', reg('a5'))
+                slot = int.from_bytes(user(usp, 4), 'big')
+                quickdraw('before', reg('a5'), slot)
+            if op == b'\xa8\x6f':
+                port = int.from_bytes(user(usp, 4), 'big')
+                report(f'  OpenPort before={user(port, 108).hex()}')
+            if op in (b'\xa9\x97', b'\xa9\xa1'):
+                filename = int.from_bytes(user(usp, 4), 'big')
+                size = int.from_bytes(user(filename, 1), 'big')
+                report(f'  resource name={user(filename + 1, size)!r}')
+            if op == b'\xa0\x19':
+                report(f'  InitZone args={user(reg("a0"), 14).hex()}')
             event = int.from_bytes(user(usp, 4), 'big') if op == b'\xa9\x71' else 0
             if op == b'\xab\xf9':
                 report(f'  before ticks={user(0x16a, 4).hex()} app={user(0x910, 16).hex()}')
@@ -120,7 +130,8 @@ def observe():
             remaining -= 1
             lines.enabled = False
             after_line = True
-            resume = addr + 2
+            # LoadSeg retries the jump-table entry after patching it.
+            resume = addr - 4 if op == b'\xa9\xf0' else addr + 2
             line_return = watch(resume)
             continue
         elif pc == resume:
@@ -129,9 +140,20 @@ def observe():
             if op == b'\xab\xf9':
                 report(f'  after ticks={user(0x16a, 4).hex()} app={user(0x910, 16).hex()}')
             if op == b'\xa8\x6e':
-                quickdraw('after', reg('a5'))
+                quickdraw('after', reg('a5'), slot)
+            if op == b'\xa8\x6f':
+                report(f'  OpenPort after={user(port, 108).hex()} thePort={user(slot, 4).hex()}')
             if op in (b'\xa8\xfe', b'\xa9\x12', b'\xa9\x30', b'\xa9\xcc', b'\xa9\x7b', b'\xa8\x50'):
                 report(f'  post {op.hex()} thePort={user(reg("a5")-4, 4).hex()} windows={user(0x9d6, 4).hex()} menus={user(0xa1c, 4).hex()} wm={user(0x9de, 4).hex()} cwm={user(0xd2c, 4).hex()}')
+            if op == b'\xa9\x3b':
+                menu = int.from_bytes(user(usp, 4), 'big')
+                ptr = int.from_bytes(user(menu, 4), 'big')
+                report(f'  MenuBar handle={menu:08x} ptr={ptr:08x} data={user(ptr, 20).hex()}')
+            if op == b'\xa9\x97':
+                report(f'  OpenResFile result={user(usp, 2).hex()} ResErr={user(0xa60, 2).hex()} CurMap={user(0xa5a, 2).hex()}')
+            if op in (b'\xa0\x19', b'\xa0\x1b'):
+                zone = int.from_bytes(user(0x118, 4), 'big')
+                report(f'  TheZone={zone:08x} header={user(zone, 56).hex()}')
             if event:
                 report(f'  EventRecord={user(event, 16).hex()} ticks={user(0x16a, 4).hex()}')
             if pb:

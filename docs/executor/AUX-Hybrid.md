@@ -5,7 +5,7 @@ reach `open("/dev/uinter0", 2)`. Executor reports ENOENT and exits 1.
 On the Q800 it returns fd 3. Apple then attaches shared Macintosh low
 memory and calls NewPtr. The unmodified program displayed **ls Options**
 under QEMU, accepted Return, printed the directory in CommandShell and
-returned to its prompt. See [manager startup](#h2--manager-startup) for the current stopping point.
+returned to its prompt. See [Commando resources and segments](#h2--commando-resources-and-segments) for the current stopping point.
 
 ## Replay
 
@@ -24,7 +24,7 @@ executor/tests/desktop_hybrid.sh build/executor-desktop "$root"
 ```
 
 The last command succeeds when **both** original binaries reproduce the
-current stops at GetMenuBar and CommToolboxDispatch. Add an Apple System
+current stops at OpenPort and CommToolboxDispatch. Add an Apple System
 disk as the optional third argument to also assert Finder is still active. This uses
 the Qt request interface with argv separated by a newline. No placeholder
 devices or account files. Both programs reach their AppleDouble companions.
@@ -49,7 +49,7 @@ CommandShell. Press Return in the dialog. The observer finishes at
 exit entry. It assumes this kernel's vectors at VBR zero and captures
 URP at cmdo entry 100001ee. Launch only this workload. It follows the
 address space through exec while URP is unchanged. This is a targeted
-startup observer, not a complete syscall audit. It samples the first 42 outer A-lines and reads only resident
+startup observer, not a complete syscall audit. It samples the first 500 outer A-lines and reads only resident
 direct 4 KiB pages. An empty memory sample is inconclusive. Avoid user
 breakpoints on TRAP instructions. In a control run TRAP #15 selectors
 came back unchanged and cmdo exited early. Kernel vector breakpoints
@@ -265,8 +265,8 @@ each trap's Pascal stack effect.
 
 ### QuickDraw measurements
 
-The [GDB observer](../../tools/aux311/hybrid_trace.py) now samples 210
-bytes around A5. On the Q800, cmdo passed 00e768a0 at USP to InitGraf
+The [GDB observer](../../tools/aux311/hybrid_trace.py) samples the QD globals
+relative to the supplied thePort slot and the pointer at A5. On the Q800, cmdo passed 00e768a0 at USP to InitGraf
 and returned with USP advanced by four. The first long at A5 pointed to
 thePort, but thePort itself remained nil. Preserve that distinction.
 The [ROMlib call](../../executor/core/romlib/quickdraw/qGrafport.cpp)
@@ -303,11 +303,10 @@ beyond stack and PC are not emulated.
 
 ## H2 — Manager startup
 
-**Next on cmdo is GetMenuBar** (A93B at 47e08692). QEMU returns a
-handle in a four-byte Pascal result slot. Inspect the handle, its lifetime
-and its first consumer before implementing it. The next observed call
-is OpenResFile (A997). A menu handle can contain further Mac pointers.
-Never return a ROMlib master pointer to COFF without translation.
+GetMenuBar (A93B at 47e08692) returns an empty list handle in a
+four-byte Pascal result slot. The bridge copies only a verified empty
+ROMlib menu bar. A populated menu contains nested Mac pointers and
+still needs translation.
 
 CommandShell reaches CommToolboxDispatch (A08B at 1002825a) after
 MaxApplZone, MoreMasters and manager initialization. Identify its selector
@@ -382,3 +381,74 @@ A4 was zero at the fault. The exact return address varied between runs.
 Capture A4 before that call and the preceding resource request next.
 There is no confirmed causal link to GetResource. The final single-pair
 and 15-pair replays passed. Keep this open.
+
+
+## H2 — Commando resources and segments
+
+**Resume at OpenPort (A86F) in Commando CODE 2.** The original COFF
+program has launched a second, classic Macintosh program on the same
+UNIX CPU. Its executable segments run on Qt and WASM. CommandShell
+still stops at CommToolboxDispatch. No visible hybrid dialog yet.
+
+### Trace of the original cmdo ls
+
+1. GetMenuBar returns a guest handle to an empty menu list. OpenResFile
+   on `/:mac:lib:cmdo:l:ls` returns -1, ResErr -39 (eofErr), leaving
+   CurMap unchanged. The guest opens /mac/lib/cmdo/l/ls through UNIX.
+2. NewPtr reserves 200000 bytes, InitZone requests 64 master pointers,
+   SetZone selects it, and Apple parses the definition. The guest makes
+   33 StringWidth calls during layout. All 33 results matched in order
+   between the Q800 and Qt with System 7.6.1. Compare the first word
+   on the stack at 47e0b3fc with each traced StringWidth result.
+3. OpenResFile on `/:mac:bin:Commando` opens the AppleSingle resource
+   fork. CurMap changes to the local refnum. Get1Resource loads the
+   1952-byte CODE 0. Apple copies the 1936-byte jump table, changes A5
+   and the stack, and patches RecoverHandle. The UNIX CPU executes the
+   jump table and all loaded code. No Mac CPU trap vector is replaced.
+4. CODE 1 (26838 bytes, 120 entries) calls CODE 14 (2574 bytes, one
+   entry). GetNamedResource misses the optional static constructor list.
+   After TickCount and UnloadSeg, CODE 2 (15722 bytes, 21 entries) calls
+   InitGraf with thePort at A5 minus 0xe34, then OpenPort. The original
+   COFF wrapper used A5 minus four. Follow the pointer at A5.
+5. The [tracer](../../tools/aux311/hybrid_trace.py) breaks at the JMP
+   installed four bytes before each LoadSeg instruction. Waiting for
+   the following PC misses entry into the newly loaded code.
+
+### Next experiment
+
+In the Q800 trace, the inner InitGraf wrote 00e4024c at A5=00e41080.
+OpenPort at 00e315e0 took a pointer to 108 zero bytes at 00e3f6f6.
+On return that address was in thePort. The record contained the screen
+bitmap, full screen portRect, visRgn and clipRgn handles 00e10c10 and
+00e10c0c. Compare those handles and their contents next. Keep the
+guest port distinct from the shared Window Manager port. The following
+calls include LoadSeg 3, GetScrap and trap availability checks.
+The 500-call observer stopped with the dialog visible. Return executed
+the command and exit(0) was recorded.
+
+### Implementation boundaries
+
+[resources.cpp](../../executor/core/aux68k/resources.cpp) reads v1
+AppleSingle and % AppleDouble forks in session files. Refnums, handles,
+zone allocations and segment targets are guest-local. Names match
+exact bytes. The private list of open forks is limited to 16. There
+is no Finder file access, resource writeback or general map chain.
+
+Small outer allocations retain the System heap bridge. One large guest
+allocation of up to 256 KiB backs the parsing zone. An external live
+allocation map reuses gaps. No guest-supplied heap links go to ROMlib.
+Guest master pointers are fixed and limited to 1024 per invocation.
+HLock and MoveHHi only validate a live handle. The initial PixPat
+models the pattern bytes, not nested color handles. StringWidth uses
+a temporary ROMlib port with guest font and size. The port snapshot
+and rectangle operations remain private to the COFF process. The
+StringWidth adapter currently accepts up to 201 text bytes. Only
+uncompressed short-format segment tables have been exercised.
+
+HybridResources covers reading through a handle, clearing the master
+pointer on release and rejecting invalid offsets. HybridLoadSeg runs
+a synthetic segment, unloads and reloads it, and rejects a bad jump
+offset. Four extra bytes cover 68040 prefetch at the end of executable
+segments. The desktop and browser replays poll across bounded turns.
+Six 15-pair desktop batches passed after this change. The intermittent
+Qt issue above remains open.
