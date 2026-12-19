@@ -24,7 +24,7 @@ executor/tests/desktop_hybrid.sh build/executor-desktop "$root"
 ```
 
 The last command succeeds when **both** original binaries reproduce the
-current AUXDispatch stop after PBOpenWD and DisposePtr. Add an Apple System
+current stops at InitGraf and MaxApplZone. Add an Apple System
 disk as the optional third argument to also assert Finder is still active. This uses
 the Qt request interface with argv separated by a newline. No placeholder
 devices or account files. Both programs reach their AppleDouble companions.
@@ -49,7 +49,7 @@ CommandShell. Press Return in the dialog. The observer finishes at
 exit entry. It assumes this kernel's vectors at VBR zero and captures
 URP at cmdo entry 100001ee. Launch only this workload. It follows the
 address space through exec while URP is unchanged. This is a targeted
-startup observer, not a complete syscall audit. It samples the first twelve outer A-lines and reads only resident
+startup observer, not a complete syscall audit. It samples the first 24 outer A-lines and reads only resident
 direct 4 KiB pages. An empty memory sample is inconclusive. Avoid user
 breakpoints on TRAP instructions. In a control run TRAP #15 selectors
 came back unchanged and cmdo exited early. Kernel vector breakpoints
@@ -135,7 +135,7 @@ Limits for this experiment:
 * tLOW uses the private low page with a provisional CurrentA5 of 8000.
   It does not share Finder globals or implement task switching. Fork
   after attach is unsupported. The bridge has no general shared memory,
-  application heap or window/event support yet.
+  application heap, window support or general event queue yet.
 * Unsupported Toolbox calls stop the UNIX job (status 139 with diagnostic).
   The first window milestone remains open. No Finder launch association yet.
 
@@ -169,12 +169,46 @@ does not require mounting the UNIX tree as a Macintosh volume.
   checks. There is no general Resource Manager or shared Finder refnum.
   The Q800 trace establishes the nonzero refnum, not its underlying file.
 
-**Next stop on Qt and WASM** — both binaries reach ABF9 at 47e03bf0
+## H2 — AUXDispatch and the first event polls
+
+Both binaries reach ABF9 at 47e03bf0
 with A0=0900 and D0=2. The A/UX header /usr/include/mac/aux.h calls
 this AUXDispatch. The selector comes from the stack. On QEMU cmdo
 passes a null pointer and 002f (AUX_ATTACHTIMER), then a null pointer
 and 002e (AUX_BEGINAPPLICATION) at 47e03c0e. Each consumes six bytes
 and leaves a zero long in the Pascal result slot. D0 holds A5 on return.
 OSDispatch A88F selectors 0013 and 0011 follow, then EventAvail A971.
-Measure the timer and application state needed for the first event
-before implementing those calls. The window milestone is still open.
+
+The Q800 already had CurApName set to cmdo at 0910 and Ticks at 016a
+before selector 47. Ticks advanced from 111e to 111f across the call
+and reached 1120 by the first event. The observer samples before and
+after each ABF9 and records the 16 bytes written by EventAvail.
+The trace establishes observable startup state, not how Apple delivers
+asynchronous callbacks.
+
+Executor writes the COFF leaf name to private low memory and samples
+Executor's clock at layer attachment. After selector 47 the scheduler
+refreshes ticks, global mouse position and modifiers before each run.
+Selector 46 marks the application started. These Pascal traps advance
+USP and leave the caller's result slot in place. They do not use the
+UNIX carry/errno convention.
+
+| Q800 cmdo after AUX_BEGINAPPLICATION | Executor behavior |
+|---|---|
+| A88F 0013 at 47e09d82 returned 7ffc in a word slot on one boot | Returns the guest PID as an opaque word. The reference value changes across runs. |
+| A88F 0011 at 47e09d6a received that word and returned a zero long | Accepts the matching word. Both calls repeat once. Their broader semantics are unverified. |
+| A971 at 47e0778a with mask ffff returned true, what=15, message=01000002 | One private suspend notification. A mask excluding OS events leaves it pending. |
+| Three more polls returned false with null events | Writes timestamp, mouse and modifiers for every result. Finder retains its input queue. |
+
+The synthetic HybridStartup test checks the Pascal slots, masked poll,
+suspend and null records, and Ticks against a supplied clock. These
+startup events do not implement normal window input or timer interrupts.
+
+**Resume at InitGraf.** cmdo now stops at A86E, PC 47e0a5c0. QEMU
+passes 00e768a0 (CurrentA5 minus four) on the stack and pops four bytes.
+Inspect the QuickDraw globals around A5 before and after. Check whether
+the wrapper can safely use a private port without changing Finder's port.
+The next Q800 calls include InitFonts, FlushEvents, InitWindows,
+InitMenus and TEInit. CommandShell takes a different path in Executor
+through unsupported TRAP #15 syscall 88 and then MaxApplZone (A063 at
+47e09762). The current Q800 observer targets cmdo only.

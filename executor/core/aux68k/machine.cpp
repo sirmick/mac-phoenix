@@ -196,7 +196,7 @@ std::unique_ptr<Machine> Machine::fork() const
 
 cpu::Host::OpResult Machine::host_op(cpu::Core &c, uint32_t, uint32_t pc)
 {
-    if (pc == gate + 10 * 4 && ui == UI::enabled && (c.reg(SR) & 0x2000))
+    if (pc == gate + 10 * 4 && ui >= UI::enabled && (c.reg(SR) & 0x2000))
         trap = 10;
     else if ((pc == gate + 32 * 4 || pc == gate + 47 * 4) && (c.reg(SR) & 0x2000))
     {
@@ -226,6 +226,10 @@ uint8_t *Machine::block(uint32_t addr, uint32_t count) const
 // this machine's private resource space. Do not open a Finder file.
 void Machine::setApplication(const Files &files, std::string path)
 {
+    auto leaf = path.substr(path.rfind('/') + 1);
+    unsigned length = std::min<size_t>(leaf.size(), 31);
+    mem.write8(0x910, length); // CurApName, private Pascal string
+    for (unsigned i = 0; i < length; ++i) mem.write8(0x911 + i, leaf[i]);
     applicationFork.clear();
     path.insert(path.rfind('/') + 1, "%");
     auto it = files.find(path);
@@ -277,7 +281,82 @@ int Machine::openWD(uint32_t pb, bool trace)
     return err;
 }
 
-void Machine::toolbox(Runtime::NewPtr allocatePtr, bool trace)
+// Pascal traps leave their result in the caller's reserved slot. The
+// exception frame lives on the supervisor stack until RTE.
+bool Machine::startupTrap(uint16_t op, uint32_t pc, int pid, bool trace)
+{
+    auto usp = core->reg(USP);
+    auto sp = core->reg(A7);
+    uint32_t d0 = core->reg(A5), a0 = pc + 2;
+    unsigned pop;
+    bool zero = true;
+    if (op == 0xabf9) // AUXDispatch(short selector, Ptr p)
+    {
+        if (!valid(usp, 10) || mem.read32(usp)) return false;
+        auto selector = mem.read16(usp + 4);
+        if (selector == 47 && ui == UI::enabled)
+            ui = UI::timer;
+        else if (selector == 46 && ui == UI::timer)
+        {
+            ui = UI::started;
+            suspendPending = true;
+        }
+        else return false;
+        pop = 6;
+        mem.write32(usp + pop, 0);
+        if (trace) fprintf(stderr, "  AUXDispatch selector=%u result=0\n", selector);
+    }
+    else if (op == 0xa88f && ui == UI::started && valid(usp, 4))
+    {
+        // libmac1_s asks for a word then passes it straight back. Use
+        // the current task's identity, never the foreground Mac's.
+        auto selector = mem.read16(usp);
+        if (selector == 0x13)
+        {
+            pop = 2;
+            a0 = uint16_t(pid);
+            mem.write16(usp + pop, a0);
+            zero = false;
+        }
+        else if (selector == 0x11 && mem.read16(usp + 2) == uint16_t(pid) && valid(usp, 8))
+        {
+            pop = 4;
+            d0 = 0;
+            mem.write32(usp + pop, 0);
+        }
+        else return false;
+        if (trace) fprintf(stderr, "  OSDispatch selector=%04x task=%d\n", selector, pid);
+    }
+    else if (op == 0xa971 && ui == UI::started && valid(usp, 8))
+    {
+        auto record = mem.read32(usp);
+        if (!valid(record, 16)) return false;
+        bool suspend = suspendPending && (mem.read16(usp + 4) & 0x8000);
+        if (suspend) suspendPending = false;
+        mem.write16(record, suspend ? 15 : 0);
+        mem.write32(record + 2, suspend ? 0x01000002 : 0);
+        mem.write32(record + 6, event.ticks);
+        mem.write16(record + 10, event.v);
+        mem.write16(record + 12, event.h);
+        mem.write16(record + 14, event.modifiers);
+        pop = 6;
+        mem.write8(usp + pop, suspend);
+        d0 = (d0 & 0xffff0000) | (suspend ? 0x100 : 0);
+        zero = !suspend;
+        if (trace) fprintf(stderr, "  EventAvail what=%d ticks=%u\n", suspend ? 15 : 0, event.ticks);
+    }
+    else return false;
+
+    core->set_reg(USP, usp + pop);
+    core->set_reg(D0, d0);
+    core->set_reg(A0, a0);
+    mem.write16(sp, (mem.read16(sp) & ~0xf) | (zero ? 4 : 0));
+    mem.write32(sp + 2, pc + 2);
+    trap = -1;
+    return true;
+}
+
+void Machine::toolbox(Runtime::NewPtr allocatePtr, int pid, bool trace)
 {
     auto sp = core->reg(A7);
     auto pc = mem.read32(sp + 2);
@@ -314,6 +393,7 @@ void Machine::toolbox(Runtime::NewPtr allocatePtr, bool trace)
     }
     else
     {
+        if (startupTrap(op, pc, pid, trace)) return;
         char message[80];
         snprintf(message, sizeof message, "unsupported Toolbox trap %04x at %08x D0=%08x A0=%08x",
                  op, pc, d0, a0);

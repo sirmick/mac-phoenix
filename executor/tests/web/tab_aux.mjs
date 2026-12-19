@@ -27,14 +27,17 @@ try {
         assert.equal(await request(page, 'aux-load', '/' + file + ' /tmp/prog'), true);
     }
     if (hybrid) {
-        for (const argv of ['/mac/bin/cmdo\nls', '/mac/bin/CommandShell']) {
-            assert.deepEqual(await request(page, 'aux-exec', argv), {
-                status: 139, output: '', error: 'unsupported Toolbox trap abf9 at 47e03bf0 D0=00000002 A0=00000900'
-            });
+        for (const [argv, stop] of [
+            ['/mac/bin/cmdo\nls', 'a86e at 47e0a5c0'],
+            ['/mac/bin/CommandShell', 'a063 at 47e09762']
+        ]) {
+            const r = await request(page, 'aux-exec', argv);
+            assert.equal(r.status, 139);
+            assert(r.error.startsWith('unsupported Toolbox trap ' + stop), r.error);
         }
         assert.equal(await request(page, 'app'), 'Finder');
         assert(await until(() => request(page, 'windows').then(ws => ws.some(w => w.title === 'Desktop')), 15000));
-        console.log('PASS hybrid startup through PBOpenWD and DisposePtr');
+        console.log('PASS hybrid startup through AUXDispatch');
     }
     if (probe)
         assert.deepEqual(await request(page, 'aux-exec', '/bin/probe'),

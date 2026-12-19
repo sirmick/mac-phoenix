@@ -73,7 +73,7 @@ def observe():
     aline = 0x10012456
     sites = {0x54a26: 0, 0x549ca: 15}
     lines = watch(aline)
-    remaining = 12
+    remaining = 24
     for site in sites:
         watch(site)
     pending = {}
@@ -89,8 +89,11 @@ def observe():
         usp = int(registers.split('A7(USP) = ')[1][:8], 16) if pc in sites or pc == aline else reg("sp")
         if pc == aline:
             addr = saved_pc()
-            report(f'aline {addr:08x} {user(addr, 2).hex()} D0={reg("d0"):08x} A5={reg("a5"):08x} USP={usp:08x}')
             op = user(addr, 2)
+            report(f'aline {addr:08x} {op.hex()} D0={reg("d0"):08x} A5={reg("a5"):08x} USP={usp:08x}')
+            event = int.from_bytes(user(usp, 4), 'big') if op == b'\xa9\x71' else 0
+            if op == b'\xab\xf9':
+                report(f'  before ticks={user(0x16a, 4).hex()} app={user(0x910, 16).hex()}')
             pb = reg("a0") if op == b'\xa2\x60' and reg("d0") == 1 else 0
             report(f'  CurApRefNum={user(0x900, 2).hex()} A0={reg("a0"):08x} stack={user(usp, 12).hex()}')
             if pb:
@@ -109,6 +112,10 @@ def observe():
         elif pc == resume:
             report(f'aline return {pc:08x} D0={reg("d0"):08x} A0={reg("a0"):08x} USP={usp:08x}')
             report(f'  SR={reg("ps"):04x} stack={user(usp, 12).hex()}')
+            if op == b'\xab\xf9':
+                report(f'  after ticks={user(0x16a, 4).hex()} app={user(0x910, 16).hex()}')
+            if event:
+                report(f'  EventRecord={user(event, 16).hex()} ticks={user(0x16a, 4).hex()}')
             if pb:
                 report(f'  PB out={user(pb, 52).hex()}')
             if remaining:

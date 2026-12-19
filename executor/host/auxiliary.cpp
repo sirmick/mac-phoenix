@@ -5,7 +5,9 @@
 #include "internal.h"
 #include <Gestalt.h>
 #include <MemoryMgr.h>
+#include <ToolboxEvent.h>
 #include <mman/mman.h>
+#include <osevent/osevent.h>
 #include <chrono>
 #include <cstring>
 #include <fstream>
@@ -31,6 +33,14 @@ std::shared_ptr<uint8_t> mac_new_ptr(uint32_t size)
         DisposePtr(reinterpret_cast<Ptr>(p));
         LM(MemErr) = saved;
     }};
+}
+
+// Sample global coordinates without polling or removing Finder events.
+aux68k::Runtime::EventState mac_event_state()
+{
+    using namespace Executor;
+    auto point = LMGetMouseLocation2();
+    return {C_TickCount(), point.v, point.h, uint16_t(ROMlib_GetModifiers())};
 }
 
 std::unique_ptr<aux68k::Runtime> runtime;
@@ -129,7 +139,7 @@ std::optional<std::string> aux_request(const std::string &op, const std::string 
         runtime.reset();
         return "true";
     }
-    if (!runtime) runtime = std::make_unique<aux68k::Runtime>(mac_new_ptr);
+    if (!runtime) runtime = std::make_unique<aux68k::Runtime>(mac_new_ptr, mac_event_state);
     auto &r = *runtime;
     if (op == "aux-load")
     {

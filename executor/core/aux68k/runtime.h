@@ -14,7 +14,14 @@ class Runtime
     // ROMlib supplies a bounded Macintosh allocation. No guest addresses
     // are converted to host pointers by the UNIX runtime.
     using NewPtr = std::shared_ptr<uint8_t> (*)(uint32_t size);
-    explicit Runtime(NewPtr allocate = nullptr);
+    struct EventState
+    {
+        uint32_t ticks;
+        int16_t v, h;
+        uint16_t modifiers;
+    };
+    using Sample = EventState (*)();
+    explicit Runtime(NewPtr allocate = nullptr, Sample sample = nullptr);
     ~Runtime();
     bool put(const std::string &path, std::string bytes);
     // Empty error on success. argv[0] names the executable.

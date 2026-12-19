@@ -14,10 +14,10 @@ Qt and browser WASM together. Use ordinary document associations for COFF
 and scripts. No custom Finder, new Commando interpreter or Apple kernel
 port is required to start. Persistent volume format is still undecided.
 
-**Resume in H2 at AUXDispatch.** [Replay and trace](AUX-Hybrid.md).
-Apple returns fnfErr for PBOpenWD on /mac/bin. Executor now follows
-that path through DisposePtr and binds a private application fork.
-The next call is ABF9 at 47e03bf0, selector 47 on the Pascal stack.
+**Resume in H2 at InitGraf.** [Replay and measurements](AUX-Hybrid.md).
+cmdo runs the AUXDispatch pair and four EventAvail polls, then passes
+CurrentA5 minus four to InitGraf on the reference. Trace the QuickDraw
+globals before exposing a port. CommandShell stops at MaxApplZone.
 Keep the live demo separate from disposable test instances.
 Review [deferred work](#deferred-work) at each milestone.
 
@@ -170,6 +170,8 @@ both Qt and WASM as these paths become reachable.
 | TRAP #15 compatibility flags | Before relying on signal or compatibility modes, compare #127 and #128. Apple starts at 0x403, sets 0x41f and returns the old flags. Executor starts at zero and returns zero on set. Identify which bits affect the workload. |
 | Startup environment | #100 is unsupported. The private replay omits /etc/passwd, .aux_prefs and the System file. Trace #100 output and compare home, preferences and System discovery with a clean test account if behavior diverges. Keep real account data out of fixtures. |
 | Low memory and UI ownership | tLOW is private, CurrentA5 is provisional and fork after attach is rejected. For H2, trace timer and event callbacks into COFF. Switch to Finder and back during a busy UNIX task and verify A5, heap, event delivery and cleanup. Test fork and exec from an attached process before supporting hybrid children. |
+| Timers and events | AUX_ATTACHTIMER refreshes ticks at CPU run boundaries. BEGINAPPLICATION supplies a private suspend notification. OSDispatch 0013/0011 round-trip a PID. Before interactive use, verify the selectors, timer callbacks, suspend/resume and masks against QEMU, then route real input without stealing Finder events. |
+| CommandShell startup | TRAP #15 syscall 88 at 100003a2 returns ENOSYS before MaxApplZone. Trace CommandShell separately on QEMU before relying on its heap or session state. |
 | Toolbox memory | System heap blocks use a 64 KiB alias window with 64 live blocks. Space resets when all blocks are freed. Exercise interleaved disposal, memory pressure, relocatable handles and nested pointers when the first resource or drawing call needs them. Check Finder survives a failed allocation. |
 | Working directories | The observed /mac/bin failure is correct on Apple. Successful WD creation, relative paths, other volumes, async completion and ioCmdAddr remain unverified. Before file selection or F1, capture a successful open, use its reference for a second lookup and close it. |
 | Resource forks | CurApRefNum 2 names a private copy from the v1 % companion. The Q800 trace proves a nonzero refnum only. Before H3, trace resource lookup order, missing or invalid forks, OpenRFPerm fallback and close. Verify the actual Commando resources and ls and grep definitions. |

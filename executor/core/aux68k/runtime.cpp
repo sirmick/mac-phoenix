@@ -149,6 +149,7 @@ bool stringsAt(Machine &m, uint32_t address, Args &out)
 struct Runtime::State
 {
     Runtime::NewPtr allocatePtr;
+    Runtime::Sample sample;
     const bool trace = std::getenv("EXECUTOR_AUX_TRACE") != nullptr;
     Files fs;
     // The front process owns this invocation. Children are reaped by wait,
@@ -564,6 +565,7 @@ struct Runtime::State
                         if (mem.read32(c) != unsigned(p.pid)) return done(invalid);
                         if (!stringAt(m, mem.read32(c + 4), path)) return done(badAddress);
                         if (path.size() != mem.read16(c + 8)) return done(invalid);
+                        if (m.ui != Machine::UI::attached) return done(invalid);
                         m.setApplication(fs, normalize(p.cwd, path));
                         if (trace) fprintf(stderr, "  UI_SETCOFFNAME %s length %u\n", path.c_str(), mem.read16(c + 8));
                         return done(0);
@@ -575,6 +577,7 @@ struct Runtime::State
                         mem.write16(0x900, m.applicationFork.empty() ? 0 : 2);
                         if (trace) fprintf(stderr, "  UI_ATTACHLAYER CurApRefNum=%u fork=%zu\n",
                                            mem.read16(0x900), m.applicationFork.size());
+                        if (sample) mem.write32(0x16a, sample().ticks);
                         m.ui = Machine::UI::layer;
                         return done(0);
                     case 0x20005101: // UI_SET
@@ -645,9 +648,10 @@ struct Runtime::State
     }
 };
 
-Runtime::Runtime(NewPtr allocate) : state(new State)
+Runtime::Runtime(NewPtr allocate, Sample sample) : state(new State)
 {
     state->allocatePtr = allocate;
+    state->sample = sample;
 }
 
 Runtime::~Runtime() = default;
@@ -713,11 +717,16 @@ void Runtime::run(unsigned rounds)
             auto &m = *p.machine;
             if (m.trap < 0)
             {
+                if (m.ui >= Machine::UI::timer && s.sample)
+                {
+                    m.event = s.sample();
+                    m.mem.write32(0x16a, m.event.ticks);
+                }
                 m.run();
                 if (m.trap < 0) ++quanta;
                 progress = true;
             }
-            if (m.trap == 10 && m.fault.empty()) m.toolbox(s.allocatePtr, s.trace);
+            if (m.trap == 10 && m.fault.empty()) m.toolbox(s.allocatePtr, p.pid, s.trace);
             if (!m.fault.empty())
             {
                 s.error = m.fault;

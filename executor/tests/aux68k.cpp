@@ -265,4 +265,47 @@ TEST(Aux68k, HybridWorkingDirectory)
         pb.reset();
     }
 }
+
+// Check the Pascal result slots as guest code sees them. The first poll
+// excludes OS events, so the startup notification must still be pending.
+TEST(Aux68k, HybridStartup)
+{
+    static std::shared_ptr<uint8_t> bytes;
+    Runtime r([](uint32_t size) {
+        bytes.reset(new uint8_t[size](), std::default_delete<uint8_t[]>());
+        return bytes;
+    }, [] { return Runtime::EventState{0x12345678, -2, 45, 0x80}; });
+
+    auto image = hybrid({
+        0x2448, // save allocation in a2
+        0x70ff, 0x2f00, 0x3f3c, 47, 0x42a7, 0xabf9, 0x255f, 32, // attach timer
+        0x70ff, 0x2f00, 0x3f3c, 46, 0x42a7, 0xabf9, 0x255f, 36, // begin application
+        0x4267, 0x3f3c, 0x13, 0xa88f, 0x355f, 40, // task word
+        0x70ff, 0x2f00, 0x3f2a, 40, 0x3f3c, 0x11, 0xa88f, 0x201f, // pass it back
+        0x4267, 0x4267, 0x2f0a, 0xa971, 0x355f, 42, // mask 0
+        0x4267, 0x3f3c, 0xffff, 0x2f0a, 0xa971, 0x355f, 44, // suspend
+        0x4267, 0x3f3c, 0xffff, 0x486a, 16, 0xa971, 0x355f, 46, // null
+        0x2578, 0x016a, 48, // low-memory ticks
+        0x91c8, 0x7001, 0x4e4f // exit(0)
+    });
+    ASSERT_TRUE(r.put("/hybrid", image));
+    ASSERT_EQ("", r.start({"/hybrid"}));
+    r.run(32);
+    ASSERT_EQ(0, r.status()) << r.error();
+    ASSERT_NE(nullptr, bytes);
+    std::string expected(52, 0);
+    put(expected, 0, 15, 2);
+    put(expected, 2, 0x01000002);
+    for (int offset : {0, 16})
+    {
+        put(expected, offset + 6, 0x12345678);
+        put(expected, offset + 10, 0xfffe002d);
+        put(expected, offset + 14, 0x80, 2);
+    }
+    put(expected, 40, 1, 2);
+    put(expected, 44, 0x0100, 2);
+    put(expected, 48, 0x12345678);
+    EXPECT_EQ(expected, std::string(reinterpret_cast<char *>(bytes.get()), 52));
+    bytes.reset();
+}
 } // namespace
