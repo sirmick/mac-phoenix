@@ -4,6 +4,7 @@ Start with the artifact you need. Commands below run from the repository root.
 
 | Goal | Start here |
 |---|---|
+| Plan an A/UX 3.1.1 userland from original media | [A/UX provisioning milestones](executor/AUX-Roadmap.md#p1--original-media-to-a-clean-installed-reference) |
 | Find or verify an installer | [macfetch](MacFetch.md) |
 | Build a boot disk from original media | [Build Mac OS 7.6.1](#build-mac-os-761) |
 | Choose disks for a desktop | [System and development](#the-system-and-development-disks), [games](#the-game-disks), [productivity and creative](#the-productivity-disks) |
