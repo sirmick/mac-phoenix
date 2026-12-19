@@ -349,7 +349,8 @@ bool Machine::startupTrap(uint16_t op, uint32_t pc, int pid, bool trace)
     return true;
 }
 
-void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitManager initManager, const Files &files, int pid, bool trace)
+void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitManager initManager, Runtime::Toolbox call,
+                      const Files &files, int pid, bool trace)
 {
     auto sp = core->reg(A7);
     auto pc = mem.read32(sp + 2);
@@ -492,7 +493,9 @@ void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitManager initMana
         err = workingDirectory(a0, d0, trace);
     else if (op == 0xa01f) // DisposePtr accepts only a live allocation base
     {
-        err = (zone.live.erase(a0) || blocks.erase(a0)) ? 0 : -110;
+        bool owned = pinned.count(a0) || std::any_of(handles.begin(), handles.end(),
+            [a0](const auto &entry) { return entry.second == a0; });
+        err = !owned && (zone.live.erase(a0) || blocks.erase(a0)) ? 0 : -110;
         if (blocks.empty()) sharedBytes = 0;
         mem.write16(0x220, err);
         if (trace) fprintf(stderr, "  %08x DisposePtr(%08x) MemErr=%d\n", pc, a0, err);
@@ -509,6 +512,7 @@ void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitManager initMana
     {
         if (startupTrap(op, pc, pid, trace)) return;
         if (windowsReady && (resourceTrap(op, files, allocatePtr, initManager, trace) ||
+                             (call && call(*this, op, allocatePtr, trace)) ||
                              graphicsTrap(op, allocatePtr, initManager, trace))) return;
         char message[80];
         snprintf(message, sizeof message, "unsupported Toolbox trap %04x at %08x D0=%08x A0=%08x",

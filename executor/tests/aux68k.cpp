@@ -427,6 +427,29 @@ static std::string resourceFile()
     return data;
 }
 
+TEST(Aux68k, HybridHandleResize)
+{
+    Runtime r([](uint32_t size) {
+        return std::shared_ptr<uint8_t>(new uint8_t[size](), std::default_delete<uint8_t[]>());
+    }, nullptr, [](uint16_t, uint8_t (&)[Runtime::qdSize]) { return true; });
+    auto image = hybrid({
+        0x42a7, 0x3f3c, 47, 0x42a7, 0xabf9, 0x588f,
+        0x42a7, 0x3f3c, 46, 0x42a7, 0xabf9, 0x588f,
+        0x486d, 0xfffc, 0xa86e, 0xa912,
+        0x7004, 0xa122, 0x2448, 0x2250, // NewHandle(4), save master in A2
+        0x22bc, 0x4142, 0x4344, 0xa02a, // write ABCD and unlock
+        0x7007, 0xa024, 0x204a, 0x70ff, 0xa024, // grow then fail an oversized request
+        0x4878, 4, 0x2f12, 0x4878, 1, 0x42a7, 0x7004, 0x4e40,
+        0x204a, 0xa025, 0x2040, 0x7001, 0x4e4f // exit(GetHandleSize(original master))
+    });
+    ASSERT_TRUE(r.put("/grow", image));
+    ASSERT_EQ("", r.start({"/grow"}));
+    r.run(64);
+    r.run(64);
+    EXPECT_EQ(7, r.status()) << r.error();
+    EXPECT_EQ("ABCD", r.output());
+}
+
 TEST(Aux68k, HybridResources)
 {
     Runtime r([](uint32_t size) {

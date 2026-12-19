@@ -5,7 +5,7 @@ Handoff, 2026-12-19. Work on `wash/aux311` in
 `5630df8bf`. [Builds, tests, runtime limits](AUX311.md) and
 [reference machine and historical ROM work](../cpu/AUX311.md).
 
-Start with the [handover and proposed API batches](AUX-Handover.md).
+Start with the [handover and generated bridge](AUX-Handover.md).
 
 ## Decision and first action
 
@@ -16,9 +16,9 @@ Qt and browser WASM together. Use ordinary document associations for COFF
 and scripts. No custom Finder, new Commando interpreter or Apple kernel
 port is required to start. Persistent volume format is still undecided.
 
-**Resume in H2 at Commando NewDialog.** [Port and dialog trace](AUX-Hybrid.md#h2--commando-port-and-dialog-handoff).
-The original code created a 28-item DITL. Translate the hidden dialog
-and its controls before attempting foreground display. CommandShell
+**Resume in H2 at ShowWindow.** [Generated bridge and differential](AUX-Hybrid.md#h2--hidden-dialogs).
+Three hidden dialogs now exist. Make the COFF process own its first
+visible window, then handle updates and return to Finder. CommandShell
 remains at CommToolboxDispatch.
 Keep the live demo separate from disposable test instances.
 Review [deferred work](#deferred-work) and refresh the [API coverage report](AUX-Coverage.md) at each milestone.
@@ -180,6 +180,7 @@ both Qt and WASM as these paths become reachable.
 | Manager startup | Only private suspend-event flushing, cursor state and nil InitDialogs callbacks are modeled. Verify foreground menus and input as soon as a window appears. |
 | Trap patches | MenuKey and RecoverHandle replacements are private to the COFF CPU. The original MenuKey call still stops. Verify RecoverHandle chaining. Trace cleanup and verify restore when canceling and repeating cmdo. |
 | Syscall 136 | cmdo uses TRAP #15 at 47f0677a after installing MenuKey. QEMU returned zero. Executor reports ENOSYS. The kernel table names it _gettimeofday. Compare its output before relying on time values. |
+| Hidden dialogs | Replace the standard backing controls for CDEF 257/258. Implement COFF user-item callbacks before trusting rendering. Synchronize guest menu contents, text edits, dialog text handles and port regions. Test Return, Cancel and changed options against Q800. |
 | Toolbox memory | The outer 64 KiB alias window now coexists with one guest parsing zone. Master pointers are fixed. Check pressure, compaction, zone disposal, handle reuse and nested color handles before relying on them. Check Finder survives a failed allocation. |
 | Working directories | The observed /mac/bin failure is correct on Apple. Default root open and lookup now work. Verify close, relative names, other directories, async completion and ioCmdAddr before file selection or F1. |
 | Resource forks | CurApRefNum 2 names a private copy from the v1 % companion. The Q800 trace proves a nonzero refnum only. Commando CODE resources load from AppleSingle. Check lookup order, casing, repeated resource identity, missing forks, OpenRFPerm fallback and close. Verify grep as well as ls. |

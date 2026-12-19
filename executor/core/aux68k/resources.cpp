@@ -152,6 +152,7 @@ uint32_t Machine::newHandle(uint32_t size, Runtime::NewPtr allocatePtr)
     auto h = nextMaster;
     nextMaster += 4;
     handles.emplace(h, p);
+    handleSizes.emplace(h, size);
     mem.write32(h, p);
     return h;
 }
@@ -163,6 +164,8 @@ void Machine::releaseHandle(uint32_t master)
     blocks.erase(data);
     mem.write32(master, 0);
     handles.erase(master);
+    handleSizes.erase(master);
+    pinned.erase(master);
 }
 
 uint32_t Machine::copyHandle(Runtime::NewPtr allocatePtr, const void *data, unsigned size, unsigned padding)
@@ -499,6 +502,38 @@ bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allo
             core->set_reg(USP, usp + 4);
             break;
         }
+        case 0xa025: // GetHandleSize, exact logical size without zone padding
+            if (!handles.count(a0)) result(-109);
+            else
+            {
+                result(0);
+                auto size = handleSizes.at(a0);
+                core->set_reg(D0, size);
+                if (size) mem.write16(sp, mem.read16(sp) & ~4);
+            }
+            break;
+        case 0xa024: // SetHandleSize, preserve identity and old storage on failure
+        {
+            if (!handles.count(a0)) { result(-109); break; }
+            if (pinned.count(a0)) { result(-117); break; } // memLockedErr
+            auto old = handles.at(a0), size = core->reg(D0);
+            if (size == handleSizes.at(a0)) { result(0); break; }
+            if (!size || size > page * 4) { result(-108); break; }
+            bool inZone = zone.live.count(old);
+            if (!inZone && (size > page || (zone.first && mem.read32(0x118) == zone.base))) { result(-108); break; }
+            auto dest = inZone ? zone.take(size) : newPtr(size, allocatePtr);
+            if (!dest) { result(-108); break; }
+            for (unsigned i = 0; i < std::min(size, handleSizes.at(a0)); ++i)
+                mem.write8(dest + i, mem.read8(old + i));
+            zone.live.erase(old);
+            blocks.erase(old);
+            handles[a0] = dest;
+            handleSizes[a0] = size;
+            mem.write32(a0, dest);
+            result(0);
+            break;
+        }
+        case 0xa02a: // HUnlock
         case 0xa064: // MoveHHi
         case 0xa029: // HLock: fixed guest master pointers never move
             result(handles.count(a0) ? 0 : -109);
@@ -507,7 +542,7 @@ bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allo
         {
             if (!valid(usp, 4)) return false;
             auto it = handles.find(mem.read32(usp));
-            if (it == handles.end()) return false;
+            if (it == handles.end() || pinned.count(it->first)) return false;
             releaseHandle(it->first);
             mem.write16(0xa60, 0);
             core->set_reg(USP, usp + 4);

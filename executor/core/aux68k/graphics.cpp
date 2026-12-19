@@ -19,26 +19,6 @@ bool Machine::graphicsTrap(uint16_t op, Runtime::NewPtr allocatePtr, Runtime::In
     auto pc = mem.read32(sp + 2);
     switch (op)
     {
-        case 0xa97d: // Trace the handoff before translating any dialog pointers.
-        {
-            if (!trace || !valid(usp, 34)) return false;
-            auto items = mem.read32(usp), rect = mem.read32(usp + 22);
-            if (!handles.count(items) || !valid(rect, 8)) return false;
-            auto list = handles.at(items);
-            if (!valid(list, 2)) return false;
-            unsigned count = mem.read16(list) + 1u;
-            uint32_t item = list + 2;
-            for (unsigned i = 0; i < count; ++i)
-            {
-                if (!valid(item, 14)) return false;
-                unsigned len = mem.read8(item + 13);
-                if (!valid(item, 14 + len)) return false;
-                item += 14 + ((len + 1) & ~1u);
-            }
-            fprintf(stderr, "  NewDialog items=%u bytes=%u bounds=%08x,%08x visible=%u\n",
-                    count, item - list, mem.read32(rect), mem.read32(rect + 4), mem.read8(usp + 16));
-            return false;
-        }
         case 0xa9d2: // TENew
         {
             auto port = currentPort();

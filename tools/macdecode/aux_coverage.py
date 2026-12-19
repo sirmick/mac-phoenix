@@ -136,7 +136,7 @@ def routes():
     """Only recognized cases. Do not infer coverage from constants in guest data."""
     root = CORE / 'aux68k'
     result = {}
-    for file in ('machine.cpp', 'graphics.cpp', 'resources.cpp', 'runtime.cpp'):
+    for file in ('machine.cpp', 'pascal.inc', 'graphics.cpp', 'bridge.cpp', 'resources.cpp', 'runtime.cpp'):
         dispatcher = None
         for num, line in enumerate((root / file).read_text().splitlines(), 1):
             line = line.partition('//')[0]
@@ -261,13 +261,19 @@ def inventory(files, system, trace, native, exports):
 
 
 NOTES = {
-    'A97D': 'cmdo stops here. 28 items in a 682-byte DITL. Starts hidden.',
+    'A97D': 'Three hidden ROMlib dialogs with 28, 25 and 16 items. Restricted DITL types.',
+    'A915': 'cmdo stops at ShowWindow. Foreground switching, drawing and input remain open.',
+    'A954': 'Custom CDEFs use standard backing controls while hidden. No custom drawing or tracking.',
+    'A98E': 'COFF user-item callbacks stay private. Only controls and user items can be installed.',
+    'A873': 'Dialog and window manager ports only.',
+    'A931': 'Live private ROMlib menus. The guest sees a header snapshot.',
+    'A024': 'Resize by copying. No compaction or lock state yet.',
     'A08B': 'CommandShell stops here. Selector still to be decoded.',
     'A937': 'No draw in the background. Finder owns the menu bar.',
     'A93E': 'Guest replacement only. Chaining to the original is missing.',
     'A93B': 'Empty startup menu only.',
     'A86F': 'Private port snapshot with two rectangular region handles.',
-    'A9D2': 'Initial text record only. No live editing or callbacks.',
+    'A9D2': 'Live dialog text objects and an initial private port snapshot. No interactive editing.',
     'A9FD': 'Private empty scrap. Size probe only.',
     'A976': 'No keys while in the background.',
     'A88F/17': 'Checks the task word. No real foreground switch yet.',

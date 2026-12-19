@@ -1,0 +1,383 @@
+// COFF and ROMlib have separate address spaces. The generated Pascal
+// adapters pass scalars, checked copies and objects from this process only.
+#include "machine.h"
+#include <ControlMgr.h>
+#include <DialogMgr.h>
+#include <MemoryMgr.h>
+#include <MenuMgr.h>
+#include <OSUtil.h>
+#include <TextEdit.h>
+#include <WindowMgr.h>
+#include <quickdraw/cquick.h>
+#include <rsys/process.h>
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+
+namespace aux68k
+{
+using namespace Executor;
+using namespace cpu::m68k;
+
+struct Machine::Bridge
+{
+    Machine &m;
+    Runtime::NewPtr alloc;
+    bool trace;
+    struct Dialog
+    {
+        DialogPtr ptr;
+        std::vector<uint32_t> items, owned;
+    };
+    std::map<uint32_t, Dialog> dialogs;
+    std::map<uint32_t, ControlHandle> controls;
+    std::map<uint32_t, MenuHandle> menus;
+    std::map<uint32_t, TEHandle> texts;
+
+    Bridge(Machine &machine, Runtime::NewPtr allocate, bool tracing)
+        : m(machine), alloc(allocate), trace(tracing) {}
+
+    ~Bridge()
+    {
+        if (!process_is_coff()) return;
+        for (auto &[id, te] : texts) C_TEDispose(te);
+        for (auto &[id, dialog] : dialogs) C_DisposeDialog(dialog.ptr);
+        for (auto &[id, menu] : menus) C_DisposeMenu(menu);
+    }
+
+    template<class T>
+    T lookup(const std::map<uint32_t, T> &objects, uint32_t h)
+    {
+        auto it = objects.find(h);
+        return it != objects.end() && m.handles.count(h) && m.mem.read32(h) == m.handles.at(h)
+            ? it->second : nullptr;
+    }
+
+    bool read(uint32_t p, void *dest, unsigned n)
+    {
+        if (!m.valid(p, n)) return false;
+        for (unsigned i = 0; i < n; ++i) static_cast<uint8_t *>(dest)[i] = m.mem.read8(p + i);
+        return true;
+    }
+    template<class T> bool read(uint32_t p, T &v) { return read(p, &v, sizeof v); }
+    bool read(uint32_t p, Str255 &s)
+    {
+        return m.valid(p, 1) && read(p, s, 1u + m.mem.read8(p));
+    }
+
+    void write(uint32_t p, const void *src, unsigned n)
+    {
+        for (unsigned i = 0; i < n; ++i) m.mem.write8(p + i, static_cast<const uint8_t *>(src)[i]);
+    }
+    template<class T> void write(uint32_t p, const T &v) { write(p, &v, sizeof v); }
+    void write(uint32_t p, const Str255 &s) { write(p, s, 1u + s[0]); }
+
+    void syncControl(uint32_t h, ControlHandle c)
+    {
+        auto p = m.handles.at(h);
+        // Keep owner and nextControl in guest space. Skip CDEF/data/action.
+        auto bytes = reinterpret_cast<const uint8_t *>((*c).get());
+        write(p + 8, bytes + 8, 16);
+        static_assert(offsetof(ControlRecord, contrlRfCon) == 36 && offsetof(ControlRecord, contrlTitle) == 40);
+        write(p + 36, bytes + 36, 5u + bytes[40]);
+    }
+
+    uint32_t control(uint32_t dp, ControlHandle c)
+    {
+        if (!c) return 0;
+        auto h = m.newHandle(sizeof(ControlRecord), alloc);
+        if (!h) return 0;
+        controls.emplace(h, c);
+        m.pinned.insert(h);
+        dialogs.at(dp).owned.push_back(h);
+        auto p = m.handles.at(h);
+        auto head = dp + offsetof(WindowRecord, controlList);
+        m.mem.write32(p, m.mem.read32(head));
+        m.mem.write32(head, h);
+        m.mem.write32(p + 4, dp);
+        m.mem.write32(p + 24, 0);
+        m.mem.write32(p + 28, 0);
+        m.mem.write32(p + 32, 0);
+        syncControl(h, c);
+        return h;
+    }
+
+    bool doNewDialog(uint32_t storage, uint32_t bounds, uint32_t title, bool visible, int16_t proc,
+                     uint32_t behind, bool goAway, int32_t ref, uint32_t list, uint32_t &dp)
+    {
+        Rect r;
+        Str255 s{};
+        if (storage || visible || behind != UINT32_MAX || proc != 1 || !read(bounds, r) ||
+            !read(title, s) || !m.handles.count(list) || m.pinned.count(list) || dialogs.size() >= 8) return false;
+        auto base = m.handles.at(list), size = m.handleSizes.at(list);
+        if (size < 2 || size > 32768 || !m.valid(base, size) || m.mem.read32(list) != base) return false;
+        unsigned count = m.mem.read16(base) + 1u;
+        if (count > 256) return false;
+        std::vector<uint32_t> items;
+        unsigned pos = 2;
+        for (unsigned i = 0; i < count; ++i)
+        {
+            if (pos + 14 > size) return false;
+            auto p = base + pos;
+            auto type = m.mem.read8(p + 12) & 127;
+            if (m.mem.read32(p) || (type != 0 && type != 4 && type != 5 && type != 6 &&
+                                    type != 8 && type != 16)) return false;
+            items.push_back(p);
+            pos += 14 + ((m.mem.read8(p + 13) + 1u) & ~1u);
+        }
+        if (pos > size) return false;
+        dp = m.newPtr(sizeof(DialogRecord), alloc);
+        if (!dp) return false;
+        // ROMlib peeks at a two-byte resource id even for empty items.
+        auto copy = NewHandleClear(size + 2);
+        if (!copy) return false;
+        read(base, *copy, size);
+        auto ptr = C_NewDialog(nullptr, &r, s, false, proc, reinterpret_cast<WindowPtr>(-1),
+                               goAway, ref, copy);
+        if (!ptr) { DisposeHandle(copy); return false; }
+        auto &d = dialogs[dp];
+        d = {ptr, std::move(items), {list}};
+        m.pinned.insert(dp);
+        m.pinned.insert(list);
+        DialogRecord record{};
+        record.window.port = *ptr;
+        record.window.port.portBits.baseAddr = nullptr;
+        record.window.port.visRgn = record.window.port.clipRgn = nullptr;
+        record.window.port.grafProcs = nullptr;
+        record.window.windowKind = dialogKind;
+        record.window.goAwayFlag = goAway;
+        record.window.refCon = ref;
+        record.editField = DIALOG_EDIT_FIELD(ptr);
+        record.editOpen = DIALOG_EDIT_OPEN(ptr);
+        record.aDefItem = 1;
+        write(dp, record);
+        m.mem.write32(dp + offsetof(DialogRecord, items), list);
+        for (unsigned i = 0; i < count; ++i)
+        {
+            auto p = d.items[i];
+            GUEST<INTEGER> type;
+            GUEST<Handle> item;
+            Rect rect;
+            C_GetDialogItem(ptr, i + 1, &type, &item, &rect);
+            if (!item.get())
+            {
+                if (type & ctrlItem) return false;
+                continue;
+            }
+            uint32_t h;
+            if (type & ctrlItem) h = control(dp, reinterpret_cast<ControlHandle>(item.get()));
+            else
+            {
+                unsigned len = m.mem.read8(p + 13);
+                h = m.newHandle(std::max(1u, len), alloc);
+                if (h)
+                {
+                    d.owned.push_back(h);
+                    m.pinned.insert(h);
+                    for (unsigned j = 0; j < len; ++j)
+                        m.mem.write8(m.handles.at(h) + j, m.mem.read8(p + 14 + j));
+                }
+            }
+            if (!h) return false;
+            m.mem.write32(p, h);
+            if (trace && !i && (type & ctrlItem))
+            {
+                auto data = m.handles.at(h);
+                fprintf(stderr, "  First control type=%d titleBytes=%u value=%d\n",
+                        int(type), m.mem.read8(data + 40), int16_t(m.mem.read16(data + 18)));
+            }
+        }
+        if (trace) fprintf(stderr, "  NewDialog items=%u bytes=%u dp=%08x visible=%d\n", count, pos, dp, visible);
+        return true;
+    }
+
+    uint32_t itemAt(uint32_t dp, int16_t n)
+    {
+        auto it = dialogs.find(dp);
+        if (it == dialogs.end() || n < 1 || size_t(n) > it->second.items.size()) return 0;
+        return it->second.items[n - 1];
+    }
+
+    bool doGetDialogItem(uint32_t dp, int16_t n, uint32_t type, uint32_t out, uint32_t rect)
+    {
+        auto p = itemAt(dp, n);
+        if (!p || !m.valid(type, 2) || !m.valid(out, 4) || !m.valid(rect, 8)) return false;
+        GUEST<INTEGER> kind;
+        GUEST<Handle> item;
+        Rect r;
+        C_GetDialogItem(dialogs.at(dp).ptr, n, &kind, &item, &r);
+        if ((kind & ctrlItem) &&
+            reinterpret_cast<Handle>(lookup(controls, m.mem.read32(p))) != item.get()) return false;
+        write(type, kind);
+        m.mem.write32(out, m.mem.read32(p));
+        write(rect, r);
+        return true;
+    }
+
+    bool doSetDialogItem(uint32_t dp, int16_t n, int16_t type, uint32_t h, uint32_t rect)
+    {
+        Rect r;
+        auto p = itemAt(dp, n);
+        if (!p || !read(rect, r) || (m.mem.read8(p + 12) & (statText | editText))) return false;
+        Handle item = nullptr;
+        if ((type & 127) >= 4 && (type & 127) <= 7)
+        {
+            auto c = lookup(controls, h);
+            if (!c || (*c)->contrlOwner != dialogs.at(dp).ptr) return false;
+            item = reinterpret_cast<Handle>(c);
+        }
+        else if (type & 127) return false;
+        // User-item procedures stay on the UNIX CPU. Never install a COFF
+        // callback address in the classic DITL.
+        C_SetDialogItem(dialogs.at(dp).ptr, n, type, item, &r);
+        m.mem.write32(p, h);
+        write(p + 4, r);
+        m.mem.write8(p + 12, type);
+        return true;
+    }
+
+    bool doNewControl(uint32_t dp, uint32_t bounds, uint32_t title, bool vis, int16_t value,
+                      int16_t min, int16_t max, int16_t proc, int32_t ref, uint32_t &out)
+    {
+        Rect r;
+        Str255 s{};
+        if (!dialogs.count(dp) || !read(bounds, r) || !read(title, s)) return false;
+        // Private CDEFs cannot execute on the Mac CPU. Keep a standard
+        // backing control for state while the dialog remains hidden.
+        if (proc == 0x1010 || proc == 0x1024 || (proc >= 0x1028 && proc <= 0x102a)) proc = 0;
+        if (proc < 0 || proc > 2) return false;
+        out = control(dp, C_NewControl(dialogs.at(dp).ptr, &r, s, vis, value, min, max, proc, ref));
+        return out != 0;
+    }
+
+    bool doDisposeDialog(uint32_t dp)
+    {
+        if (!dialogs.count(dp)) return false;
+        auto &d = dialogs.at(dp);
+        if (m.currentPort() == dp && !doSetPort(0x8100)) return false;
+        for (auto h : d.owned)
+            if (texts.count(h))
+            {
+                C_TEDispose(texts.at(h));
+                texts.erase(h);
+            }
+        C_DisposeDialog(d.ptr);
+        for (auto h : d.owned)
+        {
+            controls.erase(h);
+            m.releaseHandle(h);
+        }
+        dialogs.erase(dp);
+        m.pinned.erase(dp);
+        m.zone.live.erase(dp);
+        m.blocks.erase(dp);
+        return true;
+    }
+
+    bool doSetPort(uint32_t port)
+    {
+        auto a5 = m.mem.read32(0x904);
+        if (!m.valid(a5, 4) || !m.valid(m.mem.read32(a5), 4) ||
+            (!dialogs.count(port) && port != 0x8100)) return false;
+        C_SetPort(port == 0x8100 ? LMGetWMgrPort() : dialogs.at(port).ptr);
+        m.mem.write32(m.mem.read32(a5), port);
+        return true;
+    }
+
+    bool doGetPort(uint32_t out)
+    {
+        if (!m.valid(out, 4) || !m.currentPort()) return false;
+        m.mem.write32(out, m.currentPort());
+        return true;
+    }
+
+    bool doTENew(uint32_t dest, uint32_t view, uint32_t &h)
+    {
+        Rect d, v;
+        auto port = m.currentPort();
+        if (!dialogs.count(port) || !read(dest, d) || !read(view, v)) return false;
+        auto ptr = dialogs.at(port).ptr;
+        ptr->txFont = m.mem.read16(port + offsetof(GrafPort, txFont));
+        ptr->txSize = m.mem.read16(port + offsetof(GrafPort, txSize));
+        ThePortGuard guard(ptr);
+        auto te = C_TENew(&d, &v);
+        if (!te) return false;
+        TERec copy = **te;
+        copy.wordBreak = copy.clikLoop = copy.highHook = copy.caretHook = nullptr;
+        copy.hText = nullptr;
+        copy.inPort = nullptr;
+        copy.recalBack = copy.recalLines = 0;
+        h = m.copyHandle(alloc, &copy, sizeof copy, 104 - sizeof copy);
+        auto text = h ? m.newHandle(1, alloc) : 0;
+        if (!text) { C_TEDispose(te); return false; }
+        texts.emplace(h, te);
+        for (auto id : {h, text})
+        {
+            m.pinned.insert(id);
+            dialogs.at(port).owned.push_back(id);
+        }
+        m.mem.write32(m.handles.at(h) + offsetof(TERec, hText), text);
+        m.mem.write32(m.handles.at(h) + offsetof(TERec, inPort), port);
+        return true;
+    }
+
+    bool doNewMenu(int16_t id, uint32_t title, uint32_t &h)
+    {
+        Str255 s{};
+        if (!read(title, s)) return false;
+        auto menu = C_NewMenu(id, s);
+        if (!menu) return false;
+        h = m.newHandle(sizeof(MenuInfo), alloc);
+        if (!h) { C_DisposeMenu(menu); return false; }
+        menus.emplace(h, menu);
+        m.pinned.insert(h);
+        auto p = m.handles.at(h);
+        m.mem.write32(p + 2, 0);
+        m.mem.write16(p, id);
+        m.mem.write32(p + 6, 0);
+        m.mem.write32(p + 10, UINT32_MAX);
+        write(p + 14, s);
+        return true;
+    }
+
+    bool dispatch(uint16_t op)
+    {
+        auto usp = m.core->reg(USP);
+        auto finish = [&](unsigned pop) {
+            m.core->set_reg(USP, usp + pop);
+            auto pc = m.core->reg(A7) + 2;
+            m.mem.write32(pc, m.mem.read32(pc) + 2);
+            m.trap = -1;
+            return true;
+        };
+        // EqualString uses register lengths and two unprefixed strings.
+        if (op == 0xa03c || op == 0xa23c || op == 0xa43c || op == 0xa63c)
+        {
+            auto lengths = m.core->reg(cpu::m68k::D0);
+            if (lengths & 0x80008000) return false;
+            std::vector<uint8_t> left(lengths >> 16), right(lengths & 0xffff);
+            if (!read(m.core->reg(cpu::m68k::A0), left.data(), left.size()) ||
+                !read(m.core->reg(cpu::m68k::A1), right.data(), right.size())) return false;
+            bool different = ROMlib_RelString(left.data(), right.data(), op & 0x400 ? 1 : 0,
+                                               !(op & 0x200), lengths) != 0;
+            if (trace) fprintf(stderr, "  EqualString lengths=%08x result=%d\n", lengths, different);
+            m.core->set_reg(cpu::m68k::D0, different);
+            auto sp = m.core->reg(A7);
+            m.mem.write16(sp, (m.mem.read16(sp) & ~15) | (different ? 0 : 4));
+            return finish(0);
+        }
+        switch (op)
+        {
+#include "pascal.inc"
+            default: return false;
+        }
+    }
+};
+
+bool Runtime::macToolbox(Machine &m, uint16_t op, NewPtr alloc, bool trace)
+{
+    if (!process_is_coff()) return false;
+    if (!m.bridge) m.bridge = std::make_shared<Machine::Bridge>(m, alloc, trace);
+    return m.bridge->dispatch(op);
+}
+} // namespace aux68k

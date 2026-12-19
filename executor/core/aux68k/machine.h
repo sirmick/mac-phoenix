@@ -3,6 +3,7 @@
 #include "runtime.h"
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -52,7 +53,12 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     } zone;
     static constexpr uint32_t appZone = 0x8800;
     uint32_t nextMaster = 0x9000;
-    std::map<uint32_t, uint32_t> handles;
+    std::map<uint32_t, uint32_t> handles, handleSizes;
+    // A live Toolbox record belongs to its host object until disposal.
+    std::set<uint32_t> pinned;
+    struct Bridge;
+    std::shared_ptr<Bridge> bridge;
+    friend bool Runtime::macToolbox(Machine &, uint16_t, NewPtr, bool);
     std::map<int, std::string> resourceFiles;
     struct Segment
     {
@@ -79,7 +85,8 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     size_t applicationSize() const { return hasApplicationFork() ? resourceFiles.at(2).size() : 0; }
     bool hasApplicationFork() const { return resourceFiles.count(2); }
     void setApplication(const Files &files, std::string path);
-    void toolbox(Runtime::NewPtr allocate, Runtime::InitManager initManager, const Files &files, int pid, bool trace);
+    void toolbox(Runtime::NewPtr allocate, Runtime::InitManager initManager, Runtime::Toolbox call,
+                 const Files &files, int pid, bool trace);
     cpu::GuestMemory mem;
     std::unique_ptr<cpu::Core> core;
     uint32_t heap = 0, brk = 0;

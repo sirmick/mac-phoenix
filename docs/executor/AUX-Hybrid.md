@@ -5,7 +5,7 @@ reach `open("/dev/uinter0", 2)`. Executor reports ENOENT and exits 1.
 On the Q800 it returns fd 3. Apple then attaches shared Macintosh low
 memory and calls NewPtr. The unmodified program displayed **ls Options**
 under QEMU, accepted Return, printed the directory in CommandShell and
-returned to its prompt. See [Commando port and dialog handoff](#h2--commando-port-and-dialog-handoff) for the current stopping point.
+returned to its prompt. See [hidden dialogs](#h2--hidden-dialogs) for the current stopping point.
 
 ## Replay
 
@@ -24,7 +24,7 @@ executor/tests/desktop_hybrid.sh build/executor-desktop "$root"
 ```
 
 The last command succeeds when **both** original binaries reproduce the
-current stops at NewDialog and CommToolboxDispatch. Add an Apple System
+current stops at ShowWindow and CommToolboxDispatch. Add an Apple System
 disk as the optional third argument to also assert Finder is still active. This uses
 the Qt request interface with argv separated by a newline. No placeholder
 devices or account files. Both programs reach their AppleDouble companions.
@@ -455,7 +455,7 @@ Qt issue above remains open.
 
 ## H2 — Commando port and dialog handoff
 
-**Resume at NewDialog (A97D).** Both Qt and WASM now execute Apple's
+**Earlier checkpoint at NewDialog (A97D).** Both Qt and WASM execute Apple's
 original cmdo ls through building a 28-item dialog list. The guest stops
 at the trap. No window has been created. CommandShell still stops at
 CommToolboxDispatch. Use the [replay](#replay) and keep the running
@@ -496,12 +496,12 @@ On QEMU the 30-byte Pascal argument area for NewDialog holds the DITL
 handle, refCon, goAway, behind, procID, visible, title, bounds and
 storage, followed by the four-byte result slot. The initial call uses
 nil storage, procID 1, behind -1 and visible false. The first item is
-a checkbox titled No marking. Executor's diagnostic walked all 28
+a radio button titled No marking (ctrlItem + radCtrl = 6). Executor's diagnostic walked all 28
 items and measured bounds (top 80, left 80, bottom 375, right 560).
 Only the count and total size have been compared
-with Apple. The current diagnostic is not an input validator.
+with Apple. That diagnostic did not validate the allocation.
 
-Before passing a DITL to ROMlib, validate every item against the handle's
+The plan at that checkpoint was to validate every item against the handle's
 actual allocation. Translate nested handles, control resources and any
 guest callbacks. Trace the original GetDialogItem, NewControl, SetDialogItem and
 HiliteControl sequence after NewDialog. Preserve the hidden setup phase
@@ -512,3 +512,51 @@ HybridOpenPort checks both region records via guest handle reads and UNIX
 write, and rejects an invalid destination. The fixture replays check
 OpenPort, cmdl, TENew and the NewDialog stop. Six batches of 15 pairs
 passed on Qt. The intermittent Finder fault remains open.
+
+## H2 — Hidden dialogs
+
+**Qt and Chromium stop at ShowWindow (A915).** The original /mac/bin/cmdo
+with argv ls builds three hidden ROMlib dialogs. Executor measured 28, 25
+and 16 items in 682, 608 and 248 bytes. Q800 agrees on the three counts.
+The first control on Qt has type 6, title length 10 and initial value 0.
+The Q800 log shows type 6 and the ten-byte title No marking.
+
+Between the first NewDialog inclusive and ShowWindow exclusive the saved
+Q800 trace has 460 outer A-lines and Qt has 444. Removing EqualString
+leaves **436 trap words in identical order**. Both runs search the environment
+twice. Q800 reaches a five-byte match on comparison 12. Qt looked for SHELL
+and originally exhausted PATH, HOME and TERM. The root account on the
+reference disk uses /bin/sh. Adding SHELL=/bin/sh makes Qt match on the
+fourth comparison in both loops. Avoid padding the environment to fit
+a trace. Matching order says nothing about every output or pixel.
+
+[The generator](../../tools/aux311/bridge.py) produces 27 direct ROMlib
+adapters and nine with explicit object policy. See [the handover](AUX-Handover.md)
+for extension rules. The COFF process owns the live objects. Guest master
+pointers identify private records. ROMlib gets independent objects and
+checked copies. A DITL is checked against the logical handle length, down
+to each padded item. Only plain controls, text and user items are accepted.
+A guest user-item address stays in the private list. Repeated control
+lookups cross-check the live ROMlib identity. A failed launch disposes
+the objects in the COFF partition. Explicit reset runs there too.
+
+The five observed custom procedure IDs 1010, 1024 and 1028–102A (hex)
+use standard backing controls during hidden setup. Their high bits select
+CDEFs 257 and 258. The substitutes cannot establish the correct variant,
+drawing or tracking. The initial standalone TENew remains a snapshot.
+Dialog TENew objects are live with partial selection synchronization.
+The guest sees menu headers and partial window records. Direct guest
+edits, full regions, nested text references and callbacks remain open.
+SetHandleSize copies regular allocations, keeps the master stable and
+rejects pinned records, zero sizes and some cross-zone cases. HUnlock
+assumes a noncompacting heap. No visible window or ls execution yet.
+
+The synthetic [COFF test](../../executor/tests/aux_dialog.s) runs on the
+built-in System with m68k GNU binutils. It checks a word result, signed
+long, string, Rect output, by-value Point, Boolean padding, stack balance
+and control disposal. It exposed a byte-order error in the first generator.
+Point has native fields and requires GUEST<Point>. Rect already contains
+guest fields. The test rejects a list one byte short between two successful
+launches. HybridHandleResize separately checks data and size after a failed
+growth. The private Qt fixture checks call counts and the two successful
+lookups. Chromium runs cmdo twice around CommandShell, then a shell pipeline.

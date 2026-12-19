@@ -44,6 +44,9 @@ aline 47e0c500 a9f4 D0=00000000
         for k in ('ABF9/47', 'ABF9/46', 'A88F/17', 'A88F/19', 'A260/1', 'A260/7',
                   'SYS/3', 'UI/37', 'A86F', 'A9D2'):
             self.assertIn(k, routes)
+        self.assertTrue(routes['A97D'].startswith('pascal.inc:'))
+        self.assertTrue(routes['A23C'].startswith('bridge.cpp:'))
+        self.assertNotIn('A915', routes)
         for k in ('A260', 'ABF9', 'A88F', 'SYS/54'):
             self.assertNotIn(k, routes)
 

@@ -310,13 +310,16 @@ std::optional<std::string> aux_request(const std::string &op, const std::string 
         if (!terminal) Executor::background_slice = nullptr;
         if (runtime && runtime->running() && !runtime->coffName().empty())
         {
-            runtime->stop();
-            Executor::process_coff_step(runtime->coffName(), {});
+            Executor::process_coff_step(runtime->coffName(), [] {
+                runtime->stop(); // release live Toolbox objects in their owning partition
+                return false;
+            });
         }
         runtime.reset();
         return "true";
     }
-    if (!runtime) runtime = std::make_unique<aux68k::Runtime>(mac_new_ptr, mac_event_state, mac_init_manager);
+    if (!runtime) runtime = std::make_unique<aux68k::Runtime>(mac_new_ptr, mac_event_state,
+                                                             mac_init_manager, aux68k::Runtime::macToolbox);
     auto &r = *runtime;
     if (op == "aux-load")
     {

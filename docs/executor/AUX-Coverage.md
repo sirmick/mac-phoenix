@@ -5,13 +5,14 @@ Open **Libraries → A/UX API coverage** in MacDecode or open the generated
 the gaps in the successful Q800 workload in order of first use. Select a
 row for its sources, aliases, Qt hits, Q800 PC, matching CFM-68K exports
 and limitations. Filter by family, search a wrapper name, or export the
-filtered list as CSV. **From NewDialog** starts at the current cmdo stop.
+filtered list as CSV. **From ShowWindow** starts at the current cmdo stop. **Generated Pascal**
+lists the 36 adapters, including 20 whose trap words Qt reached on cmdo.
 
-## Baseline at the NewDialog stop
+## At the ShowWindow stop
 
 | Family | Routed / inventory | Routed / Q800 cmdo ls |
 |---|---:|---:|
-| Toolbox trap words | 58 / 859 | 52 / 97 |
+| Toolbox trap words | 100 / 859 | 79 / 97 |
 | AUXDispatch | 2 / 61 | 2 / 2 |
 | OSDispatch | 2 / 80 | 2 / 2 |
 | HFSDispatch sync | 2 / 47 | 2 / 2 |
@@ -19,19 +20,20 @@ filtered list as CSV. **From NewDialog** starts at the current cmdo stop.
 | UNIX syscall slots | 44 / 148 | 18 / 20 |
 | uinter0 | 5 / 67 | 5 / 5 |
 | Other observed ioctl requests | 0 / 1 | 0 / 1 |
-| **Total** | **113 / 1,305 (8.7%)** | **81 / 129 (62.8%)** |
+| **Total** | **155 / 1,305 (11.9%)** | **108 / 129 (83.7%)** |
 
 The Q800 replay on 2026-12-19 recorded 1,216 outer A-line calls and
 105 selected syscall requests. Apple displayed the dialog, executed
-ls and exited zero. Qt cmdo reached 78 of the 129 distinct routed-or-missing
-entries (60.5%). Its bridge also has routes for exit, write and execve
-which it did not reach here. CommandShell is a second Qt consumer.
+ls and exited zero. Qt cmdo reached 101 of the 129 distinct routed-or-missing
+entries (78.3%). Seven routed reference calls are still ahead of Qt
+on this path, including DisposeDialog, GetPort, PtInRect, TEIdle, exit,
+write and execve. CommandShell is a second Qt consumer.
 It has no Q800 run in this comparison.
 
-Of 48 reference gaps, 45 have a classic name match, including four
-resolved by trap number. Three earlier gaps are getdomainname (#100),
+At NewDialog there were 48 reference gaps. Of the 21 remaining gaps,
+18 have a classic name match. Three earlier gaps are getdomainname (#100),
 _gettimeofday (#136) and a terminal ioctl (40125401). DrawMenuBar is
-a suppressed background draw. The other 44 start at NewDialog. These
+a suppressed background draw. The other 17 start at ShowWindow. These
 are counts of unique dispatch points. They give equal weight to a
 small utility and a dialog with callbacks. They cannot estimate
 remaining engineering effort or certify API correctness.
@@ -50,7 +52,10 @@ remaining engineering effort or certify API correctness.
 * The candidate inventory includes classic calls that may never be needed
   under A/UX. Other workloads, extensions and indirect calls can add rows.
   The archive is architectural evidence. It is not the installed System build.
-* The source scan looks for literal cases and comparisons in aux68k.
+* The source scan looks for literal cases and comparisons in aux68k,
+  including compiled switch arms in pascal.inc. The generated path
+  precedes the graphics fallback for TENew. The initial private port
+  still uses the snapshot path.
   A stopped trap overrides a source match. DrawMenuBar is excluded.
   Source-only cases may implement a subset or just delegate. Reached
   means dispatch was seen with a route in the Qt replay. Expected errors
@@ -84,6 +89,7 @@ From the worktree with local builds and fixtures already prepared, run
 ```sh
 set -e
 d=build/auxdisk
+python3 tools/aux311/bridge.py --check
 ninja -C build executor-desktop executor_tests
 ctest --test-dir build -R '^executor.Exports.WriteTable$'
 executor/tests/desktop_hybrid.sh build/executor-desktop "$d/trace/h1" \

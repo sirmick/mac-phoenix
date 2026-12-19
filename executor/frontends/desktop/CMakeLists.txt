@@ -86,6 +86,9 @@ if(BUILD_TESTS)
     set(EXECUTOR_WEB_LIBRARY "$ENV{HOME}/storage/web-library" CACHE PATH
         "The web library's disk images (tools/web/make_library.py)")
     set(_library ${EXECUTOR_WEB_LIBRARY})
+    add_test(NAME executor.desktop.aux_dialog
+        COMMAND bash ${PROJECT_SOURCE_DIR}/executor/tests/desktop_aux_dialog.sh $<TARGET_FILE:executor-desktop>)
+    set_tests_properties(executor.desktop.aux_dialog PROPERTIES LABELS executor TIMEOUT 60 SKIP_RETURN_CODE 77)
     if(EXECUTOR_AUX_ROOT)
         add_test(NAME executor.desktop.aux311
             COMMAND bash ${PROJECT_SOURCE_DIR}/executor/tests/desktop_aux.sh

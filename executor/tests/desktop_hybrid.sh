@@ -26,7 +26,7 @@ if grep -Eq '\[Executor\] fatal:|syn68k: illegal instruction' "$work/log"; then
     grep -A18 -E '\[Executor\] fatal:|syn68k: illegal instruction' "$work/log"
     exit 1
 fi
-grep -E 'trap(0|15) #|^  (bridge|path|unsupported|47e|InitGraf|manager|MenuKey|OpenPort|TENew|PtrToHand|NewDialog|GetMenuBar|OpenResFile|Get1Resource|InitZone|LoadSeg|PBGetWDInfo|PBOpenWD|UI_ATTACHLAYER|AUXDispatch|OSDispatch|EventAvail)|request aux-|^ls:' "$work/log"
+grep -E 'trap(0|15) #|^  (bridge|path|unsupported|47e|InitGraf|manager|MenuKey|OpenPort|TENew|First control|EqualString|PtrToHand|NewDialog|GetMenuBar|OpenResFile|Get1Resource|InitZone|LoadSeg|PBGetWDInfo|PBOpenWD|UI_ATTACHLAYER|AUXDispatch|OSDispatch|EventAvail)|request aux-|^ls:' "$work/log"
 [[ $(grep -c 'request aux-load .*: true$' "$work/log") == 10 ]]
 grep -Fxq '  path /mac/bin/%cmdo' "$work/log"
 grep -Fxq '  path /mac/bin/%CommandShell' "$work/log"
@@ -53,15 +53,24 @@ for mark in 'GetMenuBar handle=00009000' 'OpenResFile /mac/lib/cmdo/l/ls ref=-1 
             'Get1Resource type=434f4445 id=0 bytes=1952' 'LoadSeg id=1 count=120 bytes=26838' \
             'LoadSeg id=14 count=1 bytes=2574' 'LoadSeg id=3 count=24 bytes=10874' \
             'LoadSeg id=11 count=2 bytes=2950' 'GetResource type=636d646c id=129 bytes=506' \
-            'PtrToHand bytes=682 first=001b' 'NewDialog items=28 bytes=682'; do
+            'PtrToHand bytes=682 first=001b' 'NewDialog items=28 bytes=682' \
+            'NewDialog items=25 bytes=608' 'NewDialog items=16 bytes=248'; do
     [[ $(grep -Fc "$mark" "$work/log") == "$pairs" ]]
 done
 [[ $(grep -Fc 'LoadSeg id=2 count=21 bytes=15722' "$work/log") == "$((3 * pairs))" ]]
 [[ $(grep -Ec '^  OpenPort port=[[:xdigit:]]+ vis=[[:xdigit:]]+ clip=[[:xdigit:]]+ bounds=01e00280 clipTL=80018001' "$work/log") == "$pairs" ]]
 [[ $(grep -Fc 'TENew handle=' "$work/log") == "$pairs" ]]
+# The successful Q800 path up to ShowWindow. The environment contains
+# fewer variables, so check the two successful SHELL lookups separately.
+[[ $(grep -Fc 'First control type=6 titleBytes=10 value=0' "$work/log") == "$pairs" ]]
+[[ $(grep -Fc 'EqualString lengths=00050005 result=0' "$work/log") == "$((2 * pairs))" ]]
+for expected in a98d=65 a954=24 a98e=30 a95d=22 a963=30 a95b=3 a958=4 a813=3 a9d1=3 \
+                a931=2 a826=11 a943=22 a946=2 a024=11 a025=11; do
+    [[ $(grep -Fc "bridge ${expected%=*} 0 returned" "$work/log") == "$((${expected#*=} * pairs))" ]]
+done
 # Count the first stop per invocation, since later polls repeat the status.
 awk '/request aux-exec .*cmdo/ { waiting=1 }
-     waiting && /"status":139.*unsupported Toolbox trap a97d at / { hits++; waiting=0 }
+     waiting && /"status":139.*unsupported Toolbox trap a915 at / { hits++; waiting=0 }
      END { exit hits != expected }' expected="$pairs" "$work/log"
 [[ $(grep -Fc 'CommandShell: {"status":139,"output":"","error":"unsupported Toolbox trap a08b at 1002825a' "$work/log") == "$pairs" ]]
 if [[ -n $system ]]; then

@@ -151,6 +151,7 @@ struct Runtime::State
     Runtime::NewPtr allocatePtr;
     Runtime::Sample sample;
     Runtime::InitManager initManager;
+    Runtime::Toolbox toolbox;
     std::string coffName;
     const bool trace = std::getenv("EXECUTOR_AUX_TRACE") != nullptr;
     Files fs;
@@ -661,11 +662,12 @@ struct Runtime::State
     }
 };
 
-Runtime::Runtime(NewPtr allocate, Sample sample, InitManager initManager) : state(new State)
+Runtime::Runtime(NewPtr allocate, Sample sample, InitManager initManager, Toolbox toolbox) : state(new State)
 {
     state->allocatePtr = allocate;
     state->sample = sample;
     state->initManager = initManager;
+    state->toolbox = toolbox;
 }
 
 Runtime::~Runtime() = default;
@@ -691,7 +693,7 @@ std::string Runtime::start(const Args &args)
     s.error.clear();
     s.eof = false;
     auto m = std::make_unique<Machine>();
-    auto err = m->load(s.fs, args.front(), args, {"PATH=/bin:/usr/bin", "HOME=/", "TERM=dumb"});
+    auto err = m->load(s.fs, args.front(), args, {"PATH=/bin:/usr/bin", "HOME=/", "TERM=dumb", "SHELL=/bin/sh"});
     if (!err.empty()) return err;
     auto &p = s.tasks.emplace_back(1, 0);
     s.nextPid = 1;
@@ -749,8 +751,7 @@ void Runtime::run(unsigned rounds)
             }
             if (m.trap == 10 && m.fault.empty())
             {
-                // Record dispatch, not just entry. In particular the diagnostic
-                // for NewDialog sees an A-line that we cannot yet service.
+                // Record whether the bridge returned to the caller.
                 unsigned op = 0, selector = 0;
                 if (s.trace)
                 {
@@ -762,7 +763,7 @@ void Runtime::run(unsigned rounds)
                         if (m.valid(addr, 2)) selector = m.mem.read16(addr);
                     }
                 }
-                m.toolbox(s.allocatePtr, s.initManager, s.fs, p.pid, s.trace);
+                m.toolbox(s.allocatePtr, s.initManager, s.toolbox, s.fs, p.pid, s.trace);
                 if (s.trace)
                     fprintf(stderr, "  bridge %04x %u %s\n", op, selector, m.fault.empty() ? "returned" : "stopped");
             }

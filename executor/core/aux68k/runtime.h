@@ -7,6 +7,8 @@
 namespace aux68k
 {
 
+class Machine;
+
 // One isolated session. Guest paths refer only to files supplied here.
 class Runtime
 {
@@ -25,7 +27,11 @@ class Runtime
     static constexpr unsigned portSize = 108;
     // Value snapshots only. No ROMlib address crosses into UNIX memory.
     using InitManager = bool (*)(uint16_t op, uint8_t (&data)[qdSize]);
-    explicit Runtime(NewPtr allocate = nullptr, Sample sample = nullptr, InitManager initManager = nullptr);
+    // Keep the standalone UNIX runtime independent of the full Macintosh UI.
+    using Toolbox = bool (*)(Machine &, uint16_t, NewPtr, bool);
+    static bool macToolbox(Machine &, uint16_t, NewPtr, bool);
+    explicit Runtime(NewPtr allocate = nullptr, Sample sample = nullptr,
+                     InitManager initManager = nullptr, Toolbox toolbox = nullptr);
     // When nonempty, advance the job in its own Mac process at event boundaries.
     const std::string &coffName() const;
     ~Runtime();

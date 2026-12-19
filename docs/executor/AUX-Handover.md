@@ -1,58 +1,55 @@
-# A/UX on Executor • handover after the API census
+# A/UX on Executor • handover after the first generated batch
 
-**Resume with a batch of related bridge calls.** The last code and report
-commit is `28125eeed` on `wash/aux311` in
-`~/src/mac-phoenix-wt/aux311`. Use this worktree, not the main checkout.
-The work is local. No merge or push. This checkpoint adds research and
-a proposed next pass. The generator and dialog bridge below are not built.
+**Resume at ShowWindow (A915).** Work on `wash/aux311` in
+`~/src/mac-phoenix-wt/aux311`. Local changes only. The product is
+Executor with stock Finder on Qt and WASM, using a separate 68040 for
+UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
 
-## What to open first
+* [Live coverage](http://devel.home.arpa:8313/) → **From ShowWindow**
+  for 17 remaining calls from that boundary. Four earlier gaps remain.
+  **Generated Pascal** lists 36 adapters. [Counting rules](AUX-Coverage.md).
+* [Differential and shortcuts](AUX-Hybrid.md#h2--hidden-dialogs) covers
+  three hidden dialogs, 24 NewControl calls and the environment difference.
+  108/129 reference APIs have a route. 101 were reached by Qt cmdo.
+  The full candidate inventory stands at 155/1,305.
+* [Roadmap and deferred work](AUX-Roadmap.md), [runtime](AUX311.md)
+  and [reference machine](../cpu/AUX311.md). Leave the demos alone.
 
-* [Live report on devel](http://devel.home.arpa:8313/) → **From NewDialog**
-  gives the 44 known gaps in order. Export CSV for a working list.
-  [Counting and regeneration](AUX-Coverage.md) and the private snapshot
-  at `~/storage/macdecode/aux-coverage.html` survive the web server stopping.
-* [NewDialog handoff](AUX-Hybrid.md#h2--commando-port-and-dialog-handoff)
-  records the argument layout. [Roadmap and deferred work](AUX-Roadmap.md)
-  track the wider plan, including original-media provisioning and Finder launch.
-* [Runtime and test setup](AUX311.md) and [reference machine](../cpu/AUX311.md).
-  Product target is stock Finder alongside original A/UX 3.1.1 binaries on Qt
-  and WASM. Keep the separate 68040 CPU and bounded scheduling. The Apple
-  kernel runs in QEMU as the behavioral reference. The ROM port is parked.
+## How to extend the generator
 
-### Where the program actually gets to
+1. Start with a family from the successful Q800 trace. Inspect the
+   Multiversal YAML and the generated registration. Add suitable names
+   to DIRECT in [bridge.py](../../tools/aux311/bridge.py). The generator
+   checks PASCAL_TRAP, derives reversed stack offsets, signed widths,
+   padded slots, copies, object lookups and result writes. Unknown layouts
+   fail. Only use OUT types for actual output arguments. Do not assume
+   pointer direction from spelling alone.
+2. For new object identities, ownership, callbacks or nested pointers use
+   CUSTOM and implement doName in [bridge.cpp](../../executor/core/aux68k/bridge.cpp).
+   Keep COFF values away from the Mac address translator. Use Machine
+   memory and USP. Raw and register conventions need explicit handling.
+   EqualString A23C passes lengths in D0 and strings in A0/A1.
+3. Run `python3 tools/aux311/bridge.py` with PyYAML. Review and commit
+   [pascal.inc](../../executor/core/aux68k/pascal.inc), then run the
+   generator with `--check`. Builds use the committed output. The
+   standalone UNIX tests omit the optional host callback so the WASM
+   test executable does not pull in all of ROMlib.
+4. Test observable values as well as call order. Keep the synthetic
+   desktop.aux_dialog test and both real binary replays. Regenerate the
+   coverage report at each milestone.
 
-The real `/mac/bin/cmdo ls` loads the text script, lays out its options,
-opens the AppleSingle Commando file and executes classic CODE segments on
-the UNIX CPU. It switches A5, calls InitGraf again and opens a private port.
-The guest builds a **682-byte, 28-item DITL**. The bridge stops at NewDialog
-(A97D), returning status 139 as the current test expects. No visible window.
-The full Q800 run displays the dialog, accepts Return, runs ls and exits 0.
-CommandShell separately stops at A08B. Keep it as a second consumer.
+## Next batch
 
-On the pinned workload, 81 of 129 distinct dispatch points have routes,
-78 were reached with a route by Qt cmdo, and 48 remain. Four are tolerated
-before the current stop (getdomainname, TCGETA, _gettimeofday and the
-suppressed DrawMenuBar). The other 44 first appear at or after NewDialog.
-The wider 113/1,305 count mixes trap words, dispatch selectors, device
-requests and UNIX calls. These are candidate routes with very different
-costs. None of these ratios measures full compatibility.
-
-## Why batch now
-
-The early one-failure-at-a-time approach established otherwise surprising
-behavior. PBOpenWD on /mac/bin really fails, the text definition really has
-no resource fork, and the nested program chooses a different thePort slot.
-Now we have a successful trace through teardown. Use it to choose the
-whole set up front. Write the related operations together, then compare
-observable state at a few boundaries. Return to single-call debugging only
-when a boundary disagrees.
-
-A concrete example is GetDialogItem. The Q800 recorded 67 calls, alongside
-24 NewControl and 30 SetDialogItem calls. They must agree on the identity
-of a dialog, its items and their controls. A one-way snapshot can get the
-first call past dispatch and still make the next one wrong. Design the
-round trip and destruction together.
+Before showing anything, implement deliberate foreground ownership and
+return to Finder in the existing Process Manager. OSDispatch selector
+0x11 currently checks a task ID. Keep switching at event boundaries.
+Capture the first ShowWindow argument, window order and update regions
+from Q800. Tackle ShowWindow, HideWindow, FrontWindow, BeginUpdate,
+EndUpdate, InvalRect and UpdateDialog together. Handle guest user-item
+callbacks and custom control definitions explicitly. A substitute control
+cannot establish drawing parity. Follow with events, Return, Cancel,
+changed options and teardown. Keep CommandShell as the second consumer.
+The intermittent Finder fault at 00004d76 remains open.
 
 ## Apple did generate glue
 
@@ -75,83 +72,6 @@ round trip and destruction together.
   Executor implementations. Apple's tool did not solve our two-address-space
   problem. Use the archive as reference and keep Apple code out of Git.
 
-## First engineering pass
-
-1. **Classify the 44 before writing more handlers.** Intersect the report
-   with [Multiversal definitions](../../executor/core/multiversal/defs)
-   by trap number. I checked the generated registrations. **38 Pascal,
-   5 register, 1 raw**. The raw one is A23C EqualString, a flagged member
-   of the A03C family in [emustubs.cpp](../../executor/core/romlib/base/emustubs.cpp).
-   Its C library signature alone gives the wrong trap ABI. Capture the
-   word, aliases, convention, argument order, widths, register locations,
-   result slot and anything still unknown. Keep the report as the call
-   list, not a second manually maintained signature database.
-2. **Try the cheapest reuse first.** Inspect
-   [executor.rb](../../executor/core/multiversal/executor.rb),
-   [traps.h](../../executor/core/romlib/base/traps.h),
-   [PascalInvoker](../../executor/core/romlib/base/functions.impl.h)
-   and [mvdb.py](../../tools/macdecode/mvdb.py). Start with a small
-   allowlist and the existing type metadata. Try one typed adapter family
-   before adding another generator backend. A useful proof is decoding
-   multiple control calls plus a Rect out-parameter with the same machinery.
-   If generation removes repeated stack math, emit reviewable descriptors
-   or typed adapters from Multiversal. Reject unknown layouts explicitly.
-3. **Separate mechanical translation from object policy.** Generate or
-   factor scalar and by-value decoding, register and stack placement,
-   sign extension, Pascal byte padding, result writeback and diagnostics.
-   Use explicit adapters for in/out buffers, Pascal strings, nested handles,
-   identity, lifetime and callbacks. The generated invoker currently reads
-   EM_A7 and translates pointers in the Mac world. The COFF exception uses
-   the UNIX USP and Machine::mem. Never pass raw UNIX addresses to ROMlib.
-   Keep conversions scoped to the owning process. Test return values, CCR,
-   stack balance and memory writes independently of the dialog.
-4. **Implement a complete hidden dialog family before replay.** Start with
-   NewDialog, GetDialogItem, NewControl, SetDialogItem, HiliteControl,
-   SetControlValue, SetControlReference, HideControl and DisposeDialog.
-   Use one dialog/control identity model, with explicit teardown on cancel,
-   fault and reset. Validate DITL structure and padding against the actual
-   handle allocation. The current trace walker only checks mapped memory.
-   NewDialog has 30 argument bytes and a four-byte Pascal result. The first
-   call is hidden. Check the first checkbox, control references, disabled
-   state and repeated item lookup before attempting display.
-5. **Use the remaining groups as a backlog, not independent abstractions.**
-   Bring memory and port helpers forward as the dialog needs them. Add
-   sibling APIs from descriptions when their ownership and ABI are already
-   covered. Record which behavior is inferred. A name, export or stub
-   alone cannot establish correct behavior.
-
-| Family | Remaining calls on this path, including the blocker |
-|---|---|
-| Dialog and controls (9) | NewDialog, GetDItem, NewControl, SetDItem, HiliteControl, SetCtlValue, SetCRefCon, HideControl, DisposDialog |
-| TextEdit (3) | TEAutoView, TESetSelect, TEIdle |
-| Menus (9) | NewMenu, InsMenuItem, SetItem, GetItmMark, SetItmMark, SetItmStyle, GetItem, DisableItem, SetMenuBar |
-| Ports, windows and events (15) | SetPort, ShowWindow, FrontWindow, SystemTask, WaitNextEvent, GetMouse, PtInRect, IsDialogEvent, GetPort, InvalRect, BeginUpDate, UpdtDialog, EndUpDate, Delay, HideWindow |
-| Memory, resources and exit (8) | EqualString, HUnlock, GetHandleSize, SetHandleSize, CloseResFile, DisposHandle, DisposPixPat, ExitToShell |
-
-### Where the real risks are
-
-* [Machine](../../executor/core/aux68k/machine.cpp) handles the outer trap.
-  [Graphics](../../executor/core/aux68k/graphics.cpp) follows A5 → slot →
-  port. [Resources](../../executor/core/aux68k/resources.cpp) owns private
-  master pointers, heaps and segments. [Host](../../executor/host/auxiliary.cpp)
-  currently copies value snapshots. The temporary GrafPort and TextEdit
-  records are disposed after copying. A persistent dialog needs live Mac
-  objects and a way to resolve subsequent guest references to them.
-* [Process Manager](../../executor/core/romlib/process.cpp) gives a single
-  hybrid a background coroutine and partition. The foreground request
-  currently only checks an ID. Before ShowWindow, make foreground ownership,
-  input, suspend/resume and return to Finder work together. Keep process
-  switches at safe event boundaries. Preserve the UNIX CPU and stack.
-* The successful trace covers one default Return path. Capture Cancel and
-  a changed option as separate cases. Use QEMU to compare DITL and control
-  state, window visibility, preview, resulting command, stdout and cleanup.
-  Check two launches on Qt and WASM. A separate intermittent Finder fault
-  at 00004d76 remains [open](AUX-Hybrid.md#qt-launch-stress).
-* The coverage script scans literal C++ cases and comparisons. If dispatch
-  moves to descriptors, update [the scanner](../../tools/macdecode/aux_coverage.py)
-  in the same change. Keep generated-but-unwired names out of the numerator.
-  Do not replace an unsupported call with silent success to move the graph.
-
 ## Restart and verification
 
 Local inputs already exist under `build/auxdisk`. The best complete run
@@ -166,16 +86,22 @@ demos alone. For a new trace see [replay](AUX-Hybrid.md#replay) and
 cd ~/src/mac-phoenix-wt/aux311
 git status -sb
 ninja -C build -j8 executor-desktop executor_aux_tests executor_tests
-ctest --test-dir build -j3 -R '^executor\.(Aux68k\..*|QuickDraw\..*|Dialogs\..*|desktop\.(aux311|finder|apple761))$' --output-on-failure
+ctest --test-dir build -j3 -R '^executor\.(Aux68k\..*|QuickDraw\..*|Dialogs\..*|desktop\.(aux_dialog|aux311|finder|apple761))$' --output-on-failure
 executor/tests/desktop_hybrid.sh build/executor-desktop build/auxdisk/trace/h1 ~/storage/web-library/boot-7.6.1.img
 ninja -C build-wasm -j8 executor-web-page executor_aux_tests executor_tests
 python3 -B tools/macdecode/test_aux_coverage.py
 ```
 
-Update the native and browser replay expectations together when NewDialog
-returns. Both currently expect the unsupported stop. Run
+Native and browser tests currently expect the ShowWindow stop and
+CommandShell A08B. Change both when progress moves either boundary. Run
 `executor/tests/web/tab_aux.mjs` with the WASM page directory, the System
 image and the hybrid fixture root as its three arguments. The configured
 CTest Playwright directory was stale. The direct Chromium run used
 `NODE_PATH=~/.npm/_npx/e41f203b7505f1fb/node_modules` and
 `CHROMIUM=~/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell`. Verify installed paths before reuse.
+
+Verified this batch with 85 focused native tests and 81 WASM tests,
+the private Qt replay on the built-in System and System 7.6.1 (including
+five consecutive pairs), and Chromium with Finder. The generator check
+and three coverage tests passed. The live page passed stop selection,
+filtering, sorting, CSV download and mobile layout checks.
