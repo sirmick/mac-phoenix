@@ -747,7 +747,25 @@ void Runtime::run(unsigned rounds)
                 if (m.trap < 0) ++quanta;
                 progress = true;
             }
-            if (m.trap == 10 && m.fault.empty()) m.toolbox(s.allocatePtr, s.initManager, s.fs, p.pid, s.trace);
+            if (m.trap == 10 && m.fault.empty())
+            {
+                // Record dispatch, not just entry. In particular the diagnostic
+                // for NewDialog sees an A-line that we cannot yet service.
+                unsigned op = 0, selector = 0;
+                if (s.trace)
+                {
+                    op = m.mem.read16(m.mem.read32(m.core->reg(A7) + 2));
+                    if (op == 0xa260) selector = m.core->reg(D0);
+                    if (op == 0xabf9 || op == 0xa88f)
+                    {
+                        auto addr = m.core->reg(USP) + (op == 0xabf9 ? 4u : 0u);
+                        if (m.valid(addr, 2)) selector = m.mem.read16(addr);
+                    }
+                }
+                m.toolbox(s.allocatePtr, s.initManager, s.fs, p.pid, s.trace);
+                if (s.trace)
+                    fprintf(stderr, "  bridge %04x %u %s\n", op, selector, m.fault.empty() ? "returned" : "stopped");
+            }
             if (!m.fault.empty())
             {
                 s.error = m.fault;

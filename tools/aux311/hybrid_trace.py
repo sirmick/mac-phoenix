@@ -5,6 +5,7 @@ Keep the trace private. Observe the first few A-lines and selected syscalls.
 Tracing the live event loop slows the UI down.
 """
 
+import os
 import re
 
 import gdb
@@ -83,6 +84,9 @@ def observe():
     aline = 0x10012456
     sites = {0x54a26: 0, 0x549ca: 15}
     lines = watch(aline)
+    # For the API census follow all outer calls until exit. Include
+    # syscalls from the COFF program and its libraries after UI startup.
+    census = bool(os.environ.get('AUX_CENSUS'))
     remaining = 500
     for site in sites:
         watch(site)
@@ -139,7 +143,8 @@ def observe():
                 if name:
                     length = int.from_bytes(user(name, 1), "big")
                     report(f'  name={user(name + 1, length)!r}')
-            remaining -= 1
+            if not census:
+                remaining -= 1
             lines.enabled = False
             after_line = True
             # LoadSeg retries the jump-table entry after patching it.
@@ -188,14 +193,14 @@ def observe():
                 if name:
                     length = int.from_bytes(user(name, 1), 'big')
                     report(f'  outName={user(name + 1, length)!r}')
-            if remaining:
+            if census or remaining:
                 lines.enabled = True
             line_return.delete()
             resume = None
             continue
         elif pc in sites:
             nr = reg('d0')
-            if after_line and nr not in (1, 5, 59, 136):
+            if after_line and nr not in (1, 5, 59, 136) and not (census and saved_pc() >= 0x10000000):
                 continue
             target = saved_pc()
             if sites[pc]:

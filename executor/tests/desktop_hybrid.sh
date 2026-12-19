@@ -26,7 +26,7 @@ if grep -Eq '\[Executor\] fatal:|syn68k: illegal instruction' "$work/log"; then
     grep -A18 -E '\[Executor\] fatal:|syn68k: illegal instruction' "$work/log"
     exit 1
 fi
-grep -E 'trap(0|15) #|^  (path|unsupported|47e|InitGraf|manager|MenuKey|OpenPort|TENew|PtrToHand|NewDialog|GetMenuBar|OpenResFile|Get1Resource|InitZone|LoadSeg|PBGetWDInfo|PBOpenWD|UI_ATTACHLAYER|AUXDispatch|OSDispatch|EventAvail)|request aux-|^ls:' "$work/log"
+grep -E 'trap(0|15) #|^  (bridge|path|unsupported|47e|InitGraf|manager|MenuKey|OpenPort|TENew|PtrToHand|NewDialog|GetMenuBar|OpenResFile|Get1Resource|InitZone|LoadSeg|PBGetWDInfo|PBOpenWD|UI_ATTACHLAYER|AUXDispatch|OSDispatch|EventAvail)|request aux-|^ls:' "$work/log"
 [[ $(grep -c 'request aux-load .*: true$' "$work/log") == 10 ]]
 grep -Fxq '  path /mac/bin/%cmdo' "$work/log"
 grep -Fxq '  path /mac/bin/%CommandShell' "$work/log"

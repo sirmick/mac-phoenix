@@ -19,7 +19,7 @@ The original code created a 28-item DITL. Translate the hidden dialog
 and its controls before attempting foreground display. CommandShell
 remains at CommToolboxDispatch.
 Keep the live demo separate from disposable test instances.
-Review [deferred work](#deferred-work) at each milestone.
+Review [deferred work](#deferred-work) and refresh the [API coverage report](AUX-Coverage.md) at each milestone.
 
 ## H1 — Pin and trace hybrid startup (complete)
 
@@ -168,16 +168,16 @@ both Qt and WASM as these paths become reachable.
 | Open difference | When to revisit and what to verify |
 |---|---|
 | TRAP #15 compatibility flags | Before relying on signal or compatibility modes, compare #127 and #128. Apple starts at 0x403, sets 0x41f and returns the old flags. Executor starts at zero and returns zero on set. Identify which bits affect the workload. |
-| Startup environment | #100 is unsupported. The private replay omits /etc/passwd, .aux_prefs and the System file. Trace #100 output and compare home, preferences and System discovery with a clean test account if behavior diverges. Keep real account data out of fixtures. |
+| Startup environment | getdomainname (#100) is unsupported. The private replay omits /etc/passwd, .aux_prefs and the System file. Trace #100 output and compare home, preferences and System discovery with a clean test account if behavior diverges. Keep real account data out of fixtures. |
 | Low memory and UI ownership | tLOW is private, CurrentA5 is provisional and fork after attach is rejected. For H2, trace timer and event callbacks into COFF. Switch to Finder and back during a busy UNIX task and verify A5, heap, event delivery and cleanup. Test fork and exec from an attached process before supporting hybrid children. |
 | Timers and events | AUX_ATTACHTIMER refreshes ticks at CPU run boundaries. BEGINAPPLICATION supplies a private suspend notification. OSDispatch 0013/0011 round-trip a UNIX PID. The archive identifies Mac PID lookup and a foreground request. Verify real foreground switching, timer callbacks, suspend/resume and masks against QEMU before routing input. |
-| CommandShell startup | TRAP #15 syscall 88 at 100003a2 returns ENOSYS before MaxApplZone. Trace CommandShell separately on QEMU. Decode A08B at 1002825a before connecting it to MacX work. |
+| CommandShell startup | TRAP #15 setregid (#88) at 100003a2 returns ENOSYS before MaxApplZone. Trace CommandShell separately on QEMU. Decode A08B at 1002825a before connecting it to MacX work. |
 | Hybrid process lifetime | One background job per automation session uses a default Mac partition. Check the requested layer size, SIZE handling, multiple jobs, foreground switching and exec before sharing this path with Terminal. |
 | QuickDraw globals | InitGraf copies values once. The reserved bytes and framebuffer pointer stay zero in COFF. InitWindows exposes a snapshot of WMgrPort at 8100. Verify live fields and region handles before drawing. Check A86E register side effects and callbacks. |
 | Qt launch stress | Intermittent Finder illegal instruction at 00004d76 after synthetic reset and repeated Apple launches. [Stress replay and evidence](AUX-Hybrid.md#qt-launch-stress). Reproduce with delayed Finder startup and watch the caller that supplies A4. Root cause unknown. |
 | Manager startup | Only private suspend-event flushing, cursor state and nil InitDialogs callbacks are modeled. Verify foreground menus and input as soon as a window appears. |
 | Trap patches | MenuKey and RecoverHandle replacements are private to the COFF CPU. The original MenuKey call still stops. Verify RecoverHandle chaining. Trace cleanup and verify restore when canceling and repeating cmdo. |
-| Syscall 136 | cmdo uses TRAP #15 at 47f0677a after installing MenuKey. QEMU returned zero. Executor reports ENOSYS. Identify its output before relying on the following WD and resource lookups. |
+| Syscall 136 | cmdo uses TRAP #15 at 47f0677a after installing MenuKey. QEMU returned zero. Executor reports ENOSYS. The kernel table names it _gettimeofday. Compare its output before relying on time values. |
 | Toolbox memory | The outer 64 KiB alias window now coexists with one guest parsing zone. Master pointers are fixed. Check pressure, compaction, zone disposal, handle reuse and nested color handles before relying on them. Check Finder survives a failed allocation. |
 | Working directories | The observed /mac/bin failure is correct on Apple. Default root open and lookup now work. Verify close, relative names, other directories, async completion and ioCmdAddr before file selection or F1. |
 | Resource forks | CurApRefNum 2 names a private copy from the v1 % companion. The Q800 trace proves a nonzero refnum only. Commando CODE resources load from AppleSingle. Check lookup order, casing, repeated resource identity, missing forks, OpenRFPerm fallback and close. Verify grep as well as ls. |

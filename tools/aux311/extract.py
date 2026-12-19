@@ -19,7 +19,7 @@ HYBRID = ('mac/bin/cmdo mac/bin/%cmdo mac/bin/Commando mac/lib/cmdo/l/ls '
           'mac/bin/CommandShell mac/bin/%CommandShell shlib/libmac1_s').split()
 
 
-def extract(image, out, hybrid=False):
+def read_files(image, names):
     # Locate the root partition by Apple Partition Map name and type.
     for index in range(1, 65):
         image.seek(index * 512)
@@ -73,15 +73,21 @@ def extract(image, out, hybrid=False):
             pos += length
         raise ValueError(f'missing {leaf} in directory {directory}')
 
-    out.mkdir(mode=0o700)
-    names = PROGRAMS + HYBRID if hybrid else PROGRAMS
     for name in names:
         number = 2
         for leaf in name.split('/'):
             number = lookup(number, leaf)
+        yield name, contents(number, 8)
+
+
+def extract(image, out, hybrid=False):
+    names = PROGRAMS + HYBRID if hybrid else PROGRAMS
+    files = list(read_files(image, names))
+    out.mkdir(mode=0o700)
+    for name, data in files:
         target = out / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(contents(number, 8))
+        target.write_bytes(data)
     print(f'Extracted {len(names)} files to {out}')
 
 
