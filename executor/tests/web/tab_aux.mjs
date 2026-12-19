@@ -28,7 +28,7 @@ try {
     }
     if (hybrid) {
         for (const [argv, stop] of [
-            ['/mac/bin/cmdo\nls', 'a86f at '],
+            ['/mac/bin/cmdo\nls', 'a97d at '],
             ['/mac/bin/CommandShell', 'a08b at 1002825a']
         ]) {
             let r = await request(page, 'aux-exec', argv);
@@ -39,7 +39,7 @@ try {
         }
         assert.equal(await request(page, 'app'), 'Finder');
         assert(await until(() => request(page, 'windows').then(ws => ws.some(w => w.title === 'Desktop')), 15000));
-        console.log('PASS hybrid startup through Commando CODE segments');
+        console.log('PASS hybrid startup through the Commando NewDialog call');
     }
     if (probe)
         assert.deepEqual(await request(page, 'aux-exec', '/bin/probe'),

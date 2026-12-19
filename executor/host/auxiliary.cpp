@@ -5,6 +5,8 @@
 #include "internal.h"
 #include <Gestalt.h>
 #include <QuickDraw.h>
+#include <OSUtil.h>
+#include <ToolboxUtil.h>
 #include <quickdraw/cquick.h>
 #include <DialogMgr.h>
 #include <FontMgr.h>
@@ -67,13 +69,55 @@ bool mac_init_manager(uint16_t op, uint8_t (&globals)[aux68k::Runtime::qdSize])
         DisposeHandle(bar);
         return empty;
     }
-    if (op == 0xa88c)
+    if (op == 0xa090)
+    {
+        SysEnvRec env{};
+        if (SysEnvirons(1, &env) != noErr) return false;
+        env.sysVRefNum = -1; // the hybrid sees a single volume
+        memcpy(globals, &env, sizeof env);
+        return true;
+    }
+    if (op == 0xa9b9)
+    {
+        auto cursor = C_GetCursor((globals[0] << 8) | globals[1]);
+        if (!cursor || !*cursor || GetHandleSize((Handle)cursor) < int(sizeof(Cursor))) return false;
+        memcpy(globals, *cursor, sizeof(Cursor));
+        return true;
+    }
+    if (op == 0xa88c || op == 0xa88b || op == 0xa9d2)
     {
         static_assert(offsetof(GrafPort, txFont) == 68 && offsetof(GrafPort, txSize) == 74);
         GrafPort metrics = *LMGetWMgrPort();
         ThePortGuard guard(&metrics);
         metrics.txFont = (globals[0] << 8) | globals[1];
         metrics.txSize = (globals[2] << 8) | globals[3];
+        if (op == 0xa9d2)
+        {
+            // Keep the nested pointers and ROMlib's private TE state
+            // local. The guest installs its own text handle and port.
+            static_assert(offsetof(TERec, hText) == 62 && offsetof(TERec, inPort) == 82);
+            Rect dest, view;
+            memcpy(&dest, globals + 4, sizeof dest);
+            memcpy(&view, globals + 12, sizeof view);
+            auto te = C_TENew(&dest, &view);
+            if (!te) return false;
+            TERec copy = **te;
+            copy.wordBreak = copy.clikLoop = copy.highHook = copy.caretHook = nullptr;
+            copy.hText = nullptr;
+            copy.inPort = nullptr;
+            copy.recalBack = copy.recalLines = 0;
+            C_TEDispose(te);
+            memset(globals, 0, sizeof globals);
+            memcpy(globals, &copy, sizeof copy);
+            return true;
+        }
+        if (op == 0xa88b)
+        {
+            FontInfo info{};
+            C_GetFontInfo(&info);
+            memcpy(globals, &info, sizeof info);
+            return true;
+        }
         auto width = C_StringWidth(globals + 4);
         globals[0] = width >> 8;
         globals[1] = width;
@@ -90,20 +134,42 @@ bool mac_init_manager(uint16_t op, uint8_t (&globals)[aux68k::Runtime::qdSize])
         C_InitFonts();
         return true;
     }
-    if (op == 0xa912)
+    if (op == 0xa912 || op == 0xa86f)
     {
         static_assert(sizeof(GrafPort) == aux68k::Runtime::portSize);
-        auto port = LMGetWMgrPort();
-        if (!port) return false;
-        C_SetPort(port);
-        C_InitWindows();
-        GrafPort copy = *port;
+        GrafPort copy{};
+        if (op == 0xa912)
+        {
+            auto port = LMGetWMgrPort();
+            if (!port) return false;
+            C_SetPort(port);
+            C_InitWindows();
+            if (!LMGetMenuList() || qdGlobals().thePort != port) return false;
+            copy = *port;
+        }
+        else
+        {
+            // The real port is temporary. Only copy value fields and
+            // rectangular regions. The UNIX machine supplies its own handles.
+            static_assert(sizeof(GrafPort) + 2 * sizeof(Region) <= sizeof globals);
+            ThePortGuard guard;
+            C_OpenPort(&copy);
+            auto vis = copy.visRgn.get(), clip = copy.clipRgn.get();
+            bool ok = vis && *vis && clip && *clip && (*vis)->rgnSize == 10 && (*clip)->rgnSize == 10;
+            if (ok)
+            {
+                memcpy(globals + sizeof copy, *vis, sizeof(Region));
+                memcpy(globals + sizeof copy + sizeof(Region), *clip, sizeof(Region));
+            }
+            C_ClosePort(&copy);
+            if (!ok) return false;
+        }
         copy.portBits.baseAddr = nullptr;
         copy.visRgn = copy.clipRgn = nullptr;
         copy.picSave = copy.rgnSave = copy.polySave = nullptr;
         copy.grafProcs = nullptr;
         memcpy(globals, &copy, sizeof copy);
-        return LMGetMenuList() && qdGlobals().thePort == port;
+        return true;
     }
     // ROMlib InitWindows already ran InitMenus for this process.
     if (op == 0xa930) return LMGetMenuList() != nullptr;

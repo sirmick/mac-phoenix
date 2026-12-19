@@ -101,6 +101,18 @@ def observe():
             addr = saved_pc()
             op = user(addr, 2)
             report(f'aline {addr:08x} {op.hex()} D0={reg("d0"):08x} A5={reg("a5"):08x} USP={usp:08x}')
+            arg0 = reg('a0')
+            if op in (b'\xa2\x14', b'\xa2\x07'):
+                report(f'  volume before={user(arg0, 122).hex()}')
+            if op == b'\xa9\xd2':
+                view = int.from_bytes(user(usp, 4), 'big')
+                dest = int.from_bytes(user(usp + 4, 4), 'big')
+                report(f'  TENew dest={user(dest, 8).hex()} view={user(view, 8).hex()}')
+            if op == b'\xa9\x7d':
+                args = user(usp, 34)
+                h = int.from_bytes(args[:4], 'big')
+                items = int.from_bytes(user(h, 4), 'big')
+                report(f'  NewDialog args={args.hex()} items={user(items, 32).hex()}')
             if op == b'\xa0\x2e':
                 report(f'  BlockMove A1={reg("a1"):08x} count={reg("d0")}')
             if op == b'\xa8\x6e':
@@ -119,7 +131,7 @@ def observe():
             if op == b'\xab\xf9':
                 report(f'  before ticks={user(0x16a, 4).hex()} app={user(0x910, 16).hex()}')
             pb = reg("a0") if op == b'\xa2\x60' and reg("d0") in (1, 7) else 0
-            report(f'  CurApRefNum={user(0x900, 2).hex()} A0={reg("a0"):08x} stack={user(usp, 12).hex()}')
+            report(f'  flags={user(0xb22, 2).hex()} CurApRefNum={user(0x900, 2).hex()} A0={reg("a0"):08x} stack={user(usp, 12).hex()}')
             if pb:
                 data = user(pb, 52)
                 name = int.from_bytes(data[18:22], "big")
@@ -142,7 +154,22 @@ def observe():
             if op == b'\xa8\x6e':
                 quickdraw('after', reg('a5'), slot)
             if op == b'\xa8\x6f':
-                report(f'  OpenPort after={user(port, 108).hex()} thePort={user(slot, 4).hex()}')
+                record = user(port, 108)
+                report(f'  OpenPort after={record.hex()} thePort={user(slot, 4).hex()}')
+                for offset, label in [(24, 'visRgn'), (28, 'clipRgn')]:
+                    h = int.from_bytes(record[offset:offset+4], 'big')
+                    ptr = int.from_bytes(user(h, 4), 'big')
+                    report(f'  {label} handle={h:08x} ptr={ptr:08x} region={user(ptr, 10).hex()}')
+            if op == b'\xa9\xd2':
+                h = int.from_bytes(user(usp, 4), 'big')
+                te = int.from_bytes(user(h, 4), 'big')
+                report(f'  TENew handle={h:08x} record={user(te, 104).hex()}')
+            if op == b'\xa0\x90':
+                report(f'  SysEnvirons={user(arg0, 16).hex()}')
+            if op in (b'\xa2\x14', b'\xa2\x07'):
+                report(f'  volume after={user(arg0, 122).hex()}')
+            if op in (b'\xa9\xa0', b'\xa9\xfd'):
+                report(f'  result={user(usp, 4).hex()} ResErr={user(0xa60, 2).hex()}')
             if op in (b'\xa8\xfe', b'\xa9\x12', b'\xa9\x30', b'\xa9\xcc', b'\xa9\x7b', b'\xa8\x50'):
                 report(f'  post {op.hex()} thePort={user(reg("a5")-4, 4).hex()} windows={user(0x9d6, 4).hex()} menus={user(0xa1c, 4).hex()} wm={user(0x9de, 4).hex()} cwm={user(0xd2c, 4).hex()}')
             if op == b'\xa9\x3b':

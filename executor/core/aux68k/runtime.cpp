@@ -550,6 +550,7 @@ struct Runtime::State
                     return done(invalid);
                 m.ui = Machine::UI::attached;
                 mem.write32(0x904, 0x8000); // private A5 world within the low page
+                mem.write16(0xb22, 0x0200); // HWCfgFlags: A/UX Toolbox environment
                 return done(0);
             case 54:
                 if (!fd) return done(badFd);

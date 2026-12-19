@@ -165,6 +165,18 @@ void Machine::releaseHandle(uint32_t master)
     handles.erase(master);
 }
 
+uint32_t Machine::copyHandle(Runtime::NewPtr allocatePtr, const void *data, unsigned size, unsigned padding)
+{
+    auto h = newHandle(size + padding, allocatePtr);
+    if (h)
+    {
+        auto dest = handles.at(h);
+        for (unsigned i = 0; i < size; ++i)
+            mem.write8(dest + i, static_cast<const uint8_t *>(data)[i]);
+    }
+    return h;
+}
+
 bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allocatePtr,
                            Runtime::InitManager manager, bool trace)
 {
@@ -175,19 +187,115 @@ bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allo
         mem.write16(0x220, err);
         mem.write16(sp, (mem.read16(sp) & ~0xf) | (err ? 8 : 4));
     };
-    auto copyHandle = [&](Bytes bytes, unsigned padding = 0) {
-        auto h = newHandle(bytes.size() + padding, allocatePtr);
-        if (h)
-            for (unsigned i = 0; i < bytes.size(); ++i) mem.write8(handles.at(h) + i, bytes[i]);
-        return h;
+    auto lookup = [&](uint32_t type, uint16_t id, const Bytes *name = nullptr) -> Bytes {
+        auto it = resourceFiles.find(mem.read16(0xa5a));
+        if (it == resourceFiles.end()) return {};
+        for (;;)
+        {
+            auto bytes = resource(it->second, type, id, name);
+            if (op == 0xa820 || op == 0xa81f || !bytes.empty() || it == resourceFiles.begin()) return bytes;
+            --it;
+        }
     };
     switch (op)
     {
+        case 0xa9e3: // PtrToHand
+        {
+            auto size = core->reg(D0);
+            if (!valid(a0, size)) return false;
+            auto h = newHandle(size, allocatePtr);
+            if (h)
+            {
+                auto dest = handles.at(h);
+                for (unsigned i = 0; i < size; ++i) mem.write8(dest + i, mem.read8(a0 + i));
+                if (trace && size >= 2)
+                    fprintf(stderr, "  PtrToHand bytes=%u first=%04x\n", size, mem.read16(dest));
+            }
+            core->set_reg(A0, h);
+            result(h ? 0 : -108);
+            break;
+        }
+        case 0xa9fd: // GetScrap: size probe in an empty private scrap
+            if (!valid(usp, 16) || mem.read32(usp + 8)) return false;
+            mem.write32(usp + 12, -102); // noTypeErr
+            core->set_reg(USP, usp + 12);
+            break;
+        case 0xa346: // NGetTrapAddress, OS
+        case 0xa746: // NGetTrapAddress, Toolbox
+        {
+            // The measured probes compare addresses. If the guest calls
+            // one, the thunk re-enters this CPU's own A-line dispatcher.
+            auto index = core->reg(D0) & 0xff;
+            auto entry = 0x8210u;
+            uint16_t trapWord = 0xa89f;
+            if (op == 0xa346 && index == 0x90) { entry += 4; trapWord = 0xa090; }
+            else if (op == 0xa346 && index == 0x55) { entry += 8; trapWord = 0xa055; }
+            else if (index != 0x9f) return false;
+            mem.write16(entry, trapWord);
+            mem.write16(entry + 2, 0x4e75);
+            core->set_reg(A0, entry);
+            core->set_reg(D0, 0);
+            mem.write16(sp, (mem.read16(sp) & ~0xf) | 4);
+            break;
+        }
+        case 0xa055: // StripAddress, 32-bit addressing
+            break;
+        case 0xa090: // SysEnvirons v1
+        {
+            uint8_t data[Runtime::qdSize]{};
+            if (core->reg(D0) != 1 || !valid(a0, 16) || !manager(op, data)) return false;
+            for (unsigned i = 0; i < 16; ++i) mem.write8(a0 + i, data[i]);
+            core->set_reg(D0, 0);
+            mem.write16(sp, (mem.read16(sp) & ~0xf) | 4);
+            break;
+        }
+        case 0xa214: // PBHGetVol
+        case 0xa207: // PBHGetVInfo, default root only
+        {
+            bool info = op == 0xa207;
+            if (!valid(a0, info ? 122 : 52)) return false;
+            auto ref = mem.read16(a0 + 22);
+            if (info && (mem.read16(a0 + 28) || (ref && ref != rootWD && ref != 0xffff))) return false;
+            auto name = mem.read32(a0 + 18);
+            if (name && !valid(name, 2)) return false;
+            if (name) mem.write16(name, 0x012f);
+            mem.write16(a0 + 4, 5);
+            mem.write16(a0 + 6, op);
+            mem.write16(a0 + 16, 0);
+            if (!info)
+            {
+                rootOpen = true;
+                mem.write16(a0 + 22, rootWD);
+                mem.write16(a0 + 32, 0xffff);
+                mem.write32(a0 + 48, 2);
+            }
+            else
+            {
+                mem.write16(a0 + 22, 0xffff);
+                for (unsigned i = 30; i < 122; ++i) mem.write8(a0 + i, 0);
+                mem.write32(a0 + 48, 512); // allocation block size
+                mem.write16(a0 + 64, 0x4244); // HFS signature
+                mem.write32(a0 + 82, files.size());
+            }
+            core->set_reg(D0, 0);
+            mem.write16(sp, (mem.read16(sp) & ~0xf) | 4);
+            break;
+        }
+        case 0xa976: // GetKeys, no keyboard focus for a background process
+            if (!valid(usp, 4) || !valid(mem.read32(usp), 16)) return false;
+            {
+                auto keys = mem.read32(usp);
+                for (unsigned i = 0; i < 16; i += 4) mem.write32(keys + i, 0);
+            }
+            core->set_reg(USP, usp + 4);
+            break;
+        case 0xa937: // DrawMenuBar: the foreground menu still belongs to Finder
+            break;
         case 0xa93b: // GetMenuBar, empty at startup
         {
             uint8_t bar[Runtime::qdSize]{};
             if (!valid(usp, 4) || !manager(op, bar)) return false;
-            auto h = copyHandle(Bytes(reinterpret_cast<char *>(bar), 12));
+            auto h = copyHandle(allocatePtr, bar, 12);
             mem.write32(usp, h);
             if (trace) fprintf(stderr, "  GetMenuBar handle=%08x\n", h);
             break;
@@ -224,6 +332,7 @@ bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allo
             if (!valid(usp, 4)) return false;
             mem.write32(usp, event.ticks);
             break;
+        case 0xa820: // Get1NamedResource
         case 0xa9a1: // GetNamedResource
         {
             if (!valid(usp, 12)) return false;
@@ -233,32 +342,42 @@ bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allo
             if (!valid(name, len + 1)) return false;
             std::string text;
             for (unsigned i = 1; i <= len; ++i) text += char(mem.read8(name + i));
-            Bytes key = text, bytes;
-            for (auto it = resourceFiles.rbegin(); it != resourceFiles.rend(); ++it)
-            {
-                bytes = resource(it->second, type, 0, &key);
-                if (!bytes.empty()) break;
-            }
-            auto h = bytes.empty() ? 0u : copyHandle(bytes);
+            Bytes key = text;
+            auto bytes = lookup(type, 0, &key);
+            auto h = bytes.empty() ? 0u : copyHandle(allocatePtr, bytes.data(), bytes.size());
             mem.write16(0xa60, bytes.empty() ? -192 : h ? 0 : -108);
             mem.write32(usp + 8, h);
             core->set_reg(USP, usp + 8);
             if (trace) fprintf(stderr, "  GetNamedResource %08x %s -> %08x\n", type, text.c_str(), h);
             break;
         }
+        case 0xa994: // CurResFile
+            if (!valid(usp, 2)) return false;
+            mem.write16(usp, mem.read16(0xa5a));
+            break;
+        case 0xa998: // UseResFile
+            if (!valid(usp, 2)) return false;
+            if (resourceFiles.count(mem.read16(usp)))
+            {
+                mem.write16(0xa5a, mem.read16(usp));
+                mem.write16(0xa60, 0);
+            }
+            else mem.write16(0xa60, -193);
+            core->set_reg(USP, usp + 2);
+            break;
+        case 0xa9a0: // GetResource, starting at the current map
         case 0xa81f: // Get1Resource
         {
             if (!valid(usp, 10)) return false;
-            auto it = resourceFiles.find(mem.read16(0xa5a));
             auto type = mem.read32(usp + 2);
             auto id = mem.read16(usp);
-            Bytes bytes;
-            if (it != resourceFiles.end()) bytes = resource(it->second, type, id);
-            auto h = bytes.empty() ? 0u : copyHandle(bytes);
-            mem.write16(0xa60, bytes.empty() ? -192 : h ? 0 : -108);
+            auto bytes = lookup(type, id);
+            auto h = bytes.empty() ? 0u : copyHandle(allocatePtr, bytes.data(), bytes.size());
+            mem.write16(0xa60, bytes.empty() ? (op == 0xa81f ? -192 : 0) : h ? 0 : -108);
             mem.write32(usp + 6, h);
             core->set_reg(USP, usp + 6);
-            if (trace) fprintf(stderr, "  Get1Resource type=%08x id=%u bytes=%zu handle=%08x\n", type, id, bytes.size(), h);
+            if (trace) fprintf(stderr, "  %s type=%08x id=%u bytes=%zu handle=%08x\n",
+                               op == 0xa81f ? "Get1Resource" : "GetResource", type, id, bytes.size(), h);
             break;
         }
         case 0xa019: // InitZone
@@ -336,7 +455,7 @@ bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allo
             }
             // The 68040 fetches ahead even when the last instruction
             // is RTS. Keep the lookahead inside the code allocation.
-            auto h = copyHandle(code, 4);
+            auto h = copyHandle(allocatePtr, code.data(), code.size(), 4);
             if (!h) return false;
             for (unsigned i = 0; i < count; ++i)
             {
@@ -401,58 +520,4 @@ bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allo
     return true;
 }
 
-bool Machine::layoutTrap(uint16_t op, Runtime::InitManager manager, bool trace)
-{
-    auto usp = core->reg(USP), sp = core->reg(A7);
-    auto pc = mem.read32(sp + 2);
-    constexpr uint32_t port = 0x8100;
-    unsigned pop;
-    if (op == 0xa887 || op == 0xa88a) // TextFont / TextSize
-    {
-        if (!valid(usp, 2)) return false;
-        mem.write16(port + (op == 0xa887 ? 68 : 74), mem.read16(usp));
-        pop = 2;
-    }
-    else if (op == 0xa88c) // StringWidth
-    {
-        if (!valid(usp, 6)) return false;
-        uint32_t str = mem.read32(usp);
-        if (!valid(str, 1)) return false;
-        unsigned length = mem.read8(str) + 1;
-        uint8_t data[Runtime::qdSize]{};
-        if (length > sizeof data - 4 || !valid(str, length)) return false;
-        for (unsigned i = 0; i < 4; ++i) data[i] = mem.read8(port + (i < 2 ? 68 : 72) + i);
-        for (unsigned i = 0; i < length; ++i) data[i + 4] = mem.read8(str + i);
-        if (!manager(op, data)) return false;
-        mem.write16(usp + 4, (data[0] << 8) | data[1]);
-        if (trace) fprintf(stderr, "  StringWidth bytes=%u width=%u\n", length - 1, mem.read16(usp + 4));
-        pop = 4;
-    }
-    else if (op == 0xa8a7 || op == 0xa8a8 || op == 0xa8a9)
-    {
-        pop = op == 0xa8a7 ? 12 : 8;
-        if (!valid(usp, pop)) return false;
-        auto r = mem.read32(usp + pop - 4);
-        if (!valid(r, 8)) return false;
-        auto topLeft = mem.read32(usp + 4), bottomRight = mem.read32(usp);
-        if (op == 0xa8a7) // SetRect
-        {
-            mem.write32(r, topLeft);
-            mem.write32(r + 4, bottomRight);
-        }
-        else // OffsetRect / InsetRect
-        {
-            for (unsigned i = 0; i < 8; i += 2)
-            {
-                auto delta = mem.read16(usp + (i & 2));
-                mem.write16(r + i, mem.read16(r + i) + (op == 0xa8a9 && i >= 4 ? -delta : delta));
-            }
-        }
-    }
-    else return false;
-    core->set_reg(USP, usp + pop);
-    mem.write32(sp + 2, pc + 2);
-    trap = -1;
-    return true;
-}
 } // namespace aux68k

@@ -14,10 +14,10 @@ Qt and browser WASM together. Use ordinary document associations for COFF
 and scripts. No custom Finder, new Commando interpreter or Apple kernel
 port is required to start. Persistent volume format is still undecided.
 
-**Resume in H2 at Commando OpenPort.** [Resource and segment trace](AUX-Hybrid.md#h2--commando-resources-and-segments).
-Apple's cmdo loads CODE 0, 1, 14 and 2 from the Commando file. CODE 2
-runs InitGraf with a different A5 layout, then requests a real port.
-CommandShell remains at CommToolboxDispatch.
+**Resume in H2 at Commando NewDialog.** [Port and dialog trace](AUX-Hybrid.md#h2--commando-port-and-dialog-handoff).
+The original code created a 28-item DITL. Translate the hidden dialog
+and its controls before attempting foreground display. CommandShell
+remains at CommToolboxDispatch.
 Keep the live demo separate from disposable test instances.
 Review [deferred work](#deferred-work) at each milestone.
 
@@ -181,7 +181,9 @@ both Qt and WASM as these paths become reachable.
 | Toolbox memory | The outer 64 KiB alias window now coexists with one guest parsing zone. Master pointers are fixed. Check pressure, compaction, zone disposal, handle reuse and nested color handles before relying on them. Check Finder survives a failed allocation. |
 | Working directories | The observed /mac/bin failure is correct on Apple. Default root open and lookup now work. Verify close, relative names, other directories, async completion and ioCmdAddr before file selection or F1. |
 | Resource forks | CurApRefNum 2 names a private copy from the v1 % companion. The Q800 trace proves a nonzero refnum only. Commando CODE resources load from AppleSingle. Check lookup order, casing, repeated resource identity, missing forks, OpenRFPerm fallback and close. Verify grep as well as ls. |
-| Nested application | The second InitGraf has a distinct thePort slot. Check OpenPort region handles, GetScrap and GetTrapAddress probes, then SysEnvirons and cursor resources. The menu snapshot currently accepts empty bars only. Test restoration of A5, stack, zone and patches on exit. |
+| Nested application | The second InitGraf has a distinct thePort slot. OpenPort uses guest copies of rectangular regions. Verify ClosePort, nonrectangular clipping and drawing before relying on live ports. Scrap and keyboard input are empty, cursor changes private and trap probes limited to startup. The menu snapshot currently accepts empty bars only. Test restoration of A5, stack, zone and patches on exit. |
+| Dialog and TextEdit | TENew has a guest snapshot and initial text handle only. Check real editing, callbacks and disposal. Bound the DITL by its allocation, translate item ownership and verify hidden setup before showing the window. |
+| Environment | Only the A/UX bit of HWCfgFlags is set. SysEnvirons reflects Executor. Volume probes supply minimal private root metadata. Verify other bits, directories and volume fields when used. |
 | Launch path | Hybrid support is available through aux-exec only. The packaged Terminal has a separate runtime and 25-file set. At H3/F1, test a real launch from Finder and Terminal with an already busy shell, including Cancel, relaunch and exit status. |
 
 ### UNIX services and provisioning

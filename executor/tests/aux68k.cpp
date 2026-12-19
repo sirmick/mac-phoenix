@@ -1,6 +1,7 @@
 // Tiny big-endian COFF images. No System, Apple binaries, guest compiler or ROM.
 #include "../core/aux68k/runtime.h"
 #include <gtest/gtest.h>
+#include <algorithm>
 
 namespace
 {
@@ -495,6 +496,57 @@ TEST(Aux68k, HybridLoadSeg)
         r.run(64);
         EXPECT_EQ(bad ? 139 : 42, r.status()) << r.error();
         if (bad) EXPECT_NE(std::string::npos, r.error().find("trap a9f0"));
+    }
+}
+
+TEST(Aux68k, HybridOpenPort)
+{
+    Runtime r([](uint32_t size) {
+        return std::shared_ptr<uint8_t>(new uint8_t[size](), std::default_delete<uint8_t[]>());
+    }, nullptr, [](uint16_t op, uint8_t (&data)[Runtime::qdSize]) {
+        if (op == 0xa86f)
+        {
+            const uint8_t regions[] = {
+                0, 10, 0, 0, 0, 0, 1, 224, 2, 128,
+                0, 10, 128, 1, 128, 1, 127, 255, 127, 255
+            };
+            std::copy_n(regions, sizeof regions, data + Runtime::portSize);
+        }
+        return true;
+    });
+    for (bool bad : {false, true})
+    {
+        auto image = hybrid({
+            0x42a7, 0x3f3c, 47, 0x42a7, 0xabf9, 0x588f,
+            0x42a7, 0x3f3c, 46, 0x42a7, 0xabf9, 0x588f,
+            0x486d, 0xfffc, 0xa86e, 0xa912,
+            0x486d, 0xf1cc, 0xa86e, // nested InitGraf, thePort at A5 - $e34
+            0x4879, bad ? 0x2000u : 0u, 0x3000, 0xa86f,
+            0x2055, 0x2050, 0x2268, 24, // follow A5 to current port and visRgn
+            0x4878, 10, 0x2f11, 0x4878, 1, 0x42a7, 0x7004, 0x4e40, // write(1,*vis,10)
+            0x2055, 0x2050, 0x2268, 28,
+            0x4878, 10, 0x2f11, 0x4878, 1, 0x42a7, 0x7004, 0x4e40, // write(1,*clip,10)
+            0x91c8, 0x7001, 0x4e4f
+        });
+        ASSERT_TRUE(r.put("/port", image));
+        ASSERT_EQ("", r.start({"/port"}));
+        r.run(64);
+        r.run(64);
+        if (bad)
+        {
+            EXPECT_EQ(139, r.status());
+            EXPECT_NE(std::string::npos, r.error().find("trap a86f"));
+            EXPECT_TRUE(r.output().empty());
+            continue;
+        }
+        ASSERT_EQ(0, r.status()) << r.error();
+        std::string expected(20, 0);
+        put(expected, 0, 10, 2);
+        put(expected, 6, 0x01e00280);
+        put(expected, 10, 10, 2);
+        put(expected, 12, 0x80018001);
+        put(expected, 16, 0x7fff7fff);
+        EXPECT_EQ(expected, r.output());
     }
 }
 } // namespace

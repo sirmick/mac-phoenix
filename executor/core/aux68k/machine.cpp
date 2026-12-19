@@ -233,7 +233,6 @@ int Machine::workingDirectory(uint32_t pb, unsigned selector, bool trace)
     int err = paramErr;
     // The private volume has only the root. Refnums are local to the
     // process, never usable as ROMlib descriptors.
-    constexpr uint16_t rootWD = 0x8003;
     auto ref = mem.read16(pb + 22);
     if (selector == 7)
     {
@@ -510,7 +509,7 @@ void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitManager initMana
     {
         if (startupTrap(op, pc, pid, trace)) return;
         if (windowsReady && (resourceTrap(op, files, allocatePtr, initManager, trace) ||
-                             layoutTrap(op, initManager, trace))) return;
+                             graphicsTrap(op, allocatePtr, initManager, trace))) return;
         char message[80];
         snprintf(message, sizeof message, "unsupported Toolbox trap %04x at %08x D0=%08x A0=%08x",
                  op, pc, d0, a0);

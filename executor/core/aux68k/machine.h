@@ -39,6 +39,7 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     bool suspendPending = false;
     bool grafReady = false, windowsReady = false;
     bool startupTrap(uint16_t op, uint32_t pc, int pid, bool trace);
+    static constexpr uint16_t rootWD = 0x8003;
     bool rootOpen = false;
     int workingDirectory(uint32_t pb, unsigned selector, bool trace);
     bool allocate(uint32_t addr, uint32_t count);
@@ -64,6 +65,9 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     uint32_t newHandle(uint32_t size, Runtime::NewPtr allocatePtr);
     bool resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allocatePtr,
                       Runtime::InitManager manager, bool trace);
+    uint32_t copyHandle(Runtime::NewPtr allocatePtr, const void *data, unsigned size, unsigned padding = 0);
+    uint32_t currentPort() const;
+    bool graphicsTrap(uint16_t op, Runtime::NewPtr allocatePtr, Runtime::InitManager manager, bool trace);
     bool layoutTrap(uint16_t op, Runtime::InitManager manager, bool trace);
 
   public:

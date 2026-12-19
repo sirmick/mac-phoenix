@@ -5,7 +5,7 @@ reach `open("/dev/uinter0", 2)`. Executor reports ENOENT and exits 1.
 On the Q800 it returns fd 3. Apple then attaches shared Macintosh low
 memory and calls NewPtr. The unmodified program displayed **ls Options**
 under QEMU, accepted Return, printed the directory in CommandShell and
-returned to its prompt. See [Commando resources and segments](#h2--commando-resources-and-segments) for the current stopping point.
+returned to its prompt. See [Commando port and dialog handoff](#h2--commando-port-and-dialog-handoff) for the current stopping point.
 
 ## Replay
 
@@ -24,7 +24,7 @@ executor/tests/desktop_hybrid.sh build/executor-desktop "$root"
 ```
 
 The last command succeeds when **both** original binaries reproduce the
-current stops at OpenPort and CommToolboxDispatch. Add an Apple System
+current stops at NewDialog and CommToolboxDispatch. Add an Apple System
 disk as the optional third argument to also assert Finder is still active. This uses
 the Qt request interface with argv separated by a newline. No placeholder
 devices or account files. Both programs reach their AppleDouble companions.
@@ -385,7 +385,7 @@ and 15-pair replays passed. Keep this open.
 
 ## H2 — Commando resources and segments
 
-**Resume at OpenPort (A86F) in Commando CODE 2.** The original COFF
+The original COFF
 program has launched a second, classic Macintosh program on the same
 UNIX CPU. Its executable segments run on Qt and WASM. CommandShell
 still stops at CommToolboxDispatch. No visible hybrid dialog yet.
@@ -414,14 +414,13 @@ still stops at CommToolboxDispatch. No visible hybrid dialog yet.
    installed four bytes before each LoadSeg instruction. Waiting for
    the following PC misses entry into the newly loaded code.
 
-### Next experiment
+### Port handoff
 
 In the Q800 trace, the inner InitGraf wrote 00e4024c at A5=00e41080.
 OpenPort at 00e315e0 took a pointer to 108 zero bytes at 00e3f6f6.
 On return that address was in thePort. The record contained the screen
 bitmap, full screen portRect, visRgn and clipRgn handles 00e10c10 and
-00e10c0c. Compare those handles and their contents next. Keep the
-guest port distinct from the shared Window Manager port. The following
+00e10c0c. The guest port is distinct from the shared Window Manager port. The following
 calls include LoadSeg 3, GetScrap and trap availability checks.
 The 500-call observer stopped with the dialog visible. Return executed
 the command and exit(0) was recorded.
@@ -452,3 +451,64 @@ offset. Four extra bytes cover 68040 prefetch at the end of executable
 segments. The desktop and browser replays poll across bounded turns.
 Six 15-pair desktop batches passed after this change. The intermittent
 Qt issue above remains open.
+
+
+## H2 — Commando port and dialog handoff
+
+**Resume at NewDialog (A97D).** Both Qt and WASM now execute Apple's
+original cmdo ls through building a 28-item dialog list. The guest stops
+at the trap. No window has been created. CommandShell still stops at
+CommToolboxDispatch. Use the [replay](#replay) and keep the running
+demos separate.
+
+### Port and environment
+
+* The Q800 OpenPort returned two ten-byte rectangular regions. visRgn
+  covers the screen (1152 × 870). clipRgn runs from -32767 to 32767
+  in both directions. Qt at 640 × 480 produced the corresponding screen
+  bounds. The host opens a temporary ROMlib GrafPort, copies value
+  fields and both regions, then closes it and restores the previous port.
+  [The COFF CPU](../../executor/core/aux68k/graphics.cpp) owns the port
+  record and two handles. Follow CurrentA5 → thePort slot → port for
+  text metrics and TENew. No framebuffer pointer crosses the boundary.
+* The private scrap returns noTypeErr (-102) for a size probe, as
+  measured on the Q800. GetKeys returns no keys while in the background.
+  SysEnvirons v1 uses Executor's machine information and local volume.
+  GetCursor copies a cursor resource, and SetCursor only changes private
+  memory. The availability probes for SysEnvirons and StripAddress
+  compare private guest thunks with the unimplemented trap address.
+* A/UX reports HWCfgFlags 7a00 at 0b22. CODE 2 tests bit 0200 at
+  segment offset e6. Without it, the same binary tries to find a cmdo
+  resource named ls and proceeds to PBGetFInfo. Setting just that bit in
+  private low memory selects the UNIX path, which reads cmdl 129 (506
+  bytes) and matches QEMU. Finder's flags stay untouched.
+
+### TextEdit and dialog
+
+The measured TENew call supplies two zero rectangles. The bridge copies
+the initial ROMlib text record, removes host pointers, then supplies
+private guest text and port references. It does not yet synchronize
+edits or hook functions. TextWidth calls for zero and two bytes returned
+0 and 11, matching the Q800. After switching back to the application
+resource map, the guest calls PtrToHand on 682 bytes starting with 001b.
+
+On QEMU the 30-byte Pascal argument area for NewDialog holds the DITL
+handle, refCon, goAway, behind, procID, visible, title, bounds and
+storage, followed by the four-byte result slot. The initial call uses
+nil storage, procID 1, behind -1 and visible false. The first item is
+a checkbox titled No marking. Executor's diagnostic walked all 28
+items and measured bounds (top 80, left 80, bottom 375, right 560).
+Only the count and total size have been compared
+with Apple. The current diagnostic is not an input validator.
+
+Before passing a DITL to ROMlib, validate every item against the handle's
+actual allocation. Translate nested handles, control resources and any
+guest callbacks. Trace the original GetDialogItem, NewControl, SetDialogItem and
+HiliteControl sequence after NewDialog. Preserve the hidden setup phase
+and find the first call that displays the window. Check cancellation,
+process exit, Finder redraw and a second launch.
+
+HybridOpenPort checks both region records via guest handle reads and UNIX
+write, and rejects an invalid destination. The fixture replays check
+OpenPort, cmdl, TENew and the NewDialog stop. Six batches of 15 pairs
+passed on Qt. The intermittent Finder fault remains open.
