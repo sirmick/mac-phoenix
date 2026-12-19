@@ -22,8 +22,10 @@ class Runtime
     };
     using Sample = EventState (*)();
     static constexpr unsigned qdSize = 206;
-    using InitGraf = bool (*)(uint8_t (&globals)[qdSize]);
-    explicit Runtime(NewPtr allocate = nullptr, Sample sample = nullptr, InitGraf initGraf = nullptr);
+    static constexpr unsigned portSize = 108;
+    // Value snapshots only. No ROMlib address crosses into UNIX memory.
+    using InitManager = bool (*)(uint16_t op, uint8_t (&data)[qdSize]);
+    explicit Runtime(NewPtr allocate = nullptr, Sample sample = nullptr, InitManager initManager = nullptr);
     // When nonempty, advance the job in its own Mac process at event boundaries.
     const std::string &coffName() const;
     ~Runtime();

@@ -313,7 +313,8 @@ TEST(Aux68k, HybridGraf)
 {
     Runtime r([](uint32_t size) {
         return std::shared_ptr<uint8_t>(new uint8_t[size](), std::default_delete<uint8_t[]>());
-    }, nullptr, [](uint8_t (&qd)[Runtime::qdSize]) {
+    }, nullptr, [](uint16_t op, uint8_t (&qd)[Runtime::qdSize]) {
+        EXPECT_EQ(0xa86e, op);
         // Mark the first two pattern bytes the guest prints.
         qd[178] = 'Q';
         qd[179] = 'D';
@@ -335,5 +336,67 @@ TEST(Aux68k, HybridGraf)
     r.run(64);
     EXPECT_EQ(7, r.status()) << r.error();
     EXPECT_EQ("QD", r.output());
+}
+
+TEST(Aux68k, HybridMenuKey)
+{
+    Runtime r([](uint32_t size) {
+        return std::shared_ptr<uint8_t>(new uint8_t[size](), std::default_delete<uint8_t[]>());
+    });
+    auto image = hybrid({
+        0x2448, // save NewPtr block in A2
+        0x42a7, 0x3f3c, 47, 0x42a7, 0xabf9, 0x588f,
+        0x42a7, 0x3f3c, 46, 0x42a7, 0xabf9, 0x588f,
+        0x203c, 0, 0x13e, 0xa146, 0x2648, // save original in A3
+        0x207c, 0x1000, 0x0118, 0x224a, 0x700c, 0xa02e, // copy patch to A2
+        0x204a, 0x203c, 0, 0x13e, 0xa047,
+        0x42a7, 0x3f3c, 65, 0xa93e, 0x241f, // MenuKey('A') result
+        0x204b, 0x203c, 0, 0x13e, 0xa047,
+        0x2042, 0x7001, 0x4e4f
+    });
+    image.resize(88 + 0x118);
+    // Pop return PC and key, write long result 42 and return.
+    for (unsigned w : {0x205f, 0x548f, 0x2ebc, 0, 42, 0x4ed0})
+    {
+        image.push_back(w >> 8);
+        image.push_back(w);
+    }
+    put(image, 64, image.size() - 88);
+    put(image, 24, image.size() - 88);
+    ASSERT_TRUE(r.put("/menu", image));
+    ASSERT_EQ("", r.start({"/menu"}));
+    r.run(64);
+    EXPECT_EQ(42, r.status()) << r.error();
+}
+
+TEST(Aux68k, HybridDefaultDirectory)
+{
+    static std::shared_ptr<uint8_t> pb;
+    Runtime r([](uint32_t size) {
+        pb.reset(new uint8_t[size](), std::default_delete<uint8_t[]>());
+        return pb;
+    });
+    auto image = hybrid({
+        0x7001, 0xa260,                    // PBOpenWD(nil) opens default directory
+        0x3168, 22, 36,                   // retain WD ref for inspection
+        0x217c, 0, 0x2100, 18,            // output string
+        0x7007, 0xa260,                    // PBGetWDInfo using returned reference
+        0x3178, 0x2100, 38,               // retain Pascal volume name
+        0x2040, 0x7001, 0x4e4f
+    });
+    ASSERT_TRUE(r.put("/wd", image));
+    ASSERT_EQ("", r.start({"/wd"}));
+    r.run(32);
+    ASSERT_EQ(0, r.status()) << r.error();
+    ASSERT_NE(nullptr, pb);
+    std::string expected(52, 0);
+    put(expected, 4, 0x0005a260);
+    put(expected, 18, 0x2100);
+    put(expected, 22, 0xffff, 2);
+    put(expected, 32, 0xffff, 2);
+    put(expected, 36, 0x8003012f);
+    put(expected, 48, 2);
+    EXPECT_EQ(expected, std::string(reinterpret_cast<char *>(pb.get()), 52));
+    pb.reset();
 }
 } // namespace

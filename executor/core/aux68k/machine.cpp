@@ -252,16 +252,40 @@ void Machine::setApplication(const Files &files, std::string path)
     }
 }
 
-// Synchronous HFSDispatch selector 1. The reference fails this lookup
+// Synchronous PBOpenWD and PBGetWDInfo. The reference fails this lookup
 // even though /mac/bin exists in UNIX. There is no Mac volume mapping
 // for slash paths yet. Never hand ROMlib an embedded UNIX pointer.
-int Machine::openWD(uint32_t pb, bool trace)
+int Machine::workingDirectory(uint32_t pb, unsigned selector, bool trace)
 {
     constexpr int paramErr = -50, fnfErr = -43;
     if (!valid(pb, 52)) return paramErr;
     auto name = mem.read32(pb + 18);
     int err = paramErr;
-    if (!mem.read16(pb + 22) && !mem.read32(pb + 48) && valid(name, 1))
+    // The private volume has only the root. Refnums are local to the
+    // process, never usable as ROMlib descriptors.
+    constexpr uint16_t rootWD = 0x8003;
+    auto ref = mem.read16(pb + 22);
+    if (selector == 7)
+    {
+        if (!mem.read16(pb + 26) && (!ref || (rootOpen && ref == rootWD)) && (!name || valid(name, 2)))
+        {
+            if (name) mem.write16(name, 0x012f); // Pascal "/"
+            mem.write16(pb + 22, 0xffff);
+            mem.write32(pb + 28, 0);
+            mem.write16(pb + 32, 0xffff);
+            mem.write32(pb + 48, 2);
+            err = 0;
+        }
+        if (trace) fprintf(stderr, "  PBGetWDInfo ref=%04x result=%d\n", ref, err);
+    }
+    else if (!name && !ref && !mem.read32(pb + 48))
+    {
+        rootOpen = true;
+        mem.write16(pb + 22, rootWD);
+        err = 0;
+        if (trace) fprintf(stderr, "  PBOpenWD default ref=%04x\n", rootWD);
+    }
+    else if (!ref && !mem.read32(pb + 48) && valid(name, 1))
     {
         auto length = mem.read8(name);
         if (length && valid(name, 1u + length) && mem.read8(name + 1) == '/')
@@ -356,7 +380,7 @@ bool Machine::startupTrap(uint16_t op, uint32_t pc, int pid, bool trace)
     return true;
 }
 
-void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitGraf initGraf, int pid, bool trace)
+void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitManager initManager, int pid, bool trace)
 {
     auto sp = core->reg(A7);
     auto pc = mem.read32(sp + 2);
@@ -364,14 +388,14 @@ void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitGraf initGraf, i
     auto d0 = core->reg(D0);
     auto a0 = core->reg(A0);
     int err;
-    if (op == 0xa86e && ui == UI::started && initGraf)
+    if (op == 0xa86e && ui == UI::started && initManager)
     {
         auto usp = core->reg(USP);
         auto a5 = mem.read32(0x904);
         uint8_t globals[Runtime::qdSize]{};
         // Only the measured A5-relative qdvar. Keep all ROMlib pointers
         // out of UNIX memory. The first long at A5 names thePort's slot.
-        if (!valid(usp, 4) || a5 != 0x8000 || mem.read32(usp) != a5 - 4 || !initGraf(globals))
+        if (!valid(usp, 4) || a5 != 0x8000 || mem.read32(usp) != a5 - 4 || !initManager(op, globals))
         {
             fault = "invalid hybrid InitGraf context";
             return;
@@ -379,6 +403,7 @@ void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitGraf initGraf, i
         uint32_t base = a5 - sizeof globals;
         for (unsigned i = 0; i < sizeof globals; ++i) mem.write8(base + i, globals[i]);
         mem.write32(a5, a5 - 4);
+        grafReady = true;
         core->set_reg(USP, usp + 4);
         mem.write32(sp + 2, pc + 2);
         if (trace)
@@ -388,8 +413,105 @@ void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitGraf initGraf, i
         trap = -1;
         return;
     }
-    if (op == 0xa260 && d0 == 1)
-        err = openWD(a0, trace);
+    if (op == 0xa93e && menuKey != originalMenuKey && pc != originalMenuKey)
+    {
+        // Enter the guest handler with a Pascal return address. Only
+        // the UNIX core executes it, even when the code is in a NewPtr.
+        auto usp = core->reg(USP);
+        if (!valid(usp - 4, 4) || !valid(menuKey, 2))
+        {
+            fault = "invalid MenuKey patch";
+            return;
+        }
+        mem.write32(usp - 4, pc + 2);
+        core->set_reg(USP, usp - 4);
+        mem.write32(sp + 2, menuKey);
+        trap = -1;
+        return;
+    }
+    if ((op == 0xa146 || op == 0xa047) && d0 == 0x13e && ui == UI::started)
+    {
+        if (op == 0xa146)
+        {
+            // A call through the saved vector must not re-enter the patch.
+            mem.write16(originalMenuKey, 0xa93e);
+            core->set_reg(A0, menuKey);
+            err = 0;
+        }
+        else if (!(a0 & 1) && valid(a0, 2))
+        {
+            menuKey = a0;
+            err = 0;
+        }
+        else err = -50;
+        if (trace) fprintf(stderr, "  MenuKey %04x vector=%08x result=%d\n", op, menuKey, err);
+    }
+    else if (op == 0xa032 && ui == UI::started) // FlushEvents, private OS event only
+    {
+        if (d0 & 0x8000) suspendPending = false;
+        err = 0;
+    }
+    else if (op == 0xa02e) // BlockMove
+    {
+        auto dest = core->reg(A1);
+        if (!valid(a0, d0) || !valid(dest, d0)) err = -50;
+        else
+        {
+            for (uint32_t i = 0; i < d0; ++i)
+            {
+                uint32_t index = dest > a0 ? d0 - 1 - i : i;
+                mem.write8(dest + index, mem.read8(a0 + index));
+            }
+            err = 0;
+        }
+    }
+    else if ((op == 0xa063 || op == 0xa036) && initManager && ui == UI::started)
+    {
+        uint8_t unused[Runtime::qdSize]{};
+        err = initManager(op, unused) ? 0 : -108;
+        mem.write16(0x220, err);
+    }
+    else if (op == 0xa850 && grafReady) // private InitCursor, Finder owns the displayed cursor
+    {
+        for (unsigned i = 0; i < 68; ++i)
+            mem.write8(0x844 + i, mem.read8(0x8000 - Runtime::qdSize + 94 + i));
+        mem.write16(0x8d0, 0);
+        mem.write8(0x8cc, 1);
+        mem.write32(sp + 2, pc + 2);
+        trap = -1;
+        return;
+    }
+    else if (grafReady && (op == 0xa8fe || op == 0xa912 ||
+             (windowsReady && (op == 0xa930 || op == 0xa9cc || op == 0xa97b))))
+    {
+        auto usp = core->reg(USP);
+        uint8_t data[Runtime::qdSize]{};
+        if (op == 0xa97b && (!valid(usp, 4) || mem.read32(usp)))
+        {
+            fault = "unsupported InitDialogs resume procedure";
+            return;
+        }
+        if (!initManager(op, data))
+        {
+            fault = "failed hybrid manager initialization";
+            return;
+        }
+        if (op == 0xa912)
+        {
+            constexpr uint32_t port = 0x8100; // private, beyond the COFF A5 area
+            for (unsigned i = 0; i < Runtime::portSize; ++i) mem.write8(port + i, data[i]);
+            mem.write32(0x9de, port); // WMgrPort
+            mem.write32(0x7ffc, port); // qd.thePort
+            windowsReady = true;
+        }
+        if (op == 0xa97b) core->set_reg(USP, usp + 4);
+        if (trace) fprintf(stderr, "  manager %04x port=%08x\n", op, mem.read32(0x7ffc));
+        mem.write32(sp + 2, pc + 2);
+        trap = -1;
+        return;
+    }
+    else if (op == 0xa260 && (d0 == 1 || d0 == 7))
+        err = workingDirectory(a0, d0, trace);
     else if (op == 0xa01f) // DisposePtr accepts only a live allocation base
     {
         err = blocks.erase(a0) ? 0 : -110;

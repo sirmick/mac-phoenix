@@ -5,6 +5,11 @@
 #include "internal.h"
 #include <Gestalt.h>
 #include <QuickDraw.h>
+#include <DialogMgr.h>
+#include <FontMgr.h>
+#include <MenuMgr.h>
+#include <TextEdit.h>
+#include <WindowMgr.h>
 #include <rsys/process.h>
 #include <MemoryMgr.h>
 #include <ToolboxEvent.h>
@@ -45,12 +50,51 @@ aux68k::Runtime::EventState mac_event_state()
     return {C_TickCount(), point.v, point.h, uint16_t(ROMlib_GetModifiers())};
 }
 
-bool mac_init_graf(uint8_t (&globals)[aux68k::Runtime::qdSize])
+bool mac_init_manager(uint16_t op, uint8_t (&globals)[aux68k::Runtime::qdSize])
 {
     using namespace Executor;
     static_assert(sizeof(QDGlobals) == sizeof globals);
     static_assert(offsetof(QDGlobals, thePort) == sizeof globals - 4);
     if (!process_is_coff() || EM_A5 != US_TO_SYN68K(LMGetCurrentA5())) return false;
+    if (op == 0xa063 || op == 0xa036)
+    {
+        if (op == 0xa063) MaxApplZone();
+        else MoreMasters();
+        return LMGetMemErr() == 0;
+    }
+    if (op == 0xa8fe)
+    {
+        C_InitFonts();
+        return true;
+    }
+    if (op == 0xa912)
+    {
+        static_assert(sizeof(GrafPort) == aux68k::Runtime::portSize);
+        auto port = LMGetWMgrPort();
+        if (!port) return false;
+        C_SetPort(port);
+        C_InitWindows();
+        GrafPort copy = *port;
+        copy.portBits.baseAddr = nullptr;
+        copy.visRgn = copy.clipRgn = nullptr;
+        copy.picSave = copy.rgnSave = copy.polySave = nullptr;
+        copy.grafProcs = nullptr;
+        memcpy(globals, &copy, sizeof copy);
+        return LMGetMenuList() && qdGlobals().thePort == port;
+    }
+    // ROMlib InitWindows already ran InitMenus for this process.
+    if (op == 0xa930) return LMGetMenuList() != nullptr;
+    if (op == 0xa9cc)
+    {
+        C_TEInit();
+        return LMGetTEScrpHandle() != nullptr;
+    }
+    if (op == 0xa97b)
+    {
+        C_InitDialogs(nullptr);
+        return true;
+    }
+    if (op != 0xa86e) return false;
     auto qd = reinterpret_cast<QDGlobals *>(LMGetCurrentA5() - sizeof(QDGlobals));
     C_InitGraf(&qd->thePort);
     if (&qdGlobals() != qd || qd->thePort) return false;
@@ -183,7 +227,7 @@ std::optional<std::string> aux_request(const std::string &op, const std::string 
         runtime.reset();
         return "true";
     }
-    if (!runtime) runtime = std::make_unique<aux68k::Runtime>(mac_new_ptr, mac_event_state, mac_init_graf);
+    if (!runtime) runtime = std::make_unique<aux68k::Runtime>(mac_new_ptr, mac_event_state, mac_init_manager);
     auto &r = *runtime;
     if (op == "aux-load")
     {

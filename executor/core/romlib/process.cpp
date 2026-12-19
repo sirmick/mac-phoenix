@@ -1691,7 +1691,10 @@ static void exit_current()
         desktop_owner = nullptr;
 
     /* The screen its windows covered. */
-    RgnHandle uncovered;
+    // A windowless background COFF job has covered no part of the
+    // desktop. An empty update here still makes Finder repaint its menus.
+    RgnHandle uncovered = nullptr;
+    if(!me->coff_step || LM(WindowList))
     {
         TheZoneGuard guard(LM(SysZone));
         uncovered = NewRgn();

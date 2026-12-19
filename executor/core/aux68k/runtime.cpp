@@ -150,7 +150,7 @@ struct Runtime::State
 {
     Runtime::NewPtr allocatePtr;
     Runtime::Sample sample;
-    Runtime::InitGraf initGraf;
+    Runtime::InitManager initManager;
     std::string coffName;
     const bool trace = std::getenv("EXECUTOR_AUX_TRACE") != nullptr;
     Files fs;
@@ -573,7 +573,7 @@ struct Runtime::State
                         return done(0);
                     case 0x800a5125: // UI_ATTACHLAYER
                         if (!m.valid(c, 10)) return done(badAddress);
-                        if (initGraf && !coffName.empty()) return done(-16);
+                        if (initManager && !coffName.empty()) return done(-16);
                         if (m.ui != Machine::UI::attached || mem.read32(c) != 0) return done(invalid);
                         // One local resource file refnum. Zero leaves libmac1_s
                         // on its OpenRFPerm fallback when no fork was supplied.
@@ -581,7 +581,7 @@ struct Runtime::State
                         if (trace) fprintf(stderr, "  UI_ATTACHLAYER CurApRefNum=%u fork=%zu\n",
                                            mem.read16(0x900), m.applicationFork.size());
                         if (sample) mem.write32(0x16a, sample().ticks);
-                        if (initGraf)
+                        if (initManager)
                         {
                             for (unsigned i = 0; i < mem.read8(0x910); ++i)
                                 coffName += char(mem.read8(0x911 + i));
@@ -657,11 +657,11 @@ struct Runtime::State
     }
 };
 
-Runtime::Runtime(NewPtr allocate, Sample sample, InitGraf initGraf) : state(new State)
+Runtime::Runtime(NewPtr allocate, Sample sample, InitManager initManager) : state(new State)
 {
     state->allocatePtr = allocate;
     state->sample = sample;
-    state->initGraf = initGraf;
+    state->initManager = initManager;
 }
 
 Runtime::~Runtime() = default;
@@ -743,7 +743,7 @@ void Runtime::run(unsigned rounds)
                 if (m.trap < 0) ++quanta;
                 progress = true;
             }
-            if (m.trap == 10 && m.fault.empty()) m.toolbox(s.allocatePtr, s.initGraf, p.pid, s.trace);
+            if (m.trap == 10 && m.fault.empty()) m.toolbox(s.allocatePtr, s.initManager, p.pid, s.trace);
             if (!m.fault.empty())
             {
                 s.error = m.fault;

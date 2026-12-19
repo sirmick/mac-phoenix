@@ -83,7 +83,7 @@ def observe():
     aline = 0x10012456
     sites = {0x54a26: 0, 0x549ca: 15}
     lines = watch(aline)
-    remaining = 24
+    remaining = 42
     for site in sites:
         watch(site)
     pending = {}
@@ -101,12 +101,14 @@ def observe():
             addr = saved_pc()
             op = user(addr, 2)
             report(f'aline {addr:08x} {op.hex()} D0={reg("d0"):08x} A5={reg("a5"):08x} USP={usp:08x}')
+            if op == b'\xa0\x2e':
+                report(f'  BlockMove A1={reg("a1"):08x} count={reg("d0")}')
             if op == b'\xa8\x6e':
                 quickdraw('before', reg('a5'))
             event = int.from_bytes(user(usp, 4), 'big') if op == b'\xa9\x71' else 0
             if op == b'\xab\xf9':
                 report(f'  before ticks={user(0x16a, 4).hex()} app={user(0x910, 16).hex()}')
-            pb = reg("a0") if op == b'\xa2\x60' and reg("d0") == 1 else 0
+            pb = reg("a0") if op == b'\xa2\x60' and reg("d0") in (1, 7) else 0
             report(f'  CurApRefNum={user(0x900, 2).hex()} A0={reg("a0"):08x} stack={user(usp, 12).hex()}')
             if pb:
                 data = user(pb, 52)
@@ -128,10 +130,15 @@ def observe():
                 report(f'  after ticks={user(0x16a, 4).hex()} app={user(0x910, 16).hex()}')
             if op == b'\xa8\x6e':
                 quickdraw('after', reg('a5'))
+            if op in (b'\xa8\xfe', b'\xa9\x12', b'\xa9\x30', b'\xa9\xcc', b'\xa9\x7b', b'\xa8\x50'):
+                report(f'  post {op.hex()} thePort={user(reg("a5")-4, 4).hex()} windows={user(0x9d6, 4).hex()} menus={user(0xa1c, 4).hex()} wm={user(0x9de, 4).hex()} cwm={user(0xd2c, 4).hex()}')
             if event:
                 report(f'  EventRecord={user(event, 16).hex()} ticks={user(0x16a, 4).hex()}')
             if pb:
                 report(f'  PB out={user(pb, 52).hex()}')
+                if name:
+                    length = int.from_bytes(user(name, 1), 'big')
+                    report(f'  outName={user(name + 1, length)!r}')
             if remaining:
                 lines.enabled = True
             line_return.delete()
@@ -139,7 +146,7 @@ def observe():
             continue
         elif pc in sites:
             nr = reg('d0')
-            if after_line and nr not in (1, 5, 59):
+            if after_line and nr not in (1, 5, 59, 136):
                 continue
             target = saved_pc()
             if sites[pc]:

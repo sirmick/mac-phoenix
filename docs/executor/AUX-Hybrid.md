@@ -5,7 +5,7 @@ reach `open("/dev/uinter0", 2)`. Executor reports ENOENT and exits 1.
 On the Q800 it returns fd 3. Apple then attaches shared Macintosh low
 memory and calls NewPtr. The unmodified program displayed **ls Options**
 under QEMU, accepted Return, printed the directory in CommandShell and
-returned to its prompt. See [COFF process and InitGraf](#h2--coff-process-and-initgraf) for the current stopping point.
+returned to its prompt. See [manager startup](#h2--manager-startup) for the current stopping point.
 
 ## Replay
 
@@ -24,7 +24,7 @@ executor/tests/desktop_hybrid.sh build/executor-desktop "$root"
 ```
 
 The last command succeeds when **both** original binaries reproduce the
-current stops at InitFonts and MaxApplZone. Add an Apple System
+current stops at GetMenuBar and CommToolboxDispatch. Add an Apple System
 disk as the optional third argument to also assert Finder is still active. This uses
 the Qt request interface with argv separated by a newline. No placeholder
 devices or account files. Both programs reach their AppleDouble companions.
@@ -49,7 +49,7 @@ CommandShell. Press Return in the dialog. The observer finishes at
 exit entry. It assumes this kernel's vectors at VBR zero and captures
 URP at cmdo entry 100001ee. Launch only this workload. It follows the
 address space through exec while URP is unchanged. This is a targeted
-startup observer, not a complete syscall audit. It samples the first 24 outer A-lines and reads only resident
+startup observer, not a complete syscall audit. It samples the first 42 outer A-lines and reads only resident
 direct 4 KiB pages. An empty memory sample is inconclusive. Avoid user
 breakpoints on TRAP instructions. In a control run TRAP #15 selectors
 came back unchanged and cmdo exited early. Kernel vector breakpoints
@@ -155,9 +155,8 @@ does not require mounting the UNIX tree as a Macintosh volume.
 * At 47e083ac DisposePtr freed that allocation. D0 returned zero,
   SR=0004. Executor removes the alias and releases the backing block.
   HybridWorkingDirectory checks the signed error, unchanged vRefNum,
-  an unmapped name and a fault on use after disposal. Only synchronous
-  absolute slash paths with default volume and directory are modeled.
-  Other forms return paramErr. No successful WD lookup is implemented.
+  an unmapped name and a fault on use after disposal.
+  See the later default directory trace below for the nil-name case.
 * During UI_ATTACHLAYER the Q800 changed CurApRefNum at 0900 from
   0294 to 040c and CurrentA5 from 00f0c8b0 to 00e768a4 in one run.
   At 47e03b8e the library tests CurApRefNum. With zero, Executor took
@@ -247,13 +246,6 @@ each trap's Pascal stack effect.
 
 ## H2 — COFF process and InitGraf
 
-**Resume at InitFonts.** On Qt and WASM, cmdo ls returns from A86E
-and stops at A8FE (47e07928). On QEMU the next sequence includes
-FlushEvents, InitWindows, InitMenus, TEInit and InitDialogs. Trace
-which ports are first needed. CommandShell instead reaches MaxApplZone
-(A063 at 47e09762) after unsupported TRAP #15 syscall 88. The Q800
-observer targets cmdo only.
-
 ### Process ownership
 
 * [Runtime](../../executor/core/aux68k/runtime.cpp) finishes UI_ATTACHLAYER
@@ -307,3 +299,86 @@ beyond stack and PC are not emulated.
 * The Qt and Chromium fixture replays exercise both original binaries.
   In a separate Chromium check Finder opened Macintosh HD by double-click
   after both jobs stopped. No hybrid application window yet.
+
+
+## H2 — Manager startup
+
+**Next on cmdo is GetMenuBar** (A93B at 47e08692). QEMU returns a
+handle in a four-byte Pascal result slot. Inspect the handle, its lifetime
+and its first consumer before implementing it. The next observed call
+is OpenResFile (A997). A menu handle can contain further Mac pointers.
+Never return a ROMlib master pointer to COFF without translation.
+
+CommandShell reaches CommToolboxDispatch (A08B at 1002825a) after
+MaxApplZone, MoreMasters and manager initialization. Identify its selector
+from its own stack before assuming the same issue as MacX. The reference
+tracer currently follows cmdo only.
+
+### Measurements and implementation
+
+* On the Q800, thePort stayed nil through InitFonts. InitWindows set it
+  to WMgrPort (002b891c in one run), cleared WindowList and established
+  MenuList. It stayed there through InitMenus, TEInit, InitDialogs and
+  InitCursor. The tracer records both Window Manager ports for comparison.
+* Executor uses ROMlib in the background process. InitWindows already
+  initializes menus. A second InitMenus checks the list. COFF gets a
+  value snapshot of the monochrome port at 8100 with pointer fields
+  cleared. The host keeps the actual port. Background startup avoids
+  drawing or installing shared system menus. Dialog strings use the
+  process heap. Only a nil resume procedure is supported. FlushEvents
+  and InitCursor operate on private guest state.
+* At 10000588 cmdo calls BlockMove to copy eight bytes from 10003f1c
+  into NewPtr(24). GetTrapAddress and SetTrapAddress use index 013e,
+  MenuKey (A93E). The vector is private to the UNIX machine. The test
+  HybridMenuKey copies and executes a guest handler, returns a Pascal
+  result and restores the saved vector. The original unpatched MenuKey
+  implementation and chaining through it remain unsupported.
+* Later PBOpenWD with no name succeeds and returns a local WD refnum
+  (8043 on the Q800, 8003 in Executor). Opening the slash string still
+  returns -43. PBGetWDInfo with default inputs returns volume /, vRefNum
+  and ioWDVRefNum -1, directory ID 2. HybridDefaultDirectory checks
+  the private root reference and the output fields. No shared volume yet.
+
+### Bridge size
+
+Use `git diff --numstat 506ef4cc5 HEAD -- executor/core executor/host`
+and subtract removals. This measures net production growth since the
+pre-bridge replay, including comments and diagnostics. The earlier UNIX
+runtime, test programs, documentation and GDB tooling are excluded.
+At 098f83153 this was 509 lines. Through the GetMenuBar stop it is
+692 net lines (724 added and 32 removed).
+
+In the [archived System 7.1 Process Manager](https://github.com/Arquivotheca/System_7.1/tree/b66c823ec294e45d01e5502925b89ef59564d451/ProcessMgr),
+65 top-level .c, .h and .a sources total 30,903 lines. The three Aux
+files have about 837 lines. Counting those plus C preprocessor blocks
+guarded by HAS_AUX_PROCESSMGR in other files gives 1,073 lines including
+comments, directives and alternate branches. This estimate excludes
+the A/UX kernel, libmac and out-of-directory code. It does not measure
+how much of the Toolbox is implemented.
+
+
+### Qt launch stress
+
+Run the desktop replay above with a private System 7.6.1 image as
+argument three and 15 as argument four. This issues 15 cmdo and
+CommandShell pairs plus Finder checks in a single process. Repeat
+across fresh sessions. Keep stderr. The desktop can report success
+even when the guest logs an illegal instruction, so the replay checks
+both the log and the exact number of replies.
+
+The original synthetic reset failure at 00004d76 recurred after real
+Apple launches. Four of 28 batches of 15 pairs logged the same illegal
+instruction, after the expected unsupported-trap replies. Three logs
+reported it during shutdown and one before the screenshot. There were
+none in 24 control sessions importing the same fixture tree and querying
+Finder without launching COFF. Delay alone did not reproduce it in
+17 further controls. Avoiding shared menu installation and unnecessary
+repaint for windowless exits did not eliminate the failure.
+
+In a diagnostic run, the last A-line was GetResource at 0064d26c.
+The return address on the Finder stack was 0063cf28. The preceding
+indirect call at 0063cf26 loaded its target via an object in A4.
+A4 was zero at the fault. The exact return address varied between runs.
+Capture A4 before that call and the preceding resource request next.
+There is no confirmed causal link to GetResource. The final single-pair
+and 15-pair replays passed. Keep this open.

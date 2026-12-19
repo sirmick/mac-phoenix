@@ -28,8 +28,8 @@ try {
     }
     if (hybrid) {
         for (const [argv, stop] of [
-            ['/mac/bin/cmdo\nls', 'a8fe at 47e07928'],
-            ['/mac/bin/CommandShell', 'a063 at 47e09762']
+            ['/mac/bin/cmdo\nls', 'a93b at 47e08692'],
+            ['/mac/bin/CommandShell', 'a08b at 1002825a']
         ]) {
             const r = await request(page, 'aux-exec', argv);
             assert.equal(r.status, 139);
@@ -37,7 +37,7 @@ try {
         }
         assert.equal(await request(page, 'app'), 'Finder');
         assert(await until(() => request(page, 'windows').then(ws => ws.some(w => w.title === 'Desktop')), 15000));
-        console.log('PASS hybrid startup through InitGraf');
+        console.log('PASS hybrid startup through manager initialization');
     }
     if (probe)
         assert.deepEqual(await request(page, 'aux-exec', '/bin/probe'),

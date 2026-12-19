@@ -32,9 +32,15 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     uint32_t sharedBytes = 0;
     uint8_t *block(uint32_t address, uint32_t size) const;
 
+    // Only MenuKey is patched by the measured startup path. Keep the
+    // saved vector out of ROMlib's trap table and in this CPU's address space.
+    static constexpr uint32_t originalMenuKey = 0x8200;
+    uint32_t menuKey = originalMenuKey;
     bool suspendPending = false;
+    bool grafReady = false, windowsReady = false;
     bool startupTrap(uint16_t op, uint32_t pc, int pid, bool trace);
-    int openWD(uint32_t pb, bool trace);
+    bool rootOpen = false;
+    int workingDirectory(uint32_t pb, unsigned selector, bool trace);
     bool allocate(uint32_t addr, uint32_t count);
 
   public:
@@ -45,7 +51,7 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     bool lowFree = false;
     std::string applicationFork;
     void setApplication(const Files &files, std::string path);
-    void toolbox(Runtime::NewPtr allocate, Runtime::InitGraf initGraf, int pid, bool trace);
+    void toolbox(Runtime::NewPtr allocate, Runtime::InitManager initManager, int pid, bool trace);
     cpu::GuestMemory mem;
     std::unique_ptr<cpu::Core> core;
     uint32_t heap = 0, brk = 0;
