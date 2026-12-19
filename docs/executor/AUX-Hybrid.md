@@ -196,7 +196,7 @@ UNIX carry/errno convention.
 | Q800 cmdo after AUX_BEGINAPPLICATION | Executor behavior |
 |---|---|
 | A88F 0013 at 47e09d82 returned 7ffc in a word slot on one boot | Returns the guest PID as an opaque word. The reference value changes across runs. |
-| A88F 0011 at 47e09d6a received that word and returned a zero long | Accepts the matching word. Both calls repeat once. Their broader semantics are unverified. |
+| A88F 0011 at 47e09d6a received that word and returned a zero long | Accepts the matching word. Both calls repeat once. The archive identifies a foreground request. Executor has no hybrid foreground switching yet. |
 | A971 at 47e0778a with mask ffff returned true, what=15, message=01000002 | One private suspend notification. A mask excluding OS events leaves it pending. |
 | Three more polls returned false with null events | Writes timestamp, mouse and modifiers for every result. Finder retains its input queue. |
 
@@ -212,3 +212,61 @@ The next Q800 calls include InitFonts, FlushEvents, InitWindows,
 InitMenus and TEInit. CommandShell takes a different path in Executor
 through unsupported TRAP #15 syscall 88 and then MaxApplZone (A063 at
 47e09762). The current Q800 observer targets cmdo only.
+
+## H2 research — COFF process ownership
+
+Apple's [A/UX 3.0 Toolbox manual, Appendix C](https://mirrors.apple2.org.za/www.bitsavers.org/pdf/apple/mac/a_ux/aux_3.0/AUX_3.0_AUX_Toolbox_Macintosh_ROM_Interface_1992.pdf#page=130)
+describes the Finder session, maccrt0, uinter0, memory mappings and A-line
+dispatch. The following is architectural evidence from an archived System
+7.1 tree, conditional on HAS_AUX_PROCESSMGR. The exact build used on the
+3.1.1 disk is unverified. Use the Q800 to settle differences.
+
+* [AUX_MakeLayer](https://github.com/Arquivotheca/System_7.1/blob/b66c823ec294e45d01e5502925b89ef59564d451/ProcessMgr/Aux.c#L404-L441) resolves the COFF file, requests
+  a Mac process and associates it with the UNIX task. [Switch.c](https://github.com/Arquivotheca/System_7.1/blob/b66c823ec294e45d01e5502925b89ef59564d451/ProcessMgr/Switch.c#L200-L211)
+  distinguishes a Mac context switch from switching underlying UNIX tasks.
+  [AUX_CoffLaunch](https://github.com/Arquivotheca/System_7.1/blob/b66c823ec294e45d01e5502925b89ef59564d451/ProcessMgr/Aux.c#L128-L142) returns the current Mac PID. Its
+  comment describes more work than that implementation performs.
+* [Process setup](https://github.com/Arquivotheca/System_7.1/blob/b66c823ec294e45d01e5502925b89ef59564d451/ProcessMgr/Processes.c#L664-L678) opens the resource fork,
+  then bypasses CODE 0 for COFF. The [COFF layout](https://github.com/Arquivotheca/System_7.1/blob/b66c823ec294e45d01e5502925b89ef59564d451/ProcessMgr/Processes.c#L590-L598)
+  reserves 32 bytes above A5, sizeof(qd) below it and no jump table.
+* The [dispatch table](https://github.com/Arquivotheca/System_7.1/blob/b66c823ec294e45d01e5502925b89ef59564d451/ProcessMgr/Data.c#L334-L357) identifies hex 13 as
+  [TWGetPID](https://github.com/Arquivotheca/System_7.1/blob/b66c823ec294e45d01e5502925b89ef59564d451/ProcessMgr/OSDispatch.c#L160-L172) and hex 11 as
+  [TWFGSwitch](https://github.com/Arquivotheca/System_7.1/blob/b66c823ec294e45d01e5502925b89ef59564d451/ProcessMgr/OSDispatch.c#L110-L124), which requests SetFrontProcess.
+  Track the Mac identity separately from the UNIX PID. The trace's
+  word round trip is only the visible part of the foreground request.
+
+### Ghidra check against the installed files
+
+Ghidra 12.1.4 headless did not auto-detect cmdo. In a temporary project,
+compile the [MacOS68k language](../../tools/macdecode/ghidra/MacOS68k)
+with that installation's SLEIGH and stock 68000 includes. Use BinaryLoader
+with processor 68000:BE:32:MacOS. For the pinned inputs, cmdo text has
+matching file offsets at base 10000000. For libmac1_s use file offset
+a8, length da90 at 47e00000. This covers text only. No automatic linking.
+Check disassembly against QEMU because the A-line p-code does not model
+each trap's Pascal stack effect.
+
+* libmac1_s startup at 47e03b70 stores CurrentA5 minus ce in 47ec2204.
+  The installed /usr/include/mac/quickdraw.h defines qd via __tb_qdVars.
+* cmdo at 1000095c pushes the address at that base plus ca. Its call to
+  47e02984 jumps to 47e0a5b4. The wrapper saves D2/A5, loads CurrentA5
+  from 0904, passes the pointer to A86E and restores the registers.
+  Thus the 206-byte globals end at A5, with thePort at A5 minus four.
+  The Q800 argument 00e768a0 and A5 00e768a4 match.
+
+### Smallest next test
+
+Use [process_body and process_layout_partition](../../executor/core/romlib/process.cpp)
+to give a test hybrid its own switched Mac context. The no-CODE-0 default
+is 4 bytes above A5 and zero below. Override the layout for COFF only.
+The [control panel shell](../../executor/core/romlib/cdevshell.cpp) shows
+how to enter a nonstandard application. It allocates separate QDGlobals,
+whereas cmdo computes an A5-relative address directly.
+
+Run [C_InitGraf](../../executor/core/romlib/quickdraw/qGrafport.cpp)
+only with that context active. It writes through EM_A5, creates Window
+Manager ports and changes low memory. Compare the A5 pointer, thePort,
+screenBits and patterns with QEMU. Switch back to Finder, redraw, quit
+and repeat. Retain the UNIX CPU and stack. Keep the existing bounds on
+cross-address-space accesses. A pointer returned by ROMlib still needs
+a mapping before COFF can dereference it.
