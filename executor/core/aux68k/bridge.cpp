@@ -36,6 +36,7 @@ struct Machine::Bridge
     std::map<uint32_t, Dialog> dialogs;
     std::map<uint32_t, ControlHandle> controls;
     std::map<uint32_t, MenuHandle> menus;
+    std::map<uint32_t, RgnHandle> regions;
     std::map<uint32_t, TEHandle> texts;
     std::map<uint32_t, uint32_t> textHandles;
 
@@ -45,6 +46,7 @@ struct Machine::Bridge
     ~Bridge()
     {
         if (!process_is_coff()) return;
+        for (auto &[h, region] : regions) C_DisposeRgn(region);
         if (savedBar) DisposeHandle(savedBar);
         if (updating) C_EndUpdate(dialogs.at(updating).ptr);
         for (auto &[id, te] : texts) C_TEDispose(te);
@@ -248,6 +250,18 @@ struct Machine::Bridge
         return true;
     }
 
+    bool doHiliteControl(uint32_t h, int16_t state)
+    {
+        auto c = lookup(controls, h);
+        if (!c) return false;
+        // A custom definition can hilite its label while drawing. Avoid
+        // having the placeholder button redraw over the guest's text.
+        if (variants.count(h)) (*c)->contrlHilite = state;
+        else C_HiliteControl(c, state);
+        syncControl(h, c);
+        return true;
+    }
+
     bool doNewControl(uint32_t dp, uint32_t bounds, uint32_t title, bool vis, int16_t value,
                       int16_t min, int16_t max, int16_t proc, int32_t ref, uint32_t &out)
     {
@@ -260,7 +274,7 @@ struct Machine::Bridge
         if (proc == 0x1010 || proc == 0x1024 || (proc >= 0x1028 && proc <= 0x102a)) proc = 0;
         if (proc < 0 || proc > 2) return false;
         out = control(dp, C_NewControl(dialogs.at(dp).ptr, &r, s, vis, value, min, max, proc, ref));
-        if (out && (original >> 4) == 258) variants[out] = original & 15;
+        if (out && original != proc) variants[out] = original;
         return out != 0;
     }
 
@@ -284,10 +298,10 @@ struct Machine::Bridge
             m.releaseHandle(h);
         }
         dialogs.erase(dp);
-        if (dialogs.empty() && definition)
+        if (dialogs.empty())
         {
-            m.releaseHandle(definition);
-            definition = 0;
+            for (auto &[id, h] : definitions) m.releaseHandle(h);
+            definitions.clear();
         }
         m.pinned.erase(dp);
         m.zone.live.erase(dp);
@@ -379,7 +393,7 @@ struct Machine::Bridge
     uint32_t registers[cpu::m68k::A7]{};
     uint32_t resumePC = 0, resumeSP = 0;
     uint16_t resumeSR = 0;
-    uint32_t definition = 0;
+    std::map<uint16_t, uint32_t> definitions;
     std::map<uint32_t, uint16_t> variants;
 
     bool nextCallback()
@@ -442,28 +456,80 @@ struct Machine::Bridge
         if (!te || length < 0 || length > 32767 || !m.valid(src, length)) return false;
         std::vector<char> data(length + 1);
         read(src, data.data(), length);
+        C_TESetText(data.data(), length, te);
+        if (trace) fprintf(stderr, "  TESetText h=%08x bytes=%d\n", h, length);
+        return (*te)->teLength == length && syncText(h, te);
+    }
+
+    // Commando reads the edited bytes and GetHandleSize directly.
+    bool syncText(uint32_t h, TEHandle te)
+    {
+        int length = (*te)->teLength;
         auto p = m.handles.at(h);
         auto text = textHandles.at(h);
-        if (m.resizeHandle(text, std::max(1, length), alloc)) return false;
-        C_TESetText(data.data(), length, te);
-        if ((*te)->teLength != length) return false;
-        write(m.handles.at(text), data.data(), length);
+        // An empty logical handle retains a byte of backing storage.
+        if (length < 0 || (length && m.resizeHandle(text, length, alloc))) return false;
+        m.handleSizes[text] = length;
+        if (length) write(m.handles.at(text), *(*te)->hText, length);
         m.mem.write16(p + offsetof(TERec, teLength), length);
         write(p + offsetof(TERec, selStart), &(*te)->selStart, 6);
-        if (trace) fprintf(stderr, "  TESetText h=%08x bytes=%d\n", h, length);
+        return true;
+    }
+
+    bool doNewRgn(uint32_t &h)
+    {
+        auto region = C_NewRgn();
+        if (!region) return false;
+        h = m.copyHandle(alloc, *region, sizeof(Region));
+        if (!h) { C_DisposeRgn(region); return false; }
+        m.pinned.insert(h);
+        regions.emplace(h, region);
+        return true;
+    }
+
+    bool syncRegion(uint32_t h, RgnHandle region)
+    {
+        int length = (*region)->rgnSize;
+        if (length < int(sizeof(Region)) || length > GetHandleSize(reinterpret_cast<Handle>(region)) ||
+            m.resizeHandle(h, length, alloc)) return false;
+        write(m.handles.at(h), *region, length);
+        return true;
+    }
+
+    bool doDisposeRgn(uint32_t h)
+    {
+        auto region = lookup(regions, h);
+        if (!region) return false;
+        C_DisposeRgn(region);
+        regions.erase(h);
+        m.releaseHandle(h);
+        return true;
+    }
+
+    bool drawingText(uint32_t src, int32_t length, std::vector<char> &data)
+    {
+        auto port = m.currentPort();
+        if (!dialogs.count(port) || length < 0 || length > 32767) return false;
+        data.resize(length + 1);
+        if (!read(src, data.data(), length)) return false;
+        C_TextFont(m.mem.read16(port + offsetof(GrafPort, txFont)));
+        C_TextSize(m.mem.read16(port + offsetof(GrafPort, txSize)));
+        return true;
+    }
+
+    bool doDrawText(uint32_t src, int16_t offset, int16_t length)
+    {
+        std::vector<char> data;
+        if (offset < 0 || src > UINT32_MAX - offset || !drawingText(src + offset, length, data)) return false;
+        C_DrawText(data.data(), 0, length);
         return true;
     }
 
     bool doTETextBox(uint32_t src, int32_t length, uint32_t bounds, int16_t just)
     {
         Rect r;
-        if (!read(bounds, r) || length < 0 || length > 32767 || !m.valid(src, length)) return false;
-        std::vector<char> data(length + 1);
-        read(src, data.data(), length);
-        auto port = m.currentPort();
-        if (!dialogs.count(port)) return false;
-        C_TextFont(m.mem.read16(port + offsetof(GrafPort, txFont)));
-        C_TextSize(m.mem.read16(port + offsetof(GrafPort, txSize)));
+        std::vector<char> data;
+        if (!read(bounds, r) || !drawingText(src, length, data)) return false;
         C_TETextBox(data.data(), length, &r, just);
         return true;
     }
@@ -624,15 +690,17 @@ struct Machine::Bridge
             if (!variants.count(h)) continue;
             auto c = lookup(controls, h);
             if (!c || (*c)->contrlOwner != d.ptr || !(*c)->contrlVis) continue;
+            auto proc = variants.at(h);
+            auto &definition = definitions[proc >> 4];
             if (!definition)
             {
-                definition = m.loadDefinition(258, alloc);
+                definition = m.loadDefinition(proc >> 4, alloc);
                 if (!definition) return false;
                 m.pinned.insert(definition);
             }
             hidden.push_back(c);
             if (C_RectInRgn(&(*c)->contrlRect, d.ptr->visRgn))
-                draws.push_back({m.handles.at(definition), h, variants.at(h), true});
+                draws.push_back({m.handles.at(definition), h, uint16_t(proc & 15), true});
         }
         // Only the real control definition should paint these items.
         // Keep ROMlib responsible for ordinary controls and text.

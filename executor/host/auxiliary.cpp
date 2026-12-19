@@ -343,9 +343,18 @@ std::optional<std::string> aux_request(const std::string &op, const std::string 
             }
             return "true";
         }
-        if (arg != "return" && arg != "command-period") return failure("unknown key");
+        unsigned message = 0;
+        if (arg == "return") message = 0x240d;
+        else if (arg == "command-period") message = 0x2f2e;
+        else
+        {
+            // ADB key code in the high byte, translated character in the low byte.
+            std::istringstream key(arg);
+            if (!(key >> std::hex >> message) || !(key >> std::ws).eof() || message > 0x7fff)
+                return failure("expected a key name or hex key message");
+        }
         GUEST<EvQElPtr> event{};
-        if (PPostEvent(keyDown, arg == "return" ? 0x240d : 0x2f2e, &event) != noErr)
+        if (PPostEvent(keyDown, message, &event) != noErr)
             return failure("key not queued");
         if (arg == "command-period") event->evtQModifiers |= cmdKey;
         return "true";

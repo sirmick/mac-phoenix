@@ -1,12 +1,15 @@
 #!/bin/bash
-# First H2 bridge. Run against a private extract.py --hybrid directory.
+# Original Commando ls or grep. Run against a private extract.py --hybrid directory.
 set -euo pipefail
 bin=$1 root=$2
 system=${3:-}
 pairs=${4:-1}
 [[ $pairs =~ ^[1-9][0-9]*$ ]] || exit 2
 jobs=$((2 * pairs))
+command=${AUX_COMMAND:-ls}
+[[ $command == ls || $command == grep ]] || exit 2
 option=${AUX_ALL:-0}
+[[ $command == ls || $option == 0 ]] || exit 2
 [[ $option == 0 || $option == 1 ]] || exit 2
 key=${AUX_KEY:-return}
 [[ $key == return || $key == command-period ]] || exit 2
@@ -15,20 +18,25 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 args=(--data "$work/data" --timeout 30 --screenshot "$work/s.png" --screenshot-delay 3 --quit)
 if [[ -n $system ]]; then args+=(--system "$system"); fi
-for name in bin/{ls,sh} shlib/{libc1_s,libmac1_s} mac/bin/{cmdo,%cmdo,Commando,CommandShell,%CommandShell} mac/lib/cmdo/l/ls; do
+for name in "bin/$command" bin/sh shlib/{libc1_s,libmac1_s} mac/bin/{cmdo,%cmdo,Commando,CommandShell,%CommandShell} "mac/lib/cmdo/${command:0:1}/$command"; do
     [[ -f "$root/$name" ]] || { echo "Missing fixture $name" >&2; exit 1; }
     args+=(--request "aux-load /$name $root/$name")
 done
 for ((i=0; i<pairs; ++i)); do
     args+=(--request 'aux-exec /mac/bin/CommandShell' --request app)
-    args+=(--request $'aux-exec /mac/bin/cmdo\nls')
+    args+=(--request $'aux-exec /mac/bin/cmdo\n'"$command")
     # Layout takes several bounded turns. The outer Qt request list is fixed.
     for ((n=0; n<24; ++n)); do args+=(--request aux-poll); done
     args+=(--request app)
     # Delay(8) needs real elapsed time. Send the last key and allow the
     # normal event loop to finish the job before the screenshot.
     if ((i + 1 == pairs)); then
-        if ((option)); then
+        if [[ $command == grep ]]; then
+            # Same pattern and stdin as the reference. The ADB messages
+            # enter the live text field and trigger the preview callbacks.
+            args+=(--request $'aux-input alpha\nbeta\n' --request aux-eof
+                   --request 'aux-key 0e65' --request aux-poll --request 'aux-key 1174' --request aux-poll)
+        elif ((option)); then
             args+=(--request 'aux-click 107 221' --request aux-poll --request aux-poll)
         fi
         args+=(--request "aux-key $key")
@@ -63,51 +71,69 @@ done
 [[ $(grep -Fc 'MenuKey a047 vector=00e00000 result=0' "$work/log") == "$pairs" ]]
 [[ $(grep -Fc 'PBOpenWD default ref=8003' "$work/log") == "$pairs" ]]
 [[ $(grep -Fc 'PBGetWDInfo ref=0000 result=0' "$work/log") == "$pairs" ]]
-for mark in 'GetMenuBar handle=00009000' 'OpenResFile /mac/lib/cmdo/l/ls ref=-1 err=-39' \
+for mark in 'GetMenuBar handle=00009000' "OpenResFile /mac/lib/cmdo/${command:0:1}/$command ref=-1 err=-39" \
             'InitZone size=200000 masters=64' 'OpenResFile /mac/bin/Commando ref=4 err=0' \
             'Get1Resource type=434f4445 id=0 bytes=1952' 'LoadSeg id=1 count=120 bytes=26838' \
             'LoadSeg id=14 count=1 bytes=2574' 'LoadSeg id=3 count=24 bytes=10874' \
-            'LoadSeg id=11 count=2 bytes=2950' 'GetResource type=636d646c id=129 bytes=506' \
-            'PtrToHand bytes=682 first=001b' 'NewDialog items=28 bytes=682' \
-            'NewDialog items=25 bytes=608' 'NewDialog items=16 bytes=248'; do
+            'LoadSeg id=11 count=2 bytes=2950' 'GetResource type=636d646c id=129 bytes=506'; do
     [[ $(grep -Fc "$mark" "$work/log") == "$pairs" ]]
 done
 [[ $(grep -Fc 'LoadSeg id=2 count=21 bytes=15722' "$work/log") == "$((3 * pairs))" ]]
 [[ $(grep -Ec '^  OpenPort port=[[:xdigit:]]+ vis=[[:xdigit:]]+ clip=[[:xdigit:]]+ bounds=01e00280 clipTL=80018001' "$work/log") == "$pairs" ]]
 [[ $(grep -Fc 'TENew handle=' "$work/log") == "$pairs" ]]
-# The successful Q800 path up to ShowWindow. The environment contains
-# fewer variables, so check the two successful SHELL lookups separately.
-[[ $(grep -Fc 'First control type=6 titleBytes=10 value=0' "$work/log") == "$pairs" ]]
-[[ $(grep -Fc 'EqualString lengths=00050005 result=0' "$work/log") == "$((2 * pairs))" ]]
-for expected in a98d=65 a954=24 a98e=30 a95d=22 a963=30 a95b=3 a958=4 a813=3 a9d1=3 \
-                a931=2 a826=11 a943=22 a946=2 a024=11 a025=11; do
-    extra=0
-    case ${expected%=*} in
-        a98d) extra=$((2 + 2 * option)) ;;
-        a95d) extra=2 ;;
-        a963) extra=$option ;;
-    esac
-    [[ $(grep -Fc "bridge ${expected%=*} 0 returned" "$work/log") == "$((${expected#*=} * pairs + extra))" ]]
-done
-grep -Fq 'callback CDEF 9 ' "$work/log"
-grep -Fq 'callback userItem 21 ' "$work/log"
-grep -Fq 'callback userItem 23 ' "$work/log"
-if ((option)); then
-    grep -Fq 'DialogSelect item=4 part=11' "$work/log"
-    grep -Eq '^  TESetText .* bytes=5$' "$work/log"
+if [[ $command == grep ]]; then
+    items=30
+    dialogs=1
+    grep -Fq 'NewDialog items=30 bytes=604' "$work/log"
+    grep -Fq 'callback CDEF 10 ' "$work/log"
+    grep -Fq 'callback CDEF 0 ' "$work/log"
+    grep -Fq 'callback userItem 25 ' "$work/log"
+    [[ $(grep -Fc 'bridge a9dc 0 returned' "$work/log") == 2 ]]
+    grep -Eq '^  TESetText .* bytes=7$' "$work/log"
+else
+    items=28
+    dialogs=3
+    for mark in 'PtrToHand bytes=682 first=001b' 'NewDialog items=28 bytes=682' \
+                'NewDialog items=25 bytes=608' 'NewDialog items=16 bytes=248'; do
+        [[ $(grep -Fc "$mark" "$work/log") == "$pairs" ]]
+    done
+    # The successful Q800 path up to ShowWindow. The environment contains
+    # fewer variables, so check the two successful SHELL lookups separately.
+    [[ $(grep -Fc 'First control type=6 titleBytes=10 value=0' "$work/log") == "$pairs" ]]
+    [[ $(grep -Fc 'EqualString lengths=00050005 result=0' "$work/log") == "$((2 * pairs))" ]]
+    for expected in a98d=65 a954=24 a98e=30 a95d=22 a963=30 a95b=3 a958=4 a813=3 a9d1=3 \
+                    a931=2 a826=11 a943=22 a946=2 a024=11 a025=11; do
+        extra=0
+        case ${expected%=*} in
+            a98d) extra=$((2 + 2 * option)) ;;
+            a95d) extra=2 ;;
+            a963) extra=$option ;;
+        esac
+        [[ $(grep -Fc "bridge ${expected%=*} 0 returned" "$work/log") == "$((${expected#*=} * pairs + extra))" ]]
+    done
+    grep -Fq 'callback CDEF 9 ' "$work/log"
+    grep -Fq 'callback userItem 21 ' "$work/log"
+    grep -Fq 'callback userItem 23 ' "$work/log"
+    if ((option)); then
+        grep -Fq 'DialogSelect item=4 part=11' "$work/log"
+        grep -Eq '^  TESetText .* bytes=5$' "$work/log"
+    fi
 fi
 # The first dialog owns the front layer and receives an update before
 # keyboard delivery. Repeated pairs reuse the imported files.
 [[ $(grep -Fc 'request app: "cmdo"' "$work/log") == "$pairs" ]]
 grep -Fq "request aux-key $key: true" "$work/log"
-[[ $(grep -Fc 'bridge a983 0 returned' "$work/log") == 3 ]]
+[[ $(grep -Fc 'bridge a983 0 returned' "$work/log") == "$dialogs" ]]
 if grep -Eq 'DisposePtr.*MemErr=-' "$work/log"; then exit 1; fi
 grep -Fq 'ExitToShell SIGTERM handler=10000496' "$work/log"
 if [[ $key == return ]]; then
     grep -Fq 'WNE key=0000240d' "$work/log"
     grep -Fq 'bridge a916 0 returned' "$work/log"
     grep -Fxq '  path /bin/sh' "$work/log"
-    grep -Fxq '  path /bin/ls' "$work/log"
+    if [[ $command == grep ]]; then
+        grep -Eq '^2 .* trap0 #4 00000001 [0-9a-f]+ 00000005$' "$work/log"
+    fi
+    grep -Fxq "  path /bin/$command" "$work/log"
     grep -Eq '^2 .* trap0 #59 ' "$work/log"
     grep -Eq '^2 .* trap0 #4 00000001 ' "$work/log"
     grep -Eq '^2 .* trap0 #1 00000000 ' "$work/log"
@@ -117,7 +143,7 @@ else
     grep -Eq '^1 .* trap0 #1 00000001 ' "$work/log"
     if grep -q ' trap0 #59 ' "$work/log"; then exit 1; fi
 fi
-awk '/NewDialog items=28 / { first=$4 }
+awk -v count="$items" '$1 == "NewDialog" && $2 == "items=" count { first=$4 }
      /ShowWindow dp=/ && $2 == first && substr($3,7) == substr(first,4) { visible=1 }
      /UpdateDialog dp=/ && visible && $2 == first { updates++; visible=0 }
      END { exit updates != expected }' expected="$pairs" "$work/log"

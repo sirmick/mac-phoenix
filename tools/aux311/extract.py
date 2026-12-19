@@ -15,7 +15,7 @@ PROGRAMS = ('bin/sh bin/echo bin/ls bin/cat bin/grep bin/expr bin/wc bin/sed '
             'usr/bin/uniq shlib/libc1_s shlib/libc_s').split()
 
 
-HYBRID = ('mac/bin/cmdo mac/bin/%cmdo mac/bin/Commando mac/lib/cmdo/l/ls '
+HYBRID = ('mac/bin/cmdo mac/bin/%cmdo mac/bin/Commando mac/lib/cmdo/l/ls mac/lib/cmdo/g/grep '
           'mac/bin/CommandShell mac/bin/%CommandShell shlib/libmac1_s').split()
 
 

@@ -13,19 +13,20 @@ OUTPUT = CORE / 'aux68k/pascal.inc'
 CUSTOM = set('''NewDialog GetDialogItem SetDialogItem DisposeDialog NewControl
 SetPort GetPort NewMenu TENew ShowWindow HideWindow FrontWindow
 BeginUpdate EndUpdate UpdateDialog WaitNextEvent IsDialogEvent DialogSelect GetMenuBar SetMenuBar DrawMenuBar GetKeys
-FindWindow FindDialogItem TESetText TETextBox'''.split())
-DIRECT = set('''HiliteControl SetControlReference GetControlReference SetControlValue
+FindWindow FindDialogItem HiliteControl TESetText TETextBox NewRgn DisposeRgn DrawText'''.split())
+DIRECT = set('''SetControlReference GetControlReference SetControlValue
 GetControlValue GetControlMinimum GetControlMaximum SetControlMinimum SetControlMaximum
 HideControl ShowControl GetControlTitle SetControlTitle GetControlVariant
 TEAutoView TESetSelect TEIdle TEActivate TEDeactivate TEUpdate
 InsertMenuItem SetMenuItemText GetMenuItemText GetItemMark SetItemMark SetItemStyle
 DisableItem EnableItem CountMItems PtInRect InvalRect GetMouse SystemTask SysBeep
-GlobalToLocal LocalToGlobal GetPenState SetPenState PenPat PenSize FrameRect FrameRoundRect EraseRect'''.split())
+GlobalToLocal LocalToGlobal GetPenState SetPenState PenPat PenSize FrameRect FrameRoundRect EraseRect
+GetClip SetClip ClipRect MoveTo LineTo TextFace PenNormal PenMode PaintRect TEKey TEDelete'''.split())
 
 # Byte arguments occupy the high byte of a word. Pointer width never
 # depends on the build host. Unknown types require an explicit decision.
 WIDTH = {'Boolean': 1, 'INTEGER': 2, 'CharParameter': 2, 'LONGINT': 4, 'Point': 4}
-OBJECT = {'MenuHandle': 'menus', 'ControlHandle': 'controls', 'TEHandle': 'texts'}
+OBJECT = {'MenuHandle': 'menus', 'ControlHandle': 'controls', 'TEHandle': 'texts', 'RgnHandle': 'regions'}
 COPY = {'ConstStringPtr': 'Str255', 'const Rect*': 'Rect', 'Point': 'GUEST<Point>', 'const Pattern*': 'Pattern'}
 OUT = {'PenState*': 'PenState', 'Point*': 'GUEST<Point>', 'INTEGER*': 'GUEST<INTEGER>', 'StringPtr': 'Str255'}
 ADDRESS = set(OBJECT) | set(COPY) | set(OUT) | {
@@ -61,12 +62,13 @@ def adapter(fun):
         if t in ('INTEGER', 'CharParameter', 'LONGINT'):
             expr = f'int{8*w}_t({expr})'
         var = f'a{i}'
-        if name in {'LocalToGlobal', 'GlobalToLocal', 'SetPenState'}:
-            lines.append(f'    {OUT[t]} {var}{{}};')
+        if name in {'LocalToGlobal', 'GlobalToLocal', 'SetPenState', 'ClipRect'}:
+            local = 'Rect' if t == 'Rect*' else OUT[t]
+            lines.append(f'    {local} {var}{{}};')
             lines.append(f'    auto addr{i} = {expr};')
             checks.append(f'!read(addr{i}, {var})')
             params.append('&' + var)
-            if name != 'SetPenState':
+            if name in ('GlobalToLocal', 'LocalToGlobal'):
                 post.append(f'write(addr{i}, {var});')
         elif name in CUSTOM or (t in WIDTH and t != 'Point'):
             if name in ('DisableItem', 'EnableItem') and i == 1:
@@ -76,7 +78,11 @@ def adapter(fun):
             lines.append(f'    auto {var} = lookup({OBJECT[t]}, {expr});')
             checks.append('!' + var)
             params.append(var)
-            if t == 'TEHandle':
+            if name == 'GetClip':
+                post.append(f'if (!syncRegion({expr}, {var})) return false;')
+            if name in ('TEKey', 'TEDelete'):
+                post.append(f'if (!syncText({expr}, {var})) return false;')
+            elif t == 'TEHandle':
                 post.append(f'write(m.handles.at({expr}) + offsetof(TERec, selStart), &(*{var})->selStart, 6);')
             if t == 'ControlHandle' and not name.startswith('Get'):
                 post.append(f'syncControl(m.mem.read32(usp + {offset}), {var});')

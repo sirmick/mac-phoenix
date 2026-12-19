@@ -18,6 +18,8 @@ try {
     const hybrid = fs.existsSync(path.join(root, 'mac/bin/cmdo'));
     if (hybrid) files.push('mac/bin/cmdo', 'mac/bin/%cmdo', 'mac/bin/CommandShell',
         'mac/bin/%CommandShell', 'mac/bin/Commando', 'mac/lib/cmdo/l/ls', 'shlib/libmac1_s');
+    const grep = hybrid && fs.existsSync(path.join(root, 'mac/lib/cmdo/g/grep'));
+    if (grep) files.push('mac/lib/cmdo/g/grep');
     const probe = fs.existsSync(path.join(root, 'bin/probe'));
     if (probe) files.push('bin/probe');
     for (const file of files) {
@@ -27,8 +29,10 @@ try {
         assert.equal(await request(page, 'aux-load', '/' + file + ' /tmp/prog'), true);
     }
     if (hybrid) {
-        async function dialog(key, option = '') {
-            let r = await request(page, 'aux-exec', '/mac/bin/cmdo\nls');
+        const screen = page.locator('#screen');
+        const drawn = text => until(() => request(page, 'drawn').then(lines => lines.includes(text)), 4000, 50);
+        async function startDialog(name) {
+            let r = await request(page, 'aux-exec', '/mac/bin/cmdo\n' + name);
             for (let i = 0; r.status === -1 && i < 32; ++i) {
                 if (await request(page, 'app') === 'cmdo') break;
                 r = await request(page, 'aux-poll');
@@ -36,13 +40,15 @@ try {
             assert.equal(r.status, -1, r.error);
             assert.equal(await request(page, 'app'), 'cmdo');
             assert.equal((await request(page, 'aux-poll')).status, -1);
-            const screen = page.locator('#screen');
             await screen.focus();
+            assert(await drawn(name + ' Options'));
+        }
+
+        async function dialog(key, option = '') {
+            await startDialog('ls');
             const box = await screen.boundingBox();
             const point = (x, y) => [box.x + box.width * x / 640, box.y + box.height * y / 480];
             const click = (x, y) => page.mouse.click(...point(x, y), { delay: 100 });
-            const drawn = text => until(() => request(page, 'drawn').then(lines => lines.includes(text)), 4000, 50);
-            assert(await drawn('ls Options'));
             if (option) {
                 if (option === '-a') await click(107, 221); // List all files
                 else await click(335, 170); // Long format
@@ -64,13 +70,8 @@ try {
                 await click(490, 327);
             } else if (key === 'Run') await click(484, 354);
             else await page.keyboard.press(key);
-            let output = '';
-            assert(await until(async () => {
-                r = await request(page, 'aux-poll');
-                output += r.output;
-                return r.status !== -1;
-            }, 8000, 50), 'still waiting after ' + key);
-            console.log(key, r.status, JSON.stringify(output), r.error);
+            const r = await finish(key);
+            const output = r.output;
             if (key === 'Run') {
                 assert.equal(r.status, 0, r.error);
                 assert.match(output, /^ls -l\ntotal /);
@@ -83,8 +84,20 @@ try {
                 assert.equal(r.status, 1, r.error);
                 assert.equal(output, '');
             }
-            assert.equal(await request(page, 'app'), 'Finder');
         }
+
+        async function finish(key) {
+            let r, output = '';
+            assert(await until(async () => {
+                r = await request(page, 'aux-poll');
+                output += r.output;
+                return r.status !== -1;
+            }, 8000, 50), 'still waiting after ' + key);
+            console.log(key, r.status, JSON.stringify(output), r.error);
+            assert.equal(await request(page, 'app'), 'Finder');
+            return { ...r, output };
+        }
+
         await dialog('Enter');
         let shell = await request(page, 'aux-exec', '/mac/bin/CommandShell');
         for (let i = 0; shell.status === -1 && i < 32; ++i)
@@ -97,6 +110,24 @@ try {
         await dialog(command + '+Period');
         await dialog('Enter', '-a');
         await dialog('Cancel');
+        if (grep) {
+            for (const pattern of ['et', 'zz']) {
+                await startDialog('grep');
+                await request(page, 'aux-input', 'alpha\nbeta\n');
+                await request(page, 'aux-eof');
+                await page.keyboard.type(pattern + 'x', { delay: 80 });
+                assert(await drawn('grep ' + pattern + 'x'), 'missing typed pattern');
+                await page.keyboard.press('Backspace');
+                assert(await drawn('grep ' + pattern), 'missing edited pattern');
+                if (process.env.SHOTS && pattern === 'et')
+                    await screen.screenshot({ path: path.join(process.env.SHOTS, 'cmdo-grep.png') });
+                await page.keyboard.press('Enter');
+                const match = pattern === 'et';
+                assert.deepEqual(await finish('grep ' + pattern), {
+                    status: match ? 0 : 1, output: 'grep ' + pattern + '\n' + (match ? 'beta\n' : ''), error: ''
+                });
+            }
+        }
         // Apple's ls -l resolves uid and gid through these guest files.
         for (const [file, data] of [['passwd', 'root:*:0:0:root:/:/bin/sh\n'], ['group', 'root:*:0:root\n']]) {
             await page.evaluate(s => executor.request('write', ['/tmp/prog', new TextEncoder().encode(s)]), data);

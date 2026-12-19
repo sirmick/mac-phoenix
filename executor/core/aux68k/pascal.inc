@@ -71,6 +71,56 @@ case 0xa874: // GetPort
     if (!doGetPort(m.mem.read32(usp + 0))) return false;
     return finish(4);
 }
+case 0xa879: // SetClip
+{
+    if (!m.valid(usp, 4)) return false;
+    auto a0 = lookup(regions, m.mem.read32(usp + 0));
+    if (!a0) return false;
+    C_SetClip(a0);
+    return finish(4);
+}
+case 0xa87a: // GetClip
+{
+    if (!m.valid(usp, 4)) return false;
+    auto a0 = lookup(regions, m.mem.read32(usp + 0));
+    if (!a0) return false;
+    C_GetClip(a0);
+    if (!syncRegion(m.mem.read32(usp + 0), a0)) return false;
+    return finish(4);
+}
+case 0xa87b: // ClipRect
+{
+    if (!m.valid(usp, 4)) return false;
+    Rect a0{};
+    auto addr0 = m.mem.read32(usp + 0);
+    if (!read(addr0, a0)) return false;
+    C_ClipRect(&a0);
+    return finish(4);
+}
+case 0xa885: // DrawText
+{
+    if (!m.valid(usp, 8)) return false;
+    if (!doDrawText(m.mem.read32(usp + 4), int16_t(m.mem.read16(usp + 2)), int16_t(m.mem.read16(usp + 0)))) return false;
+    return finish(8);
+}
+case 0xa888: // TextFace
+{
+    if (!m.valid(usp, 2)) return false;
+    C_TextFace(int16_t(m.mem.read16(usp + 0)));
+    return finish(2);
+}
+case 0xa891: // LineTo
+{
+    if (!m.valid(usp, 4)) return false;
+    C_LineTo(int16_t(m.mem.read16(usp + 2)), int16_t(m.mem.read16(usp + 0)));
+    return finish(4);
+}
+case 0xa893: // MoveTo
+{
+    if (!m.valid(usp, 4)) return false;
+    C_MoveTo(int16_t(m.mem.read16(usp + 2)), int16_t(m.mem.read16(usp + 0)));
+    return finish(4);
+}
 case 0xa898: // GetPenState
 {
     if (!m.valid(usp, 4)) return false;
@@ -96,6 +146,12 @@ case 0xa89b: // PenSize
     C_PenSize(int16_t(m.mem.read16(usp + 2)), int16_t(m.mem.read16(usp + 0)));
     return finish(4);
 }
+case 0xa89c: // PenMode
+{
+    if (!m.valid(usp, 2)) return false;
+    C_PenMode(int16_t(m.mem.read16(usp + 0)));
+    return finish(2);
+}
 case 0xa89d: // PenPat
 {
     if (!m.valid(usp, 4)) return false;
@@ -104,12 +160,26 @@ case 0xa89d: // PenPat
     C_PenPat(&a0);
     return finish(4);
 }
+case 0xa89e: // PenNormal
+{
+    if (!m.valid(usp, 0)) return false;
+    C_PenNormal();
+    return finish(0);
+}
 case 0xa8a1: // FrameRect
 {
     if (!m.valid(usp, 4)) return false;
     Rect a0{};
     if (!read(m.mem.read32(usp + 0), a0)) return false;
     C_FrameRect(&a0);
+    return finish(4);
+}
+case 0xa8a2: // PaintRect
+{
+    if (!m.valid(usp, 4)) return false;
+    Rect a0{};
+    if (!read(m.mem.read32(usp + 0), a0)) return false;
+    C_PaintRect(&a0);
     return finish(4);
 }
 case 0xa8a3: // EraseRect
@@ -137,6 +207,20 @@ case 0xa8b0: // FrameRoundRect
     if (!read(m.mem.read32(usp + 4), a0)) return false;
     C_FrameRoundRect(&a0, int16_t(m.mem.read16(usp + 2)), int16_t(m.mem.read16(usp + 0)));
     return finish(8);
+}
+case 0xa8d8: // NewRgn
+{
+    if (!m.valid(usp, 4)) return false;
+    uint32_t result = 0;
+    if (!doNewRgn(result)) return false;
+    m.mem.write32(usp + 0, result);
+    return finish(0);
+}
+case 0xa8d9: // DisposeRgn
+{
+    if (!m.valid(usp, 4)) return false;
+    if (!doDisposeRgn(m.mem.read32(usp + 0))) return false;
+    return finish(4);
 }
 case 0xa915: // ShowWindow
 {
@@ -342,10 +426,7 @@ case 0xa95b: // SetControlReference
 case 0xa95d: // HiliteControl
 {
     if (!m.valid(usp, 6)) return false;
-    auto a0 = lookup(controls, m.mem.read32(usp + 2));
-    if (!a0) return false;
-    C_HiliteControl(a0, int16_t(m.mem.read16(usp + 0)));
-    syncControl(m.mem.read32(usp + 2), a0);
+    if (!doHiliteControl(m.mem.read32(usp + 2), int16_t(m.mem.read16(usp + 0)))) return false;
     return finish(6);
 }
 case 0xa95e: // GetControlTitle
@@ -564,6 +645,15 @@ case 0xa9d3: // TEUpdate
     write(m.handles.at(m.mem.read32(usp + 0)) + offsetof(TERec, selStart), &(*a1)->selStart, 6);
     return finish(8);
 }
+case 0xa9d7: // TEDelete
+{
+    if (!m.valid(usp, 4)) return false;
+    auto a0 = lookup(texts, m.mem.read32(usp + 0));
+    if (!a0) return false;
+    C_TEDelete(a0);
+    if (!syncText(m.mem.read32(usp + 0), a0)) return false;
+    return finish(4);
+}
 case 0xa9d8: // TEActivate
 {
     if (!m.valid(usp, 4)) return false;
@@ -590,4 +680,13 @@ case 0xa9da: // TEIdle
     C_TEIdle(a0);
     write(m.handles.at(m.mem.read32(usp + 0)) + offsetof(TERec, selStart), &(*a0)->selStart, 6);
     return finish(4);
+}
+case 0xa9dc: // TEKey
+{
+    if (!m.valid(usp, 6)) return false;
+    auto a1 = lookup(texts, m.mem.read32(usp + 0));
+    if (!a1) return false;
+    C_TEKey(int16_t(m.mem.read16(usp + 4)), a1);
+    if (!syncText(m.mem.read32(usp + 0), a1)) return false;
+    return finish(6);
 }
