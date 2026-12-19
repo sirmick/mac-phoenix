@@ -1,21 +1,42 @@
-# Executor desktop application
+# Executor for Qt 6
 
-`executor-desktop`: Executor as a native desktop application, Qt 6 Widgets
-(Core, Gui, Widgets), Executor in-process. The same session as the tab's
-(`executor/host`, `session.h`): Executor's own System or Apple's from a disk
-image, disks put in and taken out live, the screen resized live, HiDPI.
+Run classic 68k and PowerPC applications in a native window. Executor
+runs in the same process as Qt Widgets and shares its [session code](../../host/)
+with the [WebAssembly app](../../web/README.md). The included System and
+launcher work without an Apple ROM, a disk library or a running server.
+
+## Build on Linux
+
+From the repository root on Ubuntu 24.04, install the native CMake
+dependencies. The top-level configure step checks OpenSSL and libyuv
+even when you build only the desktop target.
 
 ```bash
-cmake -B build && cmake --build build -j4 --target executor-desktop
-./build/executor-desktop                                   # Executor's own System
-./build/executor-desktop --system ~/storage/web-library/boot-8.6.img --ppc
-ctest --test-dir build -R executor.desktop                 # offscreen, to the Finder
+sudo apt install build-essential cmake pkg-config git libssl-dev libyuv-dev qt6-base-dev
+cmake -B build -DBUILD_EXECUTOR=ON -DEXECUTOR_DESKTOP=ON
+cmake --build build -j4 --target executor-desktop
+./build/executor-desktop
 ```
 
-HiDPI (Executor's own sharp drawing at 2x, docs/executor/HiDPI.md) needs
-`-DEXECUTOR_SKIA=ON` (`tools/skia/fetch.sh` first); without it the HiDPI box
-stays off and Qt scales the 1x screen. `-DEXECUTOR_DESKTOP=OFF` leaves the
-application out; it is also left out when Qt 6 Widgets isn't there.
+Expect Executor's Browser launcher. Open **Disks → Add Image…**, choose
+an application disk and tick it to mount it. For Apple's Finder, supply
+a boot image with a compatible System Folder. The [showcase](../../SHOWCASE.md)
+walks through System 7.5.3 and a software disk. If you have a prepared
+8.6 library, start it with PowerPC support using the following command.
+
+```bash
+./build/executor-desktop --system "$HOME/storage/web-library/boot-8.6.img" --ppc
+```
+
+For a display-free smoke test using the built-in System, run
+`ctest --test-dir build --output-on-failure -R '^executor[.]desktop[.]finder$'`.
+If the target is missing, check Qt 6.4+ Widgets and rerun CMake with the
+options above. For a missing test, check `BUILD_TESTS`.
+
+For sharp [HiDPI rendering](../../../docs/executor/HiDPI.md), run
+`tools/skia/fetch.sh`, reconfigure with `-DEXECUTOR_SKIA=ON` and rebuild.
+Without Skia, Qt scales the 1× image. See [packaging](#packaging) for
+Linux AppImages, the Windows cross-build and macOS porting notes.
 
 ## Using it
 
@@ -53,8 +74,10 @@ Settings says otherwise. The wheel scrolls the window under the pointer.
 
 `QStandardPaths::AppDataLocation` (Linux `~/.local/share/MacPhoenix/Executor`,
 macOS `~/Library/Application Support/MacPhoenix/Executor`, Windows
-`%APPDATA%/MacPhoenix/Executor`), or `--data DIR`. It is the store (the tab's
-is the server):
+`%APPDATA%/MacPhoenix/Executor`), or `--data DIR`. For a backup, save open
+documents, close Executor and copy the data folder **and** the original
+disk images. Overlays contain only changed blocks. Keep the original
+paths and timestamps when restoring them.
 
 | | |
 |---|---|
@@ -67,11 +90,17 @@ is the server):
 ## Command line
 
 ```
-executor-desktop [--data DIR] [--system IMAGE] [--disk IMAGE]... [--ppc]
+executor-desktop [--data DIR] [--system IMAGE [--direct-system]] [--disk IMAGE]... [--ppc]
                  [--size WxH] [--scale N] [--ram MB] [--depth BPP]
                  [--screenshot PNG [--screenshot-delay S] [--quit]] [--timeout S]
                  [--request "OP ARG"]... [--console] [APP]
 ```
+
+Experimental `--direct-system` requires an explicit `--data` and `--system`.
+It runs Finder from the HFS disk and keeps overlays under `DIR/direct-system`.
+For software disks with System Folder additions use a boot disk with room
+for them and keep the library JSON records next to the images.
+See [native direct boot](../../../docs/executor/Storage.md#native-direct-boot--toolbox-installation).
 
 For this run only (settings.json keeps the dialog's). `--screenshot`: once
 the application (the Finder) is in its event loop, after the delay, the 1x

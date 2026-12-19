@@ -97,6 +97,11 @@ OSErr Executor::C_DrawMenuBarMessage(ConstStringPtr msg, int16_t font,
     return noErr;
 }
 
+OSErr Executor::C_DrawMBARString(ConstStringPtr msg, int16_t font, int16_t just)
+{
+    return C_DrawMenuBarMessage(msg, font, just);
+}
+
 OSErr Executor::C_IsSystemMenu(INTEGER menuID, Boolean *result)
 {
     *result = menuID >= -20480 && menuID <= -16385;
@@ -164,11 +169,15 @@ void Executor::C_DrawMenuBar()
     }
 }
 
-#define HIEROFFX \
-    (*(GUEST<INTEGER> *)((char *)(*MENULIST) + (*MENULIST)->muoff + sizeof(muelem) + 4))
+// MenuList has two six-byte headers. The second begins with the byte
+// length of the hierarchical entries, followed by menuTitleSave. Custom
+// menu definitions (BBEdit Lite's Mercutio) read this count directly.
+static GUEST<INTEGER>& hier_bytes()
+{
+    return *(GUEST<INTEGER> *)(*LM(MenuList) + sizeof(muelem) + (*MENULIST)->muoff);
+}
 
-#define HIEROFF \
-    HIEROFFX
+#define HIEROFF ((*MENULIST)->muoff + sizeof(muelem) + hier_bytes())
 
 #define MINMENULISTSIZE ((Size)sizeof(INTEGER) * 4 + sizeof(GUEST<Handle>))
 
@@ -181,8 +190,7 @@ void Executor::C_ClearMenuBar()
     (*MENULIST)->muoff = 0; /* int 1 */
     (*MENULIST)->muright = MENULEFT; /* int 2 */
 
-    (&(*MENULIST)->mufu)[3] = sizeof(muelem); /* lastHMenu: int 6 */
-    (*(GUEST<Handle> *)&(&(*MENULIST)->mufu)[1]) = nullptr; /* menuTitleSave: int 4,5 */
+    memset(*LM(MenuList) + sizeof(muelem), 0, sizeof(muelem));
     if(LM(MBDFHndl))
         ROMlib_install_system_menus(); /* they survive ClearMenuBar */
 }
@@ -841,6 +849,7 @@ void Executor::C_InsertMenu(MenuHandle mh, INTEGER before)
             mpend = (*MENULIST)->mulist + HIEROFF / sizeof(muelem);
             mpend->muhandle = mh;
             mpend->muleft = 0;
+            hier_bytes() += sizeof(muelem);
         }
         else
         {
@@ -881,7 +890,6 @@ void Executor::C_InsertMenu(MenuHandle mh, INTEGER before)
             (*MENULIST)->muoff = (*MENULIST)->muoff + sizeof(muelem);
             MBDFCALL(mbCalc, 0, binoff);
         }
-        HIEROFFX = HIEROFF + sizeof(muelem);
     }
 }
 
@@ -917,8 +925,8 @@ void Executor::C_DeleteMenu(int16_t mid)
         Munger(LM(MenuList),
                (int32_t)((char *)mp - (char *)*LM(MenuList)),
                (Ptr)0, (int32_t)sizeof(muelem), (Ptr) "", (int32_t)0);
+        hier_bytes() -= sizeof(muelem);
     }
-    HIEROFFX = HIEROFF - sizeof(muelem);
 }
 
 typedef mbartype *mbarptr;
@@ -1574,56 +1582,40 @@ void Executor::C_FlashMenuBar(INTEGER mid)
     MBDFCALL(mbHilite, 0, l);
 }
 
+// An application can leave submenus installed while their parent is
+// absent (Marathon 2 during play). Only a path to the menu bar can flash.
 static Boolean findroot(INTEGER menuid, INTEGER *root_unswp)
 {
-    INTEGER loopcount, i, maxi;
-    enum
-    {
-        noparent,
-        hierparent,
-        nonhierparent
-    } partype;
     startendpairs mps;
-    muelem *mp, *mpend;
-    MenuHandle mh;
-    unsigned char *p;
-    mextp mxp;
-    INTEGER mitem;
-
     initpairs(mps);
-    maxi = mps[(int)hier].endp - mps[(int)nonhier].startp; /* upper bound */
-    for(partype = hierparent, loopcount = 0;
-        partype == hierparent && loopcount < maxi; loopcount++)
+    auto remaining = mps[hier].endp - mps[hier].startp;
+    while(remaining-- > 0) // also bounds cycles among submenus
     {
-        for(i = (int)nonhier; i <= (int)hier; i++)
+        bool found = false;
+        for(int i = nonhier; i <= hier && !found; ++i)
         {
-            for(mp = mps[i].startp, mpend = mps[i].endp; mp != mpend; mp++)
+            for(auto mp = mps[i].startp; mp != mps[i].endp && !found; ++mp)
             {
-                mh = mp->muhandle;
-                p = (unsigned char *)*mh + SIZEOFMINFO + *(char *)((*mh)->menuData);
-                mitem = 1;
-                while(*p != 0)
+                MenuHandle mh = mp->muhandle;
+                auto p = (unsigned char *)*mh + SIZEOFMINFO + *(unsigned char *)(*mh)->menuData;
+                for(; *p; p += *p + SIZEOFMEXT)
                 {
-                    mxp = (mextp)(p + *p + 1);
-                    if(mxp->mkeyeq == 0x1B && mxp->mmarker == menuid)
+                    auto mxp = (mextp)(p + *p + 1);
+                    if(mxp->mkeyeq != 0x1B || mxp->mmarker != menuid)
+                        continue;
+                    menuid = (*mh)->menuID;
+                    if(i == nonhier)
                     {
-                        menuid = (*mh)->menuID;
-                        partype = i == (int)hier ? hierparent : nonhierparent;
-                        goto out;
+                        *root_unswp = menuid;
+                        return true;
                     }
-                    mitem++;
-                    p += *p + SIZEOFMEXT;
+                    found = true;
+                    break;
                 }
             }
         }
-    out:;
-    }
-    if(loopcount == maxi)
-        gui_assert(0); /* should be SysError */
-    if(partype == nonhierparent)
-    {
-        *root_unswp = menuid;
-        /*-->*/ return true;
+        if(!found)
+            return false;
     }
     return false;
 }

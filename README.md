@@ -6,6 +6,19 @@ Run classic **68k and PowerPC Macintosh software** on a modern computer.
 Use **Executor** to run applications without a Mac ROM, or boot a **Mac SE,
 IIci, Quadra 650 or Power Mac G3** from its ROM and use it in your browser.
 
+## [▶ Launch System 7.5.3 with Finder in your browser](https://sirmick.github.io/mac-phoenix/?finder)
+
+Double-click **MacPhoenix** on the desktop to explore the apps and games.
+Toggle **HiDPI** to see Executor redraw Finder’s menus and labels at 2×.
+
+[![System 7.5.3 running in MacPhoenix with the apps disk open. Click to launch Finder.](executor/docs/showcase/finder-753-demo.png)](https://sirmick.github.io/mac-phoenix/?finder)
+
+Your browser downloads the 100 MiB [System 7.5.3 disk](https://github.com/mihaip/infinite-mac/blob/d7bb2575f69eacf02f26bf67838f975e1bde7840/Images/System%207.5.3%20HD.dsk)
+directly from [Infinite Mac](https://infinitemac.org/). Changes stay in this browser.
+Choose **Special → Shut Down** before closing the tab.
+
+**[Try Executor Classic without an Apple disk](https://sirmick.github.io/mac-phoenix/?classic)** · [Download Classic for offline use](https://github.com/sirmick/mac-phoenix/releases/download/demo-808506085/MacPhoenix-Site.zip) (11 MB)
+
 [Get started](#get-started) · [Screenshots](#screenshots) · [What works](#what-works-in-executor) · [Compatibility](#compatibility) · [Documentation](docs/README.md)
 
 ## High DPI for Classic Mac!
@@ -35,9 +48,7 @@ labels at 2×. The bitmap icons, text layout and click targets stay in place.
 
 ## Get started
 
-**[Launch the browser demo](https://sirmick.github.io/mac-phoenix/)** · [Download the offline ZIP](https://github.com/sirmick/mac-phoenix/releases/download/demo-808506085/MacPhoenix-Site.zip) (11 MB)
-
-Try Note Pad, NIH Image, GNU Chess and GNU Go on Executor’s own System.
+[Executor Classic](https://sirmick.github.io/mac-phoenix/?classic) includes Note Pad, NIH Image, GNU Chess and GNU Go on Executor’s own System.
 No Mac ROM or extra disk image required. Changes stay in your browser
 profile. Use **Disks → Download** to keep a copy.
 
@@ -58,12 +69,12 @@ Open [the demo](http://127.0.0.1:8091/) in Chromium or Chrome.
 | Choose a setup | Where the Mac runs |
 | --- | --- |
 | [Executor desktop](#executor-on-the-desktop) | On your Linux or Windows computer. Start here if you have an application disk. |
-| [Executor in a browser tab](#executor-in-a-browser-tab) | In the tab via WebAssembly. A standalone server stores your disks and changes. |
+| [Executor in a browser tab](#executor-in-a-browser-tab) | WebAssembly runs in the tab. Keep changes in the browser or on the Go server. |
 | [MacPhoenix ROM machines](#boot-a-mac-from-its-rom) | On a host you control. Your browser streams the screen and sound. |
 
 Executor includes its own System and launcher. Bring an application disk or
-follow the [guide to 18 classic titles](executor/SHOWCASE.md). For Apple's
-Finder, supply a disk with an Apple System Folder. Mac ROMs, Apple system
+follow the [guide to 18 classic titles](executor/SHOWCASE.md). For a local Finder
+setup, supply a disk with an Apple System Folder. Mac ROMs, Apple system
 software and commercial applications are separate from this repository.
 
 ### Executor on the desktop
@@ -89,6 +100,10 @@ and turn on **HiDPI**.
 ![GNU Chess and Scarab of RA running in Executor at 2×](executor/docs/showcase/games-2x.png)
 
 ### Executor in a browser tab
+
+For a setup like the live demo, follow the [static hosting guide](executor/web/README.md#serve-static-files).
+The browser saves changes in the current profile for that site.
+Use **Disks → Download** before clearing site data.
 
 The [standalone server](docs/executor/Standalone.md) is a single Go program
 that serves the WebAssembly build, reads disk images on demand and stores
@@ -252,7 +267,7 @@ Executor implements the Mac Toolbox in C++. Some applications work through
 a full edit and save cycle. Others open a window but fail on a particular
 dialog, drawing operation or sound format. Test with copies of important files.
 
-In our [December compatibility run](https://github.com/sirmick/mac-phoenix/blob/6fadecad6f46d0cee946f3a61664e869a5a994f3/docs/executor/CuratedQA.md)
+In our [December compatibility run](docs/executor/CuratedQA.md)
 we compiled and ran a CodeWarrior project, asked HyperCard to evaluate
 a script and reopened a BBEdit document after reloading the browser.
 The report covers a development build and distinguishes complete workflows

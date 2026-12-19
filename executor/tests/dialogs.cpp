@@ -132,3 +132,24 @@ TEST(Windows, DesktopWindowLosesWhatAWindowInFrontCovers)
     PORT_VIS_REGION(desk) = own;
     DisposeWindow(desk);
 }
+
+TEST_F(Dialogs, NilItemTextClearsField)
+{
+    Handle field = NewHandle(0);
+    SetDialogItemText(field, (ConstStringPtr)"\3abc");
+    ASSERT_EQ(3, GetHandleSize(field));
+    SetDialogItemText(field, nullptr);
+    EXPECT_EQ(0, GetHandleSize(field));
+    DisposeHandle(field);
+}
+
+TEST_F(Dialogs, DrawWithoutItemListRestoresPort)
+{
+    DialogPeek dp = (DialogPeek)dialog;
+    Handle items = dp->items;
+    dp->items = nullptr;
+    GrafPtr before = qdGlobals().thePort;
+    DrawDialog(dialog);
+    dp->items = items;
+    EXPECT_EQ(before, qdGlobals().thePort);
+}

@@ -228,7 +228,7 @@ void C_TEStyleInsert(Ptr text, LONGINT length, StScrpHandle hST, TEHandle teh);P
 INTEGER C_TEGetOffset(Point pt, TEHandle teh);PASCAL_TRAP(TEGetOffset, 0xA83C);
 
 
-LONGINT C_TEGetPoint(INTEGER offset, TEHandle teh);PASCAL_SUBTRAP(TEGetPoint, 0xA83D, 0x0008, TEDispatch);
+Point C_TEGetPoint(INTEGER offset, TEHandle teh);PASCAL_SUBTRAP(TEGetPoint, 0xA83D, 0x0008, TEDispatch);
 
 
 int32_t C_TEGetHeight(LONGINT endLine, LONGINT startLine, TEHandle teh);PASCAL_SUBTRAP(TEGetHeight, 0xA83D, 0x0009, TEDispatch);

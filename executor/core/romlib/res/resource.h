@@ -101,6 +101,7 @@ extern Handle ROMlib_mgetres2(resmaphand map, resref *rr);
 /* The zone a resource is read into (res/resOpen.cpp). */
 extern GUEST<THz> ROMlib_load_zone(resmaphand map, resref *rr);
 /* MacPhoenix: resource policy (res/resPolicy.cpp). */
+ResType resource_type_of(resmaphand map, resref *rr);
 extern Handle ROMlib_policy_load(resmaphand map, resref *rr);
 
 #define REF0 0 /* special refrence number signifying system file */

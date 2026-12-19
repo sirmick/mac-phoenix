@@ -704,6 +704,24 @@
 # ####
 
 - function:
+    name: ResolveIDConflicts
+    return: Boolean
+    args:
+      - name: refNum
+        type: INTEGER
+    dispatcher: ResourceDispatch
+    selector: 0x01FD
+    library: PrivateInterfaceLib
+    executor: C_
+    comment: >
+      MacPhoenix. Private (selector -3; Apple's name and Boolean (short)
+      shape from its glue in the G3 ROM, procInfo $2D8). The G3's 9.0.4
+      answers false and leaves ResErr noErr for every refNum it was asked
+      (tests/guest/difftest/resid.c); 9.0.4's Finder calls it at startup.
+
+# ####
+
+- function:
     name: GetMap
     return: Handle
     args:

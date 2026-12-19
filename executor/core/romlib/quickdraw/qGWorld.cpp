@@ -606,7 +606,6 @@ void Executor::C_DisposeGWorld(GWorldPtr graphics_world)
 
     if((GrafPtr)graphics_world == qdGlobals().thePort)
         qdGlobals().thePort = LM(WMgrPort);
-    /* FIXME: set the gdevice to something sane as well? */
 
     hidpi::forget_offscreen(graphics_world);
     gw_info = lookup_gw_info_by_gw(graphics_world);
@@ -630,6 +629,10 @@ void Executor::C_DisposeGWorld(GWorldPtr graphics_world)
 
     if(gw_info->gd_allocated_p)
     {
+        // NewPixMap copies the current device’s pixel map. Canvas frees
+        // its active preview device between the 32 and 16 pixel icons.
+        if(LM(TheGDevice) == gw_info->gw_gd)
+            SetGDevice(LM(MainDevice));
         DisposeGDevice(gw_info->gw_gd);
     }
 

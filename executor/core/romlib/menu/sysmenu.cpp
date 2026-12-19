@@ -61,14 +61,19 @@ INTEGER help_system_items; /* items before the application's own */
 void set_icon_title(MenuHandle mh, Handle suite)
 {
     uint8_t title[6] = { 5, 1 };
-    uint32_t h = US_TO_SYN68K(suite);
+    uint32_t h = suite ? US_TO_SYN68K(suite) : 0;
     title[2] = h >> 24;
     title[3] = h >> 16;
     title[4] = h >> 8;
     title[5] = h;
+    if(!suite)
+    {
+        title[0] = 1;
+        title[1] = ' ';
+    }
     int oldlen = (*mh)->menuData[0];
     Munger((Handle)mh, offsetof(MenuInfo, menuData), nullptr, oldlen + 1,
-           (Ptr)title, sizeof title);
+           (Ptr)title, title[0] + 1);
 }
 
 void set_text_title(MenuHandle mh, StringHandle text)
@@ -204,8 +209,13 @@ Handle app_icon_suite()
             before = loaded();
         INTEGER icon_id;
         Handle found;
-        if(bundle_icon(creator, type, &icon_id)
-           && GetIconSuite(out(found), icon_id, svAllSmallData | svAllLargeData) == noErr)
+        bool have_icon = bundle_icon(creator, type, &icon_id);
+        if(!have_icon && file == LM(SysMap) && type == "APPL"_4)
+        {
+            icon_id = -3996; // the System's generic application icon
+            have_icon = true;
+        }
+        if(have_icon && GetIconSuite(out(found), icon_id, svAllSmallData | svAllLargeData) == noErr)
         {
             suite = copy_suite(found);
             DisposeIconSuite(found, false);
@@ -363,8 +373,9 @@ void Executor::ROMlib_app_menu_update()
         if(e.current)
             SetItemMark(app_menu, n, checkMark);
     }
-    if(cur && cur->icon)
-        set_icon_title(app_menu, cur->icon);
+    // The title holds a borrowed handle. Even an app with no bundle
+    // must replace the previous process's icon, which may be disposed.
+    set_icon_title(app_menu, cur ? cur->icon : nullptr);
 }
 
 bool Executor::ROMlib_system_menu_p(INTEGER mid)

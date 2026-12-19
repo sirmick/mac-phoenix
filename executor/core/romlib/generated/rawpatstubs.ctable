@@ -280,9 +280,8 @@ register uint32_t sec_size = sizeof (section[0]);
 #elif !defined (sec_size)
 #define sec_size (sizeof (section[0]))
 #endif
-uint32_t not_insert_bits = xdblt_insert_bits;
-uint32_t v = xdblt_pattern_value & not_insert_bits;
-not_insert_bits ^= ~0;
+uint32_t not_pattern = ~xdblt_pattern_value;
+uint32_t v = xdblt_pattern_value & xdblt_insert_bits;
   do {
   const blt_section_t *s = section;
   int32_t arg = s->arg;
@@ -290,28 +289,28 @@ uint32_t *dst = (uint32_t *) &row_base[s->offset];
   goto *(s->label);
 
 insert_short_narrow_mask:
-*dst = (*dst & (not_insert_bits | ~arg)) | (v & arg);
+*dst = (*dst & (not_pattern | ~arg)) | (v & arg);
 JUMP_TO_NEXT;
  insert_short_narrow_many_loop:
 #if !defined (i386)
   dst += 8;
 #endif
 insert_short_narrow_many_8:
-  dst[0] = (dst[0] & not_insert_bits) | v;
+  dst[0] = (dst[0] & not_pattern) | v;
 insert_short_narrow_many_7:
-  dst[1] = (dst[1] & not_insert_bits) | v;
+  dst[1] = (dst[1] & not_pattern) | v;
 insert_short_narrow_many_6:
-  dst[2] = (dst[2] & not_insert_bits) | v;
+  dst[2] = (dst[2] & not_pattern) | v;
 insert_short_narrow_many_5:
-  dst[3] = (dst[3] & not_insert_bits) | v;
+  dst[3] = (dst[3] & not_pattern) | v;
 insert_short_narrow_many_4:
-  dst[4] = (dst[4] & not_insert_bits) | v;
+  dst[4] = (dst[4] & not_pattern) | v;
 insert_short_narrow_many_3:
-  dst[5] = (dst[5] & not_insert_bits) | v;
+  dst[5] = (dst[5] & not_pattern) | v;
 insert_short_narrow_many_2:
-  dst[6] = (dst[6] & not_insert_bits) | v;
+  dst[6] = (dst[6] & not_pattern) | v;
 insert_short_narrow_many_1:
-  dst[7] = (dst[7] & not_insert_bits) | v;
+  dst[7] = (dst[7] & not_pattern) | v;
 #if defined (i386)
   dst += 8; /* Avoids AGI stall here. */
 #endif
@@ -545,38 +544,39 @@ register uint32_t sec_size = sizeof (section[0]);
 #define sec_size (sizeof (section[0]))
 #endif
 uint32_t insert_bits = xdblt_insert_bits;
-uint32_t not_insert_bits = ~insert_bits;
 y += xdblt_pattern_row_0;
   do {
-uint32_t v = xdblt_pattern_baseaddr[y++ & xdblt_pattern_height_minus_1] & insert_bits;
+uint32_t pattern = xdblt_pattern_baseaddr[y++ & xdblt_pattern_height_minus_1];
+uint32_t not_pattern = ~pattern;
+uint32_t v = pattern & insert_bits;
   const blt_section_t *s = section;
   int32_t arg = s->arg;
 uint32_t *dst = (uint32_t *) &row_base[s->offset];
   goto *(s->label);
 
 insert_tall_narrow_mask:
-*dst = (*dst & (not_insert_bits | ~arg)) | (v & arg);
+*dst = (*dst & (not_pattern | ~arg)) | (v & arg);
 JUMP_TO_NEXT;
  insert_tall_narrow_many_loop:
 #if !defined (i386)
   dst += 8;
 #endif
 insert_tall_narrow_many_8:
-  dst[0] = (dst[0] & not_insert_bits) | v;
+  dst[0] = (dst[0] & not_pattern) | v;
 insert_tall_narrow_many_7:
-  dst[1] = (dst[1] & not_insert_bits) | v;
+  dst[1] = (dst[1] & not_pattern) | v;
 insert_tall_narrow_many_6:
-  dst[2] = (dst[2] & not_insert_bits) | v;
+  dst[2] = (dst[2] & not_pattern) | v;
 insert_tall_narrow_many_5:
-  dst[3] = (dst[3] & not_insert_bits) | v;
+  dst[3] = (dst[3] & not_pattern) | v;
 insert_tall_narrow_many_4:
-  dst[4] = (dst[4] & not_insert_bits) | v;
+  dst[4] = (dst[4] & not_pattern) | v;
 insert_tall_narrow_many_3:
-  dst[5] = (dst[5] & not_insert_bits) | v;
+  dst[5] = (dst[5] & not_pattern) | v;
 insert_tall_narrow_many_2:
-  dst[6] = (dst[6] & not_insert_bits) | v;
+  dst[6] = (dst[6] & not_pattern) | v;
 insert_tall_narrow_many_1:
-  dst[7] = (dst[7] & not_insert_bits) | v;
+  dst[7] = (dst[7] & not_pattern) | v;
 #if defined (i386)
   dst += 8; /* Avoids AGI stall here. */
 #endif
@@ -811,7 +811,6 @@ register uint32_t sec_size = sizeof (section[0]);
 #define sec_size (sizeof (section[0]))
 #endif
 uint32_t insert_bits = xdblt_insert_bits;
-uint32_t not_insert_bits = ~insert_bits;
 uint32_t pattern_row_bytes_minus_1 = (1 << xdblt_log2_pattern_row_bytes) - 1;
   do {
 intptr_t x_offset = -((intptr_t) row_base);
@@ -822,28 +821,28 @@ uint32_t *dst = (uint32_t *) &row_base[s->offset];
   goto *(s->label);
 
 insert_short_wide_mask:
-*dst = (*dst & ~(insert_bits & arg)) | ((*(const uint32_t *) (&base[(((intptr_t) &(*dst)) + x_offset) & pattern_row_bytes_minus_1])) & arg & insert_bits);
+*dst = (*dst & ~((*(const uint32_t *) (&base[(((intptr_t) &(*dst)) + x_offset) & pattern_row_bytes_minus_1])) & arg)) | ((*(const uint32_t *) (&base[(((intptr_t) &(*dst)) + x_offset) & pattern_row_bytes_minus_1])) & arg & insert_bits);
 JUMP_TO_NEXT;
  insert_short_wide_many_loop:
 #if !defined (i386)
   dst += 8;
 #endif
 insert_short_wide_many_8:
-  dst[0] = (dst[0] & not_insert_bits) | (*(const uint32_t *) (&base[(((intptr_t) &(dst[0])) + x_offset) & pattern_row_bytes_minus_1]) & insert_bits);
+  dst[0] = (dst[0] & ~(*(const uint32_t *) (&base[(((intptr_t) &(dst[0])) + x_offset) & pattern_row_bytes_minus_1]))) | ((*(const uint32_t *) (&base[(((intptr_t) &(dst[0])) + x_offset) & pattern_row_bytes_minus_1])) & insert_bits);
 insert_short_wide_many_7:
-  dst[1] = (dst[1] & not_insert_bits) | (*(const uint32_t *) (&base[(((intptr_t) &(dst[1])) + x_offset) & pattern_row_bytes_minus_1]) & insert_bits);
+  dst[1] = (dst[1] & ~(*(const uint32_t *) (&base[(((intptr_t) &(dst[1])) + x_offset) & pattern_row_bytes_minus_1]))) | ((*(const uint32_t *) (&base[(((intptr_t) &(dst[1])) + x_offset) & pattern_row_bytes_minus_1])) & insert_bits);
 insert_short_wide_many_6:
-  dst[2] = (dst[2] & not_insert_bits) | (*(const uint32_t *) (&base[(((intptr_t) &(dst[2])) + x_offset) & pattern_row_bytes_minus_1]) & insert_bits);
+  dst[2] = (dst[2] & ~(*(const uint32_t *) (&base[(((intptr_t) &(dst[2])) + x_offset) & pattern_row_bytes_minus_1]))) | ((*(const uint32_t *) (&base[(((intptr_t) &(dst[2])) + x_offset) & pattern_row_bytes_minus_1])) & insert_bits);
 insert_short_wide_many_5:
-  dst[3] = (dst[3] & not_insert_bits) | (*(const uint32_t *) (&base[(((intptr_t) &(dst[3])) + x_offset) & pattern_row_bytes_minus_1]) & insert_bits);
+  dst[3] = (dst[3] & ~(*(const uint32_t *) (&base[(((intptr_t) &(dst[3])) + x_offset) & pattern_row_bytes_minus_1]))) | ((*(const uint32_t *) (&base[(((intptr_t) &(dst[3])) + x_offset) & pattern_row_bytes_minus_1])) & insert_bits);
 insert_short_wide_many_4:
-  dst[4] = (dst[4] & not_insert_bits) | (*(const uint32_t *) (&base[(((intptr_t) &(dst[4])) + x_offset) & pattern_row_bytes_minus_1]) & insert_bits);
+  dst[4] = (dst[4] & ~(*(const uint32_t *) (&base[(((intptr_t) &(dst[4])) + x_offset) & pattern_row_bytes_minus_1]))) | ((*(const uint32_t *) (&base[(((intptr_t) &(dst[4])) + x_offset) & pattern_row_bytes_minus_1])) & insert_bits);
 insert_short_wide_many_3:
-  dst[5] = (dst[5] & not_insert_bits) | (*(const uint32_t *) (&base[(((intptr_t) &(dst[5])) + x_offset) & pattern_row_bytes_minus_1]) & insert_bits);
+  dst[5] = (dst[5] & ~(*(const uint32_t *) (&base[(((intptr_t) &(dst[5])) + x_offset) & pattern_row_bytes_minus_1]))) | ((*(const uint32_t *) (&base[(((intptr_t) &(dst[5])) + x_offset) & pattern_row_bytes_minus_1])) & insert_bits);
 insert_short_wide_many_2:
-  dst[6] = (dst[6] & not_insert_bits) | (*(const uint32_t *) (&base[(((intptr_t) &(dst[6])) + x_offset) & pattern_row_bytes_minus_1]) & insert_bits);
+  dst[6] = (dst[6] & ~(*(const uint32_t *) (&base[(((intptr_t) &(dst[6])) + x_offset) & pattern_row_bytes_minus_1]))) | ((*(const uint32_t *) (&base[(((intptr_t) &(dst[6])) + x_offset) & pattern_row_bytes_minus_1])) & insert_bits);
 insert_short_wide_many_1:
-  dst[7] = (dst[7] & not_insert_bits) | (*(const uint32_t *) (&base[(((intptr_t) &(dst[7])) + x_offset) & pattern_row_bytes_minus_1]) & insert_bits);
+  dst[7] = (dst[7] & ~(*(const uint32_t *) (&base[(((intptr_t) &(dst[7])) + x_offset) & pattern_row_bytes_minus_1]))) | ((*(const uint32_t *) (&base[(((intptr_t) &(dst[7])) + x_offset) & pattern_row_bytes_minus_1])) & insert_bits);
 #if defined (i386)
   dst += 8; /* Avoids AGI stall here. */
 #endif
@@ -1079,7 +1078,6 @@ register uint32_t sec_size = sizeof (section[0]);
 #define sec_size (sizeof (section[0]))
 #endif
 uint32_t insert_bits = xdblt_insert_bits;
-uint32_t not_insert_bits = ~insert_bits;
 uint32_t pattern_row_bytes_minus_1 = (1 << xdblt_log2_pattern_row_bytes) - 1;
 y += xdblt_pattern_row_0;
   do {
@@ -1091,28 +1089,28 @@ uint32_t *dst = (uint32_t *) &row_base[s->offset];
   goto *(s->label);
 
 insert_tall_wide_mask:
-*dst = (*dst & (not_insert_bits | ~arg)) | ((*(const uint32_t *) (&base[(((intptr_t) &(*dst)) + x_offset) & pattern_row_bytes_minus_1])) & arg & insert_bits);
+*dst = (*dst & ~((*(const uint32_t *) (&base[(((intptr_t) &(*dst)) + x_offset) & pattern_row_bytes_minus_1])) & arg)) | ((*(const uint32_t *) (&base[(((intptr_t) &(*dst)) + x_offset) & pattern_row_bytes_minus_1])) & arg & insert_bits);
 JUMP_TO_NEXT;
  insert_tall_wide_many_loop:
 #if !defined (i386)
   dst += 8;
 #endif
 insert_tall_wide_many_8:
-  dst[0] = (dst[0] & not_insert_bits) | (*(const uint32_t *) (&base[(((intptr_t) &(dst[0])) + x_offset) & pattern_row_bytes_minus_1]) & insert_bits);
+  dst[0] = (dst[0] & ~(*(const uint32_t *) (&base[(((intptr_t) &(dst[0])) + x_offset) & pattern_row_bytes_minus_1]))) | ((*(const uint32_t *) (&base[(((intptr_t) &(dst[0])) + x_offset) & pattern_row_bytes_minus_1])) & insert_bits);
 insert_tall_wide_many_7:
-  dst[1] = (dst[1] & not_insert_bits) | (*(const uint32_t *) (&base[(((intptr_t) &(dst[1])) + x_offset) & pattern_row_bytes_minus_1]) & insert_bits);
+  dst[1] = (dst[1] & ~(*(const uint32_t *) (&base[(((intptr_t) &(dst[1])) + x_offset) & pattern_row_bytes_minus_1]))) | ((*(const uint32_t *) (&base[(((intptr_t) &(dst[1])) + x_offset) & pattern_row_bytes_minus_1])) & insert_bits);
 insert_tall_wide_many_6:
-  dst[2] = (dst[2] & not_insert_bits) | (*(const uint32_t *) (&base[(((intptr_t) &(dst[2])) + x_offset) & pattern_row_bytes_minus_1]) & insert_bits);
+  dst[2] = (dst[2] & ~(*(const uint32_t *) (&base[(((intptr_t) &(dst[2])) + x_offset) & pattern_row_bytes_minus_1]))) | ((*(const uint32_t *) (&base[(((intptr_t) &(dst[2])) + x_offset) & pattern_row_bytes_minus_1])) & insert_bits);
 insert_tall_wide_many_5:
-  dst[3] = (dst[3] & not_insert_bits) | (*(const uint32_t *) (&base[(((intptr_t) &(dst[3])) + x_offset) & pattern_row_bytes_minus_1]) & insert_bits);
+  dst[3] = (dst[3] & ~(*(const uint32_t *) (&base[(((intptr_t) &(dst[3])) + x_offset) & pattern_row_bytes_minus_1]))) | ((*(const uint32_t *) (&base[(((intptr_t) &(dst[3])) + x_offset) & pattern_row_bytes_minus_1])) & insert_bits);
 insert_tall_wide_many_4:
-  dst[4] = (dst[4] & not_insert_bits) | (*(const uint32_t *) (&base[(((intptr_t) &(dst[4])) + x_offset) & pattern_row_bytes_minus_1]) & insert_bits);
+  dst[4] = (dst[4] & ~(*(const uint32_t *) (&base[(((intptr_t) &(dst[4])) + x_offset) & pattern_row_bytes_minus_1]))) | ((*(const uint32_t *) (&base[(((intptr_t) &(dst[4])) + x_offset) & pattern_row_bytes_minus_1])) & insert_bits);
 insert_tall_wide_many_3:
-  dst[5] = (dst[5] & not_insert_bits) | (*(const uint32_t *) (&base[(((intptr_t) &(dst[5])) + x_offset) & pattern_row_bytes_minus_1]) & insert_bits);
+  dst[5] = (dst[5] & ~(*(const uint32_t *) (&base[(((intptr_t) &(dst[5])) + x_offset) & pattern_row_bytes_minus_1]))) | ((*(const uint32_t *) (&base[(((intptr_t) &(dst[5])) + x_offset) & pattern_row_bytes_minus_1])) & insert_bits);
 insert_tall_wide_many_2:
-  dst[6] = (dst[6] & not_insert_bits) | (*(const uint32_t *) (&base[(((intptr_t) &(dst[6])) + x_offset) & pattern_row_bytes_minus_1]) & insert_bits);
+  dst[6] = (dst[6] & ~(*(const uint32_t *) (&base[(((intptr_t) &(dst[6])) + x_offset) & pattern_row_bytes_minus_1]))) | ((*(const uint32_t *) (&base[(((intptr_t) &(dst[6])) + x_offset) & pattern_row_bytes_minus_1])) & insert_bits);
 insert_tall_wide_many_1:
-  dst[7] = (dst[7] & not_insert_bits) | (*(const uint32_t *) (&base[(((intptr_t) &(dst[7])) + x_offset) & pattern_row_bytes_minus_1]) & insert_bits);
+  dst[7] = (dst[7] & ~(*(const uint32_t *) (&base[(((intptr_t) &(dst[7])) + x_offset) & pattern_row_bytes_minus_1]))) | ((*(const uint32_t *) (&base[(((intptr_t) &(dst[7])) + x_offset) & pattern_row_bytes_minus_1])) & insert_bits);
 #if defined (i386)
   dst += 8; /* Avoids AGI stall here. */
 #endif

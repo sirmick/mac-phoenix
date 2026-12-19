@@ -4,6 +4,9 @@ Backend internals, common dev tasks, and contribution rules. The
 high-level architecture lives in [Architecture.md](Architecture.md);
 this doc covers the parts a contributor needs to actually change code.
 
+For classic Mac development, see the [C round trip on Executor](MPW.md#compile-and-run-a-c-program)
+or [interactive development disks](Provisioning.md#the-system-and-development-disks).
+
 ## Backends and cores
 
 `--backend` picks the machine (and architecture), `--core` the CPU core

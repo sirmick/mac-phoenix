@@ -100,9 +100,10 @@ syn68k_addr_t binder(syn68k_addr_t, void *)
     uint32_t stub = EM_A0;
     if(syn68k_addr_t addr = bind_ot_stub(stub))
         return addr;
-    std::string id = guest_cstring(READUL(READUL(stub + 4) + 16), 63);
     if(apple_binder && !managers.count(EM_D0))
         return apple_binder;
+    // The function-set ID is inline in the client vector, as in bind_ot_stub.
+    std::string id = guest_cstring(READUL(stub + 4) + 16, 63);
     char msg[160];
     snprintf(msg, sizeof msg, "Shared Library Manager: function set \"%s\" needs Apple's ASLM",
              id.c_str());

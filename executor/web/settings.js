@@ -28,6 +28,8 @@
 
 const Settings = (() => {
     const params = new URLSearchParams(location.search);
+    const local = params.get('local') === '1';
+    const localKey = 'executor-local-settings-v1';
     // ?param -> setting, and how to read it.
     const OVERRIDES = {
         size: ['machine.screen', String], scale: ['display.scale', Number], ppc: ['machine.ppc', () => true],
@@ -195,14 +197,25 @@ const Settings = (() => {
             console.error(`[web] settings.schema.json: ${e.message}`);
             schema = { type: 'object', properties: {}, 'x-version': 2 };
         }
-        try {
-            const res = await fetch('api/settings', { cache: 'no-store' });
-            if (res.ok && (res.headers.get('Content-Type') || '').includes('json')) {
-                fromServer(await res.json());
-                where = 'server';
+        if (local) {
+            where = 'browser';
+            try {
+                doc = fill(JSON.parse(localStorage.getItem(localKey) || '{}'));
+                check(doc);
+            } catch {
+                doc = defaults();
             }
-        } catch { }
-        if (where !== 'server') {
+            doc.version = schema['x-version'];
+        } else {
+            try {
+                const res = await fetch('api/settings', { cache: 'no-store' });
+                if (res.ok && (res.headers.get('Content-Type') || '').includes('json')) {
+                    fromServer(await res.json());
+                    where = 'server';
+                }
+            } catch { }
+        }
+        if (where === 'none') {
             doc = defaults();
             doc.version = schema['x-version'];
             scopes = ['page'];
@@ -222,7 +235,9 @@ const Settings = (() => {
                 throw new FieldError(v.path || '', v.error || `the server: ${res.status}`);
             fromServer(v);
         } else {
-            doc = next;             // for this visit
+            if (local)
+                localStorage.setItem(localKey, JSON.stringify(next));
+            doc = next;
         }
         const changed = [];
         for (const [cat, n] of Object.entries(schema.properties))
@@ -450,7 +465,7 @@ const Settings = (() => {
             current = cats.length ? cats[0][0] : null;
         dialog.querySelector('.settings-where').textContent = where === 'server'
             ? (serverFile ? `kept in ${serverFile}` : 'kept on the server')
-            : 'not kept: no server';
+            : local ? 'kept in this browser' : 'not kept: no server';
         const nav = dialog.querySelector('nav');
         nav.replaceChildren(...cats.map(([c, n]) => {
             const b = button(n.title, c === current ? 'active' : '', () => {
@@ -845,10 +860,12 @@ const Settings = (() => {
     // choices and labels): an Auto box, then the choices (or a number),
     // disabled while it is ticked, showing what Auto picks.
     const draftSystem = () => (draft && draft.machine && draft.machine.system) || '';
+    // Older saved settings may request 3× or 4×.
+    const displayScale = (value) => (value || window.devicePixelRatio || 1) >= 1.5 ? 2 : 1;
     const AUTO_PICKS = {
         'machine.ram_mb': () => (draftSystem() ? 128 : 32),
         'machine.depth': () => (/(^|\D)(8|9)\.\d/.test(draftSystem()) ? 32 : 8),
-        'display.scale': () => Math.min(4, Math.max(1, Math.round(window.devicePixelRatio || 1))),
+        'display.scale': () => displayScale(0),
         'network.secure_cookies': () => location.protocol === 'https:',
     };
     let autoRefresh = [];               // the shown picks, after a change (the System's)
@@ -885,7 +902,8 @@ const Settings = (() => {
                     el.value = JSON.stringify(v);
                     el.options[el.selectedIndex].textContent = `${label(v)} (Auto)`;
                 } else {
-                    const v = at(draft, path);
+                    const saved = at(draft, path);
+                    const v = path === 'display.scale' ? displayScale(saved) : saved;
                     fill(v);
                     el.value = JSON.stringify(v);
                 }
@@ -1027,7 +1045,7 @@ const Settings = (() => {
         addToBar();
 
     const api = {
-        ready, get, set, on, open, started, restart: null, FieldError,
+        ready, get, set, on, open, displayScale, started, restart: null, FieldError,
         provide(name, fn) { providers[name] = fn; },
         choicesChanged,
         get where() { return where; },

@@ -147,8 +147,10 @@ else
     head -20 "$WORK/ottest-68k.log"
     failed "OTTest.c for 68k"
 fi
+# Read the full symbol list. With pipefail, grep -q can close the pipe
+# after finding OTBind and make nm fail with SIGPIPE on a large archive.
 if "$(dirname "$GCC")/m68k-apple-macos-nm" "$WORK/out/lib68k/libOpenTransportApp.a" 2>/dev/null \
-        | grep -qi " T OTBind$"; then
+        | grep -i " T OTBind$" >/dev/null; then
     pass "Open Transport's 68k glue library"
 else
     failed "no OTBind in lib68k/libOpenTransportApp.a"

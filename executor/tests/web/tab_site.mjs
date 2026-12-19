@@ -168,7 +168,9 @@ async function pressMenu() {
     if (menus.length < 2)
         return false;
     const m = menus[1], right = menus[2] ? menus[2].left : m.left + 60;
-    const box = [m.left, 22, Math.min(m.left + 160, 640), 100];
+    // Hotline and TattleTech have only Quit in File. Check the first
+    // row under the menu, so even that short menu fills the sample.
+    const box = [m.left, 22, Math.min(m.left + 80, 640), 36];
     const before = await sample(page, box);
     await page.mouse.move(...await at(m.left + (right - m.left) / 2, 10));
     await page.mouse.down();
@@ -195,6 +197,21 @@ async function tryApp(app) {
     if (games) {
         got.menu = menus.length > 0;
     } else {
+        // A first-run agreement is a prerequisite. Cmd-. would quit
+        // MacBench and the next press would test the Finder's menu.
+        const dialog = (await request(page, 'windows', 'items') || []).find((w) => w.visible);
+        if (dialog?.kind === DIALOG_KIND) {
+            const buttons = (dialog.items || []).filter((i) => i.type === 4);
+            if (buttons.some((i) => i.title === 'Agree') && buttons.some((i) => i.title === 'Quit'))
+                return { ...got, blocked: true, why: 'first-run agreement (Agree / Quit)' };
+            // BBEdit Lite's survey ignores Cmd-. Never activate Do It (mail).
+            const cancel = buttons.find((i) => i.title === 'Cancel');
+            if (cancel && buttons.some((i) => i.title === 'Do It')) {
+                const [top, left, bottom, right] = cancel.rect;
+                await page.mouse.click(...await at((left + right) / 2, (top + bottom) / 2), { delay: 150 });
+                await page.waitForTimeout(1500);
+            }
+        }
         // A modal dialog at launch (Standard File, a splash) leaves the
         // menus disabled: Cmd-. cancels it, then the menu again.
         got.menu = await pressMenu();
@@ -231,7 +248,7 @@ async function tryApp(app) {
                                         got.alert && `alert "${got.alert}"`].filter(Boolean).join(', ') };
 }
 
-let finderScreen = null, unexpected = 0;
+let finderScreen = null, unexpected = 0, blocked = 0;
 const table = [];
 try {
     await openTab();
@@ -262,8 +279,9 @@ try {
             const t0 = Date.now();
             const r = await tryApp(app).catch((e) => ({ ok: false, why: e.message }));
             const ok = !!r.ok;
-            const mark = ok ? (expect === 'fail' ? 'XPASS' : 'PASS') : (expect === 'pass' ? 'FAIL' : 'XFAIL');
+            const mark = r.blocked ? 'BLOCKED' : ok ? (expect === 'fail' ? 'XPASS' : 'PASS') : (expect === 'pass' ? 'FAIL' : 'XFAIL');
             unexpected += mark === 'FAIL';
+            blocked += mark === 'BLOCKED';
             const line = `${mark} ${system} ${app.name}${r.why ? `: ${r.why}` : ''} (scoreboard: ${v || 'no row'})`;
             console.log(line);
             table.push({ system, disk: diskName, app: app.name, source: app.source, source_app: app.source_app,
@@ -279,5 +297,5 @@ try {
 }
 if (process.env.SITE_RESULTS)
     fs.appendFileSync(process.env.SITE_RESULTS, table.map((r) => JSON.stringify(r) + '\n').join(''));
-console.log(unexpected ? `${unexpected} application(s) the scoreboard says run failed` : 'as the scoreboard says (or better)');
+console.log(`${unexpected} unexpected failure(s), ${blocked} blocked by setup`);
 process.exit(unexpected || process.exitCode ? 1 : 0);

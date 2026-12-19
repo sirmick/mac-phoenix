@@ -930,7 +930,8 @@
 - function:
     name: DrawMenuBarMessage
     comment: |
-      MenuDispatch -5 on 7.5.5 (name is a guess).  Calls the MBDF with
+      MenuDispatch -5 on 7.5.5 (Apple's name, from PrivateInterfaceLib's
+      glue in the G3 ROM: DrawMBARString, below).  Calls the MBDF with
       message 15 (param1 = just << 8 | font byte, param2 = msg): the bar
       is cleared and msg drawn across it in bold.  Sets $B20 bit 6 so the
       next MenuSelect/MenuKey redraws the titles first.  Finder uses it.
@@ -944,6 +945,24 @@
         type: int16_t
     dispatcher: MenuDispatch
     selector: 0x08FB
+    executor: C_
+
+# ####
+
+# PrivateInterfaceLib's name for MenuDispatch $08FB (DrawMenuBarMessage):
+# its glue in the G3 ROM (procInfo $2BA8). 9.0.4's QuickTime Settings panel
+# calls it.
+- function:
+    name: DrawMBARString
+    return: OSErr
+    args:
+      - name: msg
+        type: ConstStringPtr
+      - name: font
+        type: int16_t
+      - name: just
+        type: int16_t
+    library: PrivateInterfaceLib
     executor: C_
 
 # ####
@@ -1388,6 +1407,8 @@
         type: SInt16
       - name: inModifiers
         type: UInt8
+    dispatcher: MenuDispatch
+    selector: 0x0404
     library: AppearanceLib
     executor: C_
 
@@ -1403,6 +1424,8 @@
         type: SInt16
       - name: outModifiers
         type: UInt8*
+    dispatcher: MenuDispatch
+    selector: 0x0505
     library: AppearanceLib
     executor: C_
 

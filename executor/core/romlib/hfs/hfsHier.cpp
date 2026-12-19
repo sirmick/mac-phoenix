@@ -245,6 +245,21 @@ static OSErr parentchild(HVCB *vcbp, catkey *parentcatp,
     return err;
 }
 
+// A dirty fork writes its length and extents back by parent ID and name.
+// ClarisWorks exchanges files across folders before closing either one.
+// Follow the file ID so both forks and all access paths move together.
+static void move_open_forks(HVCB *volume, LONGINT file, LONGINT parent)
+{
+    auto *base = (char *)LM(FCBSPtr);
+    auto *end = base + *(GUEST<uint16_t> *)base;
+    for(auto *p = base + sizeof(INTEGER); p < end; p += LM(FSFCBLen))
+    {
+        auto *fcb = (filecontrolblock *)p;
+        if(fcb->fcbFlNum == file && fcb->fcbVPtr == volume)
+            fcb->fcbDirID = parent;
+    }
+}
+
 OSErr Executor::hfsPBCatMove(CMovePBPtr pb, Boolean async)
 {
     OSErr err, err1;
@@ -317,6 +332,9 @@ OSErr Executor::hfsPBCatMove(CMovePBPtr pb, Boolean async)
                         {
                             srcbtparam.leafindex = -1;
                             err = ROMlib_filedelete(&srcbtparam, regular);
+                            if(err == noErr)
+                                move_open_forks(srcbtparam.vcbp, srcfrec.filFlNum,
+                                                dstbtparam.tofind.catk.ckrParID);
                         }
                     }
                 }

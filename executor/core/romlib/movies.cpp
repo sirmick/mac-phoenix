@@ -2404,6 +2404,20 @@ void Executor::C_GetMovieBox(Movie movie, Rect *boxp)
     *boxp = m->box();
 }
 
+void Executor::C_GetMovieNaturalBoundsRect(Movie theMovie, Rect *naturalBounds)
+{
+    MovieS *m = movie_of(theMovie);
+    if(!naturalBounds)
+        return;
+    if(!m)
+    {
+        memset(naturalBounds, 0, sizeof *naturalBounds);
+        return;
+    }
+    *naturalBounds = m->natural_box();
+    set_error(noErr);
+}
+
 void Executor::C_SetMovieBox(Movie movie, const Rect *boxp)
 {
     MovieS *m = movie_of(movie);
@@ -2621,6 +2635,18 @@ TimeBase Executor::C_GetMovieTimeBase(Movie theMovie)
     return m ? (TimeBase)m->tb.guest : nullptr;
 }
 
+/* A movie's time base slaved to another: not modelled; nil (Glider PRO
+   1.1.2's call, its movies on their own clock) is what they have. */
+void Executor::C_SetMovieMasterTimeBase(Movie theMovie, TimeBase tb, const TimeRecord *slaveZero)
+{
+    MovieS *m = movie_of(theMovie);
+    if(!m)
+        return;
+    if(tb && tb != (TimeBase)m->tb.guest)
+        warning_unimplemented("SetMovieMasterTimeBase: a master time base (not modelled)");
+    set_error(noErr);
+}
+
 TimeScale Executor::C_GetMovieTimeScale(Movie theMovie)
 {
     MovieS *m = movie_of(theMovie);
@@ -2652,6 +2678,240 @@ TimeValue Executor::C_GetMovieDuration(Movie theMovie)
 {
     MovieS *m = movie_of(theMovie);
     return m ? m->duration : 0;
+}
+
+OSErr Executor::C_QTMovieNeedsTimeTable(Movie theMovie, Boolean *needsTimeTable)
+{
+    if(!movie_of(theMovie))
+        return set_error(invalidMovie);
+    if(needsTimeTable)
+        *needsTimeTable = false;
+    return set_error(noErr);
+}
+
+OSErr Executor::C_GetMaxLoadedTimeInMovie(Movie theMovie, GUEST<TimeValue> *time)
+{
+    MovieS *m = movie_of(theMovie);
+    if(!m)
+        return set_error(invalidMovie);
+    if(time)
+        *time = m->duration;
+    return set_error(noErr);
+}
+
+void Executor::C_SetMovieProgressProc(Movie theMovie, ProcPtr p, LONGINT refcon)
+{
+    (void)p;
+    (void)refcon;
+    set_error(movie_of(theMovie) ? noErr : invalidMovie);
+}
+
+/* --- QuickTime atom containers (read calls) -------------------------------- */
+
+/* A handle: a 12-byte header, then the root atom ('sean', ID 1). Each
+   atom: size (4), type (4), ID (4), 2 reserved, child count (2), 4
+   reserved, then its children (end to end, to its size) or its data. A
+   QTAtom is an atom's byte offset in the handle; parent 0
+   (kParentAtomIsContainer) is the root. As the G3's 9.0.4 (difftest qt4):
+   none sets GetMoviesError; a find that finds nothing answers 0;
+   anything but a leaf, a bad offset too, is notLeafAtomErr, the size 0. */
+namespace
+{
+enum
+{
+    atomHeader = 20,
+    rootAtom = 12,
+    notLeafAtomErr = -2102,
+    invalidAtomContainerErr = -2107,
+};
+
+/* The empty container, byte for byte the G3's (QuickTime 4). */
+const uint8_t empty_atom_container[32] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0x14, 's', 'e', 'a', 'n', 0, 0, 0, 1,
+    0, 0, 0, 0, 0, 0, 0, 0,
+};
+
+Handle new_atom_container()
+{
+    Handle h = NewHandle(sizeof empty_atom_container);
+    if(h)
+        memcpy(*h, empty_atom_container, sizeof empty_atom_container);
+    return h;
+}
+
+uint32_t atom_u32(Handle c, int32_t off)
+{
+    const uint8_t *p = (const uint8_t *)(Ptr)*c + off;
+    return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3];
+}
+
+uint16_t atom_u16(Handle c, int32_t off)
+{
+    const uint8_t *p = (const uint8_t *)(Ptr)*c + off;
+    return p[0] << 8 | p[1];
+}
+
+/* an atom at off, whole inside the container */
+bool atom_ok(Handle c, int32_t off)
+{
+    if(!c || !*c || off < rootAtom)
+        return false;
+    int32_t size = GetHandleSize(c);
+    if(off + atomHeader > size)
+        return false;
+    uint32_t n = atom_u32(c, off);
+    return n >= atomHeader && off + (int64_t)n <= size;
+}
+
+/* a parent's children, in order; false if the parent isn't an atom */
+bool atom_children(Handle c, int32_t parent, std::vector<int32_t> *out)
+{
+    if(!parent)
+        parent = rootAtom;
+    if(!atom_ok(c, parent))
+        return false;
+    int32_t end = parent + atom_u32(c, parent);
+    int n = atom_u16(c, parent + 14);
+    int32_t at = parent + atomHeader;
+    for(int i = 0; i < n && at + atomHeader <= end; i++)
+    {
+        if(!atom_ok(c, at) || at + (int32_t)atom_u32(c, at) > end)
+            break;
+        out->push_back(at);
+        at += atom_u32(c, at);
+    }
+    return true;
+}
+}
+
+OSErr Executor::C_QTNewAtomContainer(GUEST<Handle> *atomData)
+{
+    if(!atomData)
+        return paramErr;
+    Handle h = new_atom_container();
+    if(!h)
+        return MemError();
+    *atomData = h;
+    return noErr;
+}
+
+OSErr Executor::C_QTDisposeAtomContainer(Handle atomData)
+{
+    if(!atomData)
+        return invalidAtomContainerErr;
+    DisposeHandle(atomData);
+    return noErr;
+}
+
+OSType Executor::C_QTGetNextChildType(Handle container, LONGINT parentAtom, OSType currentChildType)
+{
+    std::vector<int32_t> kids;
+    if(!atom_children(container, parentAtom, &kids))
+        return 0;
+    std::vector<OSType> types;
+    for(int32_t k : kids)
+    {
+        OSType t = atom_u32(container, k + 4);
+        if(std::find(types.begin(), types.end(), t) == types.end())
+            types.push_back(t);
+    }
+    if(!currentChildType)
+        return types.empty() ? 0 : types[0];
+    auto it = std::find(types.begin(), types.end(), currentChildType);
+    return it == types.end() || it + 1 == types.end() ? 0 : *(it + 1);
+}
+
+INTEGER Executor::C_QTCountChildrenOfType(Handle container, LONGINT parentAtom, OSType childType)
+{
+    std::vector<int32_t> kids;
+    if(!atom_children(container, parentAtom, &kids))
+        return 0;
+    int n = 0;
+    for(int32_t k : kids)
+        if(!childType || atom_u32(container, k + 4) == childType)
+            n++;
+    return n;
+}
+
+LONGINT Executor::C_QTFindChildByIndex(Handle container, LONGINT parentAtom, OSType atomType,
+                                       INTEGER index, GUEST<LONGINT> *id)
+{
+    std::vector<int32_t> kids;
+    if(!atom_children(container, parentAtom, &kids))
+        return 0;
+    int n = 0;
+    for(int32_t k : kids)
+        if(!atomType || atom_u32(container, k + 4) == atomType)
+            if(++n == index)
+            {
+                if(id)
+                    *id = atom_u32(container, k + 8);
+                return k;
+            }
+    return 0;
+}
+
+LONGINT Executor::C_QTFindChildByID(Handle container, LONGINT parentAtom, OSType atomType, LONGINT id,
+                                    GUEST<INTEGER> *index)
+{
+    std::vector<int32_t> kids;
+    if(!atom_children(container, parentAtom, &kids))
+        return 0;
+    int n = 0;
+    for(int32_t k : kids)
+        if(atom_u32(container, k + 4) == atomType)
+        {
+            n++;
+            if((LONGINT)atom_u32(container, k + 8) == id)
+            {
+                if(index)
+                    *index = n;
+                return k;
+            }
+        }
+    return 0;
+}
+
+OSErr Executor::C_QTGetAtomDataPtr(Handle container, LONGINT atom, GUEST<LONGINT> *dataSize,
+                                   GUEST<Ptr> *atomData)
+{
+    if(!atom_ok(container, atom) || atom_u16(container, atom + 14))
+    {
+        if(dataSize)
+            *dataSize = 0;
+        return notLeafAtomErr;
+    }
+    if(dataSize)
+        *dataSize = atom_u32(container, atom) - atomHeader;
+    if(atomData)
+        *atomData = (Ptr)*container + atom + atomHeader;
+    return noErr;
+}
+
+OSErr Executor::C_QTCopyAtomDataToPtr(Handle container, LONGINT atom, Boolean sizeOrLessOK, LONGINT size,
+                                      Ptr returnedData, GUEST<LONGINT> *sizeCopied)
+{
+    if(sizeCopied)
+        *sizeCopied = 0;
+    if(!atom_ok(container, atom) || atom_u16(container, atom + 14))
+        return notLeafAtomErr;
+    int32_t have = atom_u32(container, atom) - atomHeader;
+    if(have > size || (have < size && !sizeOrLessOK))
+        return paramErr;
+    if(returnedData && have)
+        memcpy(returnedData, (Ptr)*container + atom + atomHeader, have);
+    if(sizeCopied)
+        *sizeCopied = have;
+    return noErr;
+}
+
+/* QuickTime 3: a preference as a new atom container; a fresh 9.0.4 on the
+   G3 answers an empty one whatever the type. */
+OSErr Executor::C_GetQuickTimePreference(OSType preferenceType, GUEST<Handle> *preferenceAtom)
+{
+    (void)preferenceType;
+    return C_QTNewAtomContainer(preferenceAtom);
 }
 
 Fixed Executor::C_GetMovieRate(Movie theMovie)
@@ -3722,6 +3982,32 @@ OSErr Executor::C_GetUserData(UserData theUserData, Handle data, OSType udType, 
     return set_error(noErr);
 }
 
+/* Glider PRO 1.1.2 imports these (weak: nil before, and called) */
+OSErr Executor::C_AddUserData(UserData theUserData, Handle data, OSType udType)
+{
+    UserDataS *u = lookup(reg.userdatas, theUserData);
+    if(!u || !data)
+        return set_error(paramErr);
+    const uint8_t *p = (const uint8_t *)*data;
+    u->items.push_back({ (uint32_t)udType, Bytes(p, p + GetHandleSize(data)) });
+    return set_error(noErr);
+}
+
+OSErr Executor::C_RemoveUserData(UserData theUserData, OSType udType, LONGINT index)
+{
+    UserDataS *u = lookup(reg.userdatas, theUserData);
+    if(!u)
+        return set_error(paramErr);
+    LONGINT k = 0;
+    for(auto it = u->items.begin(); it != u->items.end(); ++it)
+        if(it->type == (uint32_t)udType && ++k == index)
+        {
+            u->items.erase(it);
+            return set_error(noErr);
+        }
+    return set_error(userDataItemNotFound);
+}
+
 /* an item's data into a buffer of size bytes, which must hold it
    (HyperCard's Movie XCMD reads its settings so) */
 OSErr Executor::C_GetUserDataItem(UserData theUserData, void *data, LONGINT size, OSType udType, LONGINT index)
@@ -4580,7 +4866,6 @@ const MovieSelector movie_selectors[] = {
     { 0x0197, 18, 2, "GetMediaDataRef" },
     { 0x0198, 16, 2, "AddMediaDataRef" },
     { 0x0199, 8, 2, "GetMediaDataRefCount" },
-    { 0x019A, 12, 0, "SetMovieProgressProc" },
     { 0x019B, 30, 0, "FlattenMovie" },
     { 0x019C, 22, 4, "FlattenMovieData" },
     { 0x019E, 18, 0, "GetMediaDataHandlerDescription" },
@@ -4628,27 +4913,18 @@ const MovieSelector movie_selectors[] = {
     { 0x0207, 28, 2, "MovieSearchText" },
     { 0x0208, 16, 4, "GetMovieIndTrackType" },
     { 0x0209, 12, 0, "ShowMovieInformation" },
-    { 0x020C, 4, 2, "QTNewAtomContainer" },
-    { 0x020D, 4, 2, "QTDisposeAtomContainer" },
-    { 0x020E, 12, 4, "QTGetNextChildType" },
-    { 0x020F, 12, 2, "QTCountChildrenOfType" },
-    { 0x0210, 18, 4, "QTFindChildByIndex" },
     { 0x0211, 16, 2, "QTSetAtomData" },
     { 0x0212, 12, 2, "QTCopyAtomDataToHandle" },
-    { 0x0213, 22, 2, "QTCopyAtomDataToPtr" },
     { 0x0214, 12, 2, "QTCopyAtom" },
     { 0x0215, 4, 2, "QTLockContainer" },
-    { 0x0216, 16, 2, "QTGetAtomDataPtr" },
     { 0x0217, 4, 2, "QTUnlockContainer" },
     { 0x0218, 30, 2, "QTInsertChild" },
     { 0x0219, 12, 2, "QTInsertChildren" },
     { 0x021A, 8, 2, "QTRemoveAtom" },
     { 0x021B, 8, 2, "QTRemoveChildren" },
     { 0x021C, 16, 2, "QTReplaceAtom" },
-    { 0x021D, 20, 4, "QTFindChildByID" },
     { 0x0220, 18, 2, "NewMovieFromDataRef" },
     { 0x022A, 8, 2, "InvalidateMovieRegion" },
-    { 0x022C, 8, 0, "GetMovieNaturalBoundsRect" },
     { 0x022E, 8, 2, "SetMediaPropertyAtom" },
     { 0x022F, 8, 2, "GetMediaPropertyAtom" },
     { 0x0231, 12, 2, "QTSetAtomID" },
@@ -4691,9 +4967,7 @@ const MovieSelector movie_selectors[] = {
     { 0x02B5, 12, 2, "QTUnregisterAccessKey" },
     { 0x02BE, 28, 2, "MakeTrackTimeTable" },
     { 0x02BF, 28, 2, "MakeMediaTimeTable" },
-    { 0x02C0, 8, 2, "GetMaxLoadedTimeInMovie" },
     { 0x02C2, 12, 2, "SetSpriteWorldFlags" },
-    { 0x02C3, 8, 2, "QTMovieNeedsTimeTable" },
     { 0x02C6, 16, 2, "QTGetDataRefMaxFileOffset" },
     { 0x02C7, 16, 2, "GetMovieImporterForDataRef" },
     { 0x02C9, 16, 2, "QTGetEffectsList" },
@@ -4706,7 +4980,6 @@ const MovieSelector movie_selectors[] = {
     { 0x02D0, 12, 2, "GetSoundDescriptionExtension" },
     { 0x02D1, 8, 2, "RemoveSoundDescriptionExtension" },
     { 0x02D2, 8, 2, "QTGetEffectSpeed" },
-    { 0x02D4, 8, 2, "GetQuickTimePreference" },
     { 0x02D5, 8, 2, "SetQuickTimePreference" },
     { 0x02D9, 12, 2, "SetSpriteWorldGraphicsMode" },
     { 0x02DA, 8, 0, "CheckQuickTimeRegistration" },
@@ -4756,6 +5029,70 @@ bool Executor::ROMlib_movies_unknown_selector(uint32_t sel, uint32_t *arg_bytes,
             set_error(paramErr);
             return true;
         }
+    return false;
+}
+
+/* Private selectors 9.0.4's QuickTime 4 applications call, their shapes
+   from the call sites and their answers measured on the G3's 9.0.4
+   (tests/guest/difftest/qtpriv.c). */
+bool Executor::ROMlib_movies_private_selector(uint32_t sel, uint32_t args, uint32_t *arg_bytes,
+                                              uint32_t *result_bytes, int32_t *result)
+{
+    switch(sel & 0xFFFF)
+    {
+        case 0x02E2:
+            /* PictureViewer's and QuickTime Player's after
+               CheckQuickTimeRegistration, a Boolean: false on the G3 (no
+               QuickTime Pro key) */
+            *arg_bytes = 0;
+            *result_bytes = 2;
+            *result = 0;
+            return true;
+        case 0x0018:
+        {
+            /* (refNum, FSSpec *): the file of a resource file's refNum
+               (QuickTime Settings opens itself again with it); rfNumErr
+               for 0 or a refNum no file has */
+            *arg_bytes = 6;
+            *result_bytes = 2;
+            uint32_t out = READUL(args);
+            INTEGER rn = (int16_t)READUW(args + 4);
+            FSSpec spec;
+            if(!rn || !out || !spec_of_refnum(rn, &spec))
+                *result = rfNumErr;
+            else
+            {
+                memcpy(SYN68K_TO_US(out), &spec, sizeof spec);
+                *result = noErr;
+            }
+            return true;
+        }
+        case 0x00D1:
+        {
+            /* (INTEGER *): QuickTime's own resource file opened, the
+               current resource file then, and its refNum (a new one each
+               call on the G3); here the QuickTime™ file whose components
+               Executor registered */
+            *arg_bytes = 4;
+            *result_bytes = 2;
+            uint32_t out = READUL(args);
+            INTEGER vref;
+            LONGINT dirid;
+            Str63 name;
+            INTEGER rn = -1;
+            if(ROMlib_quicktime_file(&vref, &dirid, name))
+                rn = HOpenResFile(vref, dirid, name, fsRdPerm);
+            if(rn == -1)
+                *result = fnfErr; /* not measured: the G3 always has one */
+            else
+            {
+                if(out)
+                    WRITEUW(out, (uint16_t)rn);
+                *result = noErr;
+            }
+            return true;
+        }
+    }
     return false;
 }
 

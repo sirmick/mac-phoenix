@@ -59,6 +59,20 @@ TEST(Windows, TrackControlOutsideIsNoPart)
 }
 
 #ifdef EXECUTOR
+TEST(Windows, ClosingWindowDisposesControls)
+{
+    Rect r = { 50, 50, 180, 300 };
+    WindowPtr w = NewWindow(nullptr, &r, PSTR("Test"), false, 0,
+                            (WindowPtr)-1, false, 0);
+    ASSERT_NE(nullptr, w);
+    AuxCtlHandle before = LM(AuxCtlHead);
+    Rect button = { 10, 10, 32, 80 };
+    ASSERT_NE(nullptr, NewControl(w, &button, PSTR("OK"), true, 0, 0, 1, 0, 0));
+    EXPECT_NE(before, (AuxCtlHandle)LM(AuxCtlHead));
+    DisposeWindow(w);
+    EXPECT_EQ(before, (AuxCtlHandle)LM(AuxCtlHead));
+}
+
 /* The scroll bar's thumbCntl: the mouse, held where the thumb was taken,
    goes as far as puts the thumb against either arrow and no further (a
    Finder window's bar, 7.6.1 Quadra: thumb x 26..42 at the left, its

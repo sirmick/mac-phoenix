@@ -6,6 +6,7 @@
 #include <ToolboxEvent.h>
 #include <OSEvent.h>
 #include <ResourceMgr.h>
+#include <ScriptMgr.h>
 #else
 #include <Events.h>
 #include <Resources.h>
@@ -148,6 +149,28 @@ TEST(Events, PostNullChar)
     EXPECT_EQ(keyDown, e.what);
     EXPECT_EQ(0, e.message);
 }
+
+#ifdef EXECUTOR
+TEST(Events, KeyboardCacheSurvivesResourceRelease)
+{
+    auto layout = ptr_from_longint<Ptr>(GetScriptManagerVariable(smKCHRCache));
+    ASSERT_NE(nullptr, layout);
+    Handle resource = GetResource('KCHR', 0);
+    ASSERT_NE(nullptr, resource);
+    LoadResource(resource);
+    ASSERT_NE(nullptr, (Ptr)*resource);
+    // A guest can unlock and move the resource between keyDown and keyUp.
+    // Check ownership explicitly so the test does not depend on heap reuse.
+    ASSERT_NE((Ptr)*resource, layout);
+    uint32_t state = 0;
+    EXPECT_EQ('s', KeyTranslate(layout, cmdKey | 1, PTR(state)));
+    ReleaseResource(resource);
+    ASSERT_EQ(noErr, ResError());
+    EXPECT_EQ(layout, ptr_from_longint<Ptr>(GetScriptManagerVariable(smKCHRCache)));
+    EXPECT_EQ('s', KeyTranslate(layout, cmdKey | 0x81, PTR(state)));
+    EXPECT_EQ('Z', KeyTranslate(layout, shiftKey | 6, PTR(state)));
+}
+#endif
 
 TEST(Events, KeyTranslate)
 {

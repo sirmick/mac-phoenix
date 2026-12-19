@@ -1,0 +1,13 @@
+{"name": "showcase",
+ "title": "Showcase",
+ "tags": ["showcase"],
+ "note": "Software its makers released free, for showing Executor off: Corel WordPerfect 3.5e (Corel made it a free download), NIH Image 1.62 (public domain, a US government work), Glider PRO 1.1.2 and Glypha III 1.0.2 (John Calhoun, who released both with their source), Marathon 1.2 (Bungie, freeware since 2005) and Hotline Connect Client 1.9.1 (a freeware client; PowerPC, the rest 68k).",
+ "label": "Showcase",
+ "place": [{"snapshot": "wordperfect-3.5e", "take": "Corel WordPerfect 3.5 Enhanced", "as": "Corel WordPerfect 3.5e ƒ"},
+           {"snapshot": "nih-image-1.62", "take": "NIH Image 1.62", "as": "NIH Image 1.62 ƒ"},
+           {"snapshot": "glider-pro-1.1.2", "to": "Glider PRO 1.1.2 ƒ",
+            "launch": ["Glider PRO™", "Utilities:Glider Edit 1.1.1"]},
+           {"snapshot": "glypha-iii-1.0.2", "to": "Glypha III 1.0.2 ƒ"},
+           {"snapshot": "marathon", "take": "Marathon", "as": "Marathon 1.2 ƒ",
+            "launch": ["Marathon:Marathon v1.2"]},
+           {"snapshot": "hotline-client-1.9.1", "take": "HotlineConnectClient-Mac", "as": "Hotline Connect Client 1.9.1 ƒ"}]}

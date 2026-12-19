@@ -30,7 +30,7 @@ Optional, each found by `cmake -B build`:
 | Executor desktop application (`executor-desktop`) | nothing more (Qt 6 Widgets is in `qt6-base-dev`) | not built | `-DEXECUTOR_DESKTOP=OFF` |
 | net-bridge (guest networking) | `cargo rustc` (rustc ≥ 1.75) | `--network socket` unavailable | `-DBUILD_NET_BRIDGE=OFF` |
 | MacBrowser host side (experimental) | `qt6-webengine-dev` | `--browser` ignored | off by default; `-DBUILD_BROWSER=ON` |
-| Tests, provisioning | `hfsutils python3`, plus `unar` for `populate_disk.py` | disk-image tests skip | `-DBUILD_TESTS=OFF` |
+| Tests, provisioning | `hfsutils python3`, plus `unar` (including `lsar`) for archive containers and `populate_disk.py` | disk-image tests skip | `-DBUILD_TESTS=OFF` |
 
 Rust older than 1.75 (Ubuntu 22.04, Debian 12 without backports): install
 a current one with rustup, or build without net-bridge.
@@ -113,7 +113,7 @@ builds as programs of its own. What each needs beyond the above:
 | Desktop application `executor-desktop` | Qt 6 Widgets (part of `cmake -B build`) | [executor/frontends/desktop/README.md](../executor/frontends/desktop/README.md) |
 | HiDPI drawing (`-DEXECUTOR_SKIA=ON`) | prebuilt Skia, `tools/skia/fetch.sh` | [executor/HiDPI.md](executor/HiDPI.md) |
 | Linux AppImage | linuxdeploy (fetched into `~/storage/deps/linuxdeploy`); Docker for `--test` | `cmake --build build --target executor-desktop-appimage` |
-| WebAssembly (the tab) | emsdk in `~/emsdk`; `node` for its ctest cells, the `playwright` package for `executor.web.tab` (`-DEXECUTOR_WEB_NODE_PATH`) | `source ~/emsdk/emsdk_env.sh; emcmake cmake -B build-wasm` ([executor/DIRECTION.md](executor/DIRECTION.md), W1) |
+| WebAssembly (the tab) | emsdk in `~/emsdk`; `node` for its ctest cells, the `playwright` package for `executor.web.tab` (`-DEXECUTOR_WEB_NODE_PATH`) | `source ~/emsdk/emsdk_env.sh; emcmake cmake -B build-wasm` ([browser build](../executor/web/README.md#build-the-tab)) |
 | Server with the tab, `executor-standalone` | Go 1.24 or later, and the wasm build | `make -C executor/server WASM_BUILD=$PWD/build-wasm` ([executor/Standalone.md](executor/Standalone.md)) |
 | Windows, cross-built on Linux | `ninja-build`, `python3-venv`, `curl`, the build machine's Qt 6.8 tools (`qt6-base-dev-tools`); llvm-mingw and Qt for Windows are fetched into `~/storage/deps/windows`; Docker for the Wine smoke test | `tools/windows/build.sh` (`cmake/ExecutorWindows.cmake`; desktop README, "Packaging") |
 

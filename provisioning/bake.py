@@ -32,7 +32,10 @@ Bake fields: "kind", "os" (the base System, default 7.6.1), "machines"
 "expand_wait": seconds StuffIt Expander is given, default 5 + one per
 200 KB: an archive of thousands of small files takes longer),
 "cdroms" (media names), "media" (items put on a volume "Media":
-{"file", "take", "as", "dc42"}; "as_is": the MacBinary file itself, not opened:
+{"file", "take", "as", "dc42", "fork"}; "fork": {"type", "creator"}: each file taken is
+a bare resource fork, a Mac file copied off a CD without its Mac side (an
+application that is all resources: Glypha III's 'XtraStuf.mac' copy), made a
+file of that resource fork, that type and creator; "as_is": the MacBinary file itself, not opened:
 a self-mounting HFS+ image the guest mounts), "disks" (disk images out of media,
 attached: {"file", "take"}), "steps", "expect" (names that must be at
 the top of the result; [] : at least one item, whatever its name), "from_boot" (new items at the top of the boot
@@ -441,6 +444,22 @@ def excluded_path(rel, exclude):
                if b":" in e)
 
 
+def fork_as_resources(macbinary, fork, stamp):
+    """A media "fork" item: the MacBinary file's data fork is a bare
+    resource fork; rewritten as a file of that resource fork, empty data
+    fork, fork["type"] and fork["creator"]."""
+    with open(macbinary, "rb") as f:
+        blob = f.read()
+    dlen = struct.unpack(">I", blob[83:87])[0]
+    rsrc = blob[128:128 + dlen]
+    if len(rsrc) < 16 or struct.unpack(">I", rsrc[:4])[0] != 0x100:
+        raise RuntimeError(f"{macbinary}: not a resource fork (data offset isn't $100)")
+    name = blob[2:2 + blob[1]]
+    with open(macbinary, "wb") as f:
+        f.write(build_macbinary(name, fork["type"].encode("mac_roman"), fork["creator"].encode("mac_roman"),
+                                b"", rsrc, stamp, stamp))
+
+
 def media_items(m, work):
     """A bake's "media" entry as the items put on its Media volume."""
     if m.get("as_is"):                      # a MacBinary file put there whole, not opened
@@ -455,6 +474,11 @@ def media_items(m, work):
         for rel, local in items:
             if local:
                 to_dc42(local, rel.rsplit(b":", 1)[-1].decode("mac_roman"), stamp)
+    if m.get("fork"):
+        stamp = int(os.path.getmtime(media_path(m["file"]))) + MAC_EPOCH
+        for rel, local in items:
+            if local:
+                fork_as_resources(local, m["fork"], stamp)
     items, rename = named(items, m.get("take", ""), m.get("as"))
     if rename:
         items = [(mr(rename) + r[r.find(b":"):] if b":" in r else mr(rename), l) for r, l in items]

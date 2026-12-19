@@ -578,7 +578,6 @@ void Executor::C_CloseWindow(WindowPtr w)
 
     AuxWinHandle saveauxh;
     GUEST<AuxWinHandle> *auxhp;
-    ControlHandle c, t;
 
     if(ROMlib_layer_p(w)) /* MacPhoenix: a layer record is not in a list */
         return;
@@ -605,6 +604,12 @@ void Executor::C_CloseWindow(WindowPtr w)
         if(wptmp)
             WINDOW_NEXT_WINDOW(wptmp) = WINDOW_NEXT_WINDOW(w);
     }
+
+    // Run each control's dispose message while its port, regions and
+    // palette are still valid. Otherwise a pop-up can leave its populated
+    // MENU resource behind for the next dialog (Photoshop 4 Save → Open).
+    KillControls(w);
+    ROMlib_control8_forget_window(w);
 
     /* notify the palette manager this window has been deleted */
     pm_window_closed(w);
@@ -656,28 +661,6 @@ void Executor::C_CloseWindow(WindowPtr w)
     Cx (*(Ptr *)Cx)(((WindowPeek)w)->windowDefProc) = 0;
     DisposeHandle(((WindowPeek)w)->windowDefProc);
 #endif /* NOTAGOODIDEA */
-
-/*
- * TODO: Fix this.  Tests on the mac show that KillControls is called,
- * but just replacing the for loop causes many apps to die.  It could
- * be because some window information that DisposeControl wants is
- * destroyed already, or it could be DisposeControl or KillControl
- * makes some false assumptions.  More tests need to be written.
- */
-    ROMlib_control8_forget_window(w);
-#if 1
-    for(c = WINDOW_CONTROL_LIST(w); c;)
-    {
-        t = c;
-        c = (*c)->nextControl;
-#if 0
-	DisposeHandle((*t)->contrlDefProc);
-#endif /* 0 */
-        DisposeHandle((Handle)t);
-    }
-#else /* 0 */
-    KillControls(w);
-#endif /* 0 */
 
     if(WINDOW_PIC(w))
         KillPicture(WINDOW_PIC(w));

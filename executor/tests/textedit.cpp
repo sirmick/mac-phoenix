@@ -187,3 +187,39 @@ TEST_F(TextEditWrap, PinScrollNeverReverses)
     TEPinScroll(0, 100, te);
     EXPECT_EQ((*te)->destRect.top, 0);
 }
+
+#ifdef EXECUTOR
+TEST_F(TextEditWrap, ApplySavedStylesWithoutChangingSelection)
+{
+    Rect box = { 0, 0, 100, 300 };
+    te = TEStyleNew(&box, &box);
+    TESetText((Ptr)"abcdef", 6, te);
+    TESetSelect(0, 0, te);
+    auto scrap = (StScrpHandle)NewHandleClear(sizeof(StScrpRec) + sizeof(ScrpSTElement));
+    (*scrap)->scrpNStyles = 2;
+    auto runs = &(*scrap)->scrpStyleTab[0];
+    runs[0].scrpFont = 3;
+    runs[0].scrpFace = bold;
+    runs[0].scrpSize = 18;
+    runs[1].scrpStartChar = 2;
+    runs[1].scrpFont = 3;
+    runs[1].scrpFace = italic;
+    runs[1].scrpSize = 12;
+    TEUseStyleScrap(1, 32767, scrap, true, te);
+    DisposeHandle((Handle)scrap);
+    EXPECT_EQ(0, (*te)->selStart);
+    EXPECT_EQ(0, (*te)->selEnd);
+    TESetSelect(0, 6, te);
+    auto saved = TEGetStyleScrapHandle(te);
+    ASSERT_EQ(3, (*saved)->scrpNStyles);
+    runs = &(*saved)->scrpStyleTab[0];
+    EXPECT_EQ(0, runs[0].scrpStartChar);
+    EXPECT_EQ(1, runs[1].scrpStartChar);
+    EXPECT_EQ(bold, runs[1].scrpFace);
+    EXPECT_EQ(18, runs[1].scrpSize);
+    EXPECT_EQ(3, runs[2].scrpStartChar);
+    EXPECT_EQ(italic, runs[2].scrpFace);
+    EXPECT_EQ(12, runs[2].scrpSize);
+    DisposeHandle((Handle)saved);
+}
+#endif

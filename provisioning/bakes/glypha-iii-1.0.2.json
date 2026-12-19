@@ -1,0 +1,29 @@
+{
+ "note": "Glypha III 1.0.2 (John Calhoun, shareware; source and data released by the author under the MIT licence, 2016). The archive's copy came off a CD without its Mac side (XtraStuf.mac): the application's bare resource fork, made the application again on the host (media \"fork\": APPL, zade) and copied by the guest",
+ "kind": "copy",
+ "os": "tools-7.6.1",
+ "media": [
+  {
+   "file": "Glypha_III_1-0-2.zip",
+   "take": "XtraStuf.mac/Glypha III",
+   "fork": {
+    "type": "APPL",
+    "creator": "zade"
+   }
+  }
+ ],
+ "expect": [
+  "Glypha III"
+ ],
+ "launch": [
+  "Glypha III"
+ ],
+ "steps": [
+  {
+   "copy": {
+    "from": "{media}:Glypha III",
+    "to": "{target}:"
+   }
+  }
+ ]
+}

@@ -52,6 +52,7 @@ try {
     if (start) {
         const s = json(start);
         const want = ['browser', 'os', 'dpr', 'zoom', 'inner', 'outer', 'screen', 'canvas_css', 'canvas_device',
+                      'canvas_bitmap', 'frame', 'render_scale', 'output_scale', 'selected', 'sharpness',
                       'fit', 'mac_asked', 'mac', 'hidpi', 'cursor_px', 'fit_window', 'fullscreen', 'ua'];
         check(want.every((k) => k in s), `its fields (${want.filter((k) => !(k in s)).join(' ') || 'all'})`);
         check(s.browser.startsWith('Chrome') && s.os === 'Linux' && s.inner === '800x640' && s.mac_asked === '640x480',
@@ -61,6 +62,11 @@ try {
     check(/server \S+.*; Executor [^?]+$/.test(b || ''), `the builds: ${b}`);
     check(await page.locator('#status').getAttribute('title') === b.slice('[build] '.length), 'the status line\'s tooltip');
     check(!!line(/^\[display\] mode 0x0x0 -> 640x480x\d+ \(boot\)/), `Executor's boot mode: ${line(/\] mode/)}`);
+
+    const initial = await page.evaluate(() => displayState());
+    check(initial.mac === '640x480' && initial.selected === '640x480' &&
+          initial.frame === '640x480' && initial.canvas_bitmap === initial.frame,
+          'the first frame reports its actual dimensions even without a mode change');
 
     // The Mac's size changed by request: Executor's line, then the page's.
     await request(page, 'resize', '800x600');
@@ -78,6 +84,9 @@ try {
     const m = /-> mac (\d+),(\d+); the Mac's mouse (\d+),(\d+)/.exec(click || '');
     check(m && m[1] === m[3] && m[2] === m[4], `a click: ${click}`);
 
+    check(mac && json(mac).selected === '640x480' && json(mac).frame === '800x600',
+          'a guest resize leaves the configured selection intact');
+
     // The window resized.
     await page.setViewportSize({ width: 900, height: 700 });
     await until(() => line(/^\[display\] (\S*,)?resize/), 8000);
@@ -87,6 +96,10 @@ try {
     const overlay = await page.locator('#diag').textContent().catch(() => '');
     check(/dpr: 1/.test(overlay) && /mac: 800x600/.test(overlay) && /executor: [^?]/.test(overlay),
           `the overlay: ${JSON.stringify(overlay.slice(0, 200))}`);
+    await page.click('#diag-button');
+    check(!await page.isVisible('#diag'), 'toolbar hides the panel');
+    await page.click('#diag-button');
+    check(await page.isVisible('#diag dl'), 'toolbar restores the live measurements');
 } finally {
     await close();
 }

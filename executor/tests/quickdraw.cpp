@@ -266,6 +266,77 @@ TEST(QuickDraw, BlackPattern32)
     EXPECT_EQ(0x00000000, world.data32(1,1));
 }
 
+// patBic with a grey pattern, as menu definitions dim disabled items: the
+// pattern's 1 bits become the background colour, its 0 bits leave the
+// destination alone (WordPerfect 3.5's MDEF over black text).
+static void patBicOverBlack()
+{
+    PenNormal();
+    PaintRect(&qd.thePort->portRect);
+    PenPat(&qd.gray);
+    PenMode(patBic);
+    PaintRect(&qd.thePort->portRect);
+    PenNormal();
+}
+
+TEST(QuickDraw, PatBicGray32)
+{
+    if(!hasDeepGWorlds())
+        return;
+    OffscreenWorld world(32);
+
+    patBicOverBlack();
+    EXPECT_EQ(0x00FFFFFF, world.data32(0,0));
+    EXPECT_EQ(0x00000000, world.data32(0,1));
+    EXPECT_EQ(0x00000000, world.data32(1,0));
+    EXPECT_EQ(0x00FFFFFF, world.data32(1,1));
+}
+
+// ... over a platinum menu's grey: the 0 bits keep the grey
+TEST(QuickDraw, PatBicGrayOverPlatinum32)
+{
+    if(!hasDeepGWorlds())
+        return;
+    OffscreenWorld world(32);
+
+    RGBColor platinum = { 0xDDDD, 0xDDDD, 0xDDDD };
+    RGBForeColor(&platinum);
+    PaintRect(&world.r);
+    RGBColor black = { 0, 0, 0 }, white = { 0xFFFF, 0xFFFF, 0xFFFF };
+    RGBForeColor(&black);
+    RGBBackColor(&white);
+    PenPat(&qd.gray);
+    PenMode(patBic);
+    PaintRect(&world.r);
+    PenNormal();
+    EXPECT_EQ(0x00FFFFFF, world.data32(0,0));
+    EXPECT_EQ(0x00DDDDDD, world.data32(0,1));
+    EXPECT_EQ(0x00DDDDDD, world.data32(1,0));
+    EXPECT_EQ(0x00FFFFFF, world.data32(1,1));
+}
+
+TEST(QuickDraw, PatBicGray8)
+{
+    if(!hasDeepGWorlds())
+        return;
+    OffscreenWorld world(8);
+
+    patBicOverBlack();
+    EXPECT_EQ(0x00, world.data(0,0));
+    EXPECT_EQ(0xFF, world.data(0,1));
+    EXPECT_EQ(0xFF, world.data(1,0));
+    EXPECT_EQ(0x00, world.data(1,1));
+}
+
+TEST(QuickDraw, PatBicGray1)
+{
+    OffscreenPort port;
+
+    patBicOverBlack();
+    EXPECT_EQ(0x40, port.data(0,0) & 0xC0);
+    EXPECT_EQ(0x80, port.data(1,0) & 0xC0);
+}
+
 TEST(QuickDraw, CopyBit8)
 {
     if(!hasDeepGWorlds())
@@ -330,6 +401,100 @@ TEST(QuickDraw, CopyBit32)
     EXPECT_EQ(2, world2.data(0,7));
     EXPECT_EQ(3, world2.data(1,3));
     EXPECT_EQ(255, world2.data(1,7));
+}
+
+/* An old-style port current (black on white) colourises nothing: an
+   8-bit copy keeps its pixels. Glider PRO 1.1.2 copies its high-score
+   title with its 1-bit mask port current; black came out as pixel 1. */
+TEST(QuickDraw, CopyBit8OldPortCurrent)
+{
+    if(!hasDeepGWorlds())
+        return;
+    OffscreenWorld world1(8);
+
+    world1.data(0,0) = 2;
+    world1.data(0,1) = 255;
+    world1.data(1,0) = 0;
+    world1.data(1,1) = 35;
+    OffscreenWorld world2(8);
+    EraseRect(&world2.r);
+
+    OffscreenPort old;
+    CopyBits(
+        &GrafPtr(world1.world)->portBits,
+        &GrafPtr(world2.world)->portBits,
+        &world1.r, &world2.r, srcCopy, nullptr);
+
+    EXPECT_EQ(2, world2.data(0,0));
+    EXPECT_EQ(255, world2.data(0,1));
+    EXPECT_EQ(0, world2.data(1,0));
+    EXPECT_EQ(35, world2.data(1,1));
+}
+
+// Canvas 5 shrinks a 32-bit GWorld for its palette on a 256-colour Mac.
+// The source already has the format used for averaging. Read its actual
+// row stride and bounds, including a source rectangle offset from the left.
+TEST(QuickDraw, DitherShrink32To8)
+{
+    if(!hasDeepGWorlds())
+        return;
+    OffscreenWorld src(32);
+    for(int i = 0; i < 8; ++i)
+    {
+        src.data(0, i) = 255;
+        src.data(1, i) = i < 4 ? 255 : 0;
+    }
+    OffscreenWorld dst(8);
+    Rect from, to;
+    SetRect(&from, 1, 0, 2, 2);
+    SetRect(&to, 0, 0, 1, 1);
+    CopyBits(&GrafPtr(src.world)->portBits, &GrafPtr(dst.world)->portBits,
+             &from, &to, ditherCopy, nullptr);
+    RGBColor pixel;
+    GetCPixel(0, 0, &pixel);
+    EXPECT_NEAR(0x8080, pixel.red, 0x1111);
+    EXPECT_NEAR(0x8080, pixel.green, 0x1111);
+    EXPECT_NEAR(0x8080, pixel.blue, 0x1111);
+}
+
+/* A source table's colours changed without a new seed are its colours at
+   the next copy: WordPerfect 3.5 plots a disabled tool's 'cicn' twice,
+   its colours white, then grey. */
+TEST(QuickDraw, CopyBit8SourceColorsChanged)
+{
+    if(!hasDeepGWorlds())
+        return;
+    GUEST<CGrafPtr> savedPort;
+    GUEST<GDHandle> savedGDevice;
+    GetGWorld(&savedPort, &savedGDevice);
+
+    CTabHandle ct = GetCTable(8);
+    ASSERT_TRUE(ct != nullptr);
+    (*ct)->ctSeed = GetCTSeed();
+    (*ct)->ctTable[1].rgb.red = (*ct)->ctTable[1].rgb.green = (*ct)->ctTable[1].rgb.blue = 0;
+    Rect r;
+    SetRect(&r, 0, 0, 2, 2);
+    GWorldPtr src = nullptr;
+    ASSERT_EQ(noErr, NewGWorld(PTR(src), 8, &r, ct, nullptr, 0));
+    LockPixels(src->portPixMap);
+    Ptr base = (*src->portPixMap)->baseAddr;
+    uint8_t *bits = (uint8_t *)base;
+    bits[0] = 1;
+
+    OffscreenWorld dst(8);
+    EraseRect(&dst.r);
+    CopyBits(&GrafPtr(src)->portBits, &GrafPtr(dst.world)->portBits,
+             &r, &dst.r, srcCopy, nullptr);
+    EXPECT_EQ(255, dst.data(0,0));
+
+    CTabHandle t = (*src->portPixMap)->pmTable;
+    (*t)->ctTable[1].rgb.red = (*t)->ctTable[1].rgb.green = (*t)->ctTable[1].rgb.blue = 0xFFFF;
+    CopyBits(&GrafPtr(src)->portBits, &GrafPtr(dst.world)->portBits,
+             &r, &dst.r, srcCopy, nullptr);
+    EXPECT_EQ(0, dst.data(0,0));
+
+    SetGWorld(savedPort, savedGDevice);
+    DisposeGWorld(src);
 }
 
 TEST(QuickDraw, CopyMask8)
@@ -739,6 +904,22 @@ TEST(QuickDraw, PaintRoundRect_TooSmall)
 }
 
 #ifdef EXECUTOR
+// Canvas disposes the current preview world before making the next icon.
+TEST(QuickDraw, DisposeCurrentGWorld)
+{
+    GUEST<CGrafPtr> port;
+    GUEST<GDHandle> device;
+    GetGWorld(&port, &device);
+    GWorldPtr gw = nullptr;
+    Rect r = { 0, 0, 32, 32 };
+    ASSERT_EQ(noErr, NewGWorld(PTR(gw), 8, &r, nullptr, nullptr, 0));
+    SetGWorld(gw, nullptr);
+    EXPECT_NE(GetMainDevice(), GetGDevice());
+    DisposeGWorld(gw);
+    EXPECT_EQ(GetMainDevice(), GetGDevice());
+    SetGWorld(port, device);
+}
+
 /* useTempMem: the pixels go where TempNewHandle puts things (8.6: outside
    the application heap; the 8.6 Finder's window offscreens filled its
    1 MB partition when they went in it). */
@@ -1336,3 +1517,82 @@ TEST(QuickDraw, PixBaseAddrOfHandlePixMap)
     DisposePixMap(pm);
 }
 #endif
+
+/* StdText scaled by numer/denom, as DrawPicture draws a picture's text in a
+   larger frame (QuickTime Player 4 draws its title's picture four times as
+   large to antialias it): the text twice as large, not nothing. */
+static int black_bits(const GrafPort &p, int height)
+{
+    int n = 0;
+    const uint8_t *b = (const uint8_t *)(Ptr)p.portBits.baseAddr;
+    for(int i = 0; i < p.portBits.rowBytes * height; i++)
+        n += __builtin_popcount(b[i]);
+    return n;
+}
+
+TEST(QuickDraw, StdTextScaled)
+{
+    OffscreenPort port(96, 48);
+    TextFont(0);
+    TextSize(12);
+    Point one = { 1, 1 }, two = { 2, 2 };
+    MoveTo(2, 14);
+    StdText(3, (Ptr) "abc", one, one);
+    int plain = black_bits(port.port, 48);
+    EXPECT_LT(0, plain);
+    EraseRect(&port.r);
+    MoveTo(2, 34);
+    StdText(3, (Ptr) "abc", two, one);
+    int scaled = black_bits(port.port, 48);
+    EXPECT_GT(scaled, plain * 2);
+}
+
+/* ... and a picture of text drawn twice as large (DrawPicture's text goes
+   through StdText with the frames' ratio). */
+TEST(QuickDraw, PictureTextScaled)
+{
+    OffscreenPort port(96, 48);
+    Rect frame;
+    SetRect(&frame, 0, 0, 40, 16);
+    PicHandle pic = OpenPicture(&frame);
+    TextFont(0);
+    TextSize(12);
+    MoveTo(2, 12);
+    DrawString((ConstStringPtr) "\003abc");
+    ClosePicture();
+    ASSERT_TRUE(pic != nullptr);
+    EraseRect(&port.r);
+    DrawPicture(pic, &frame);
+    int plain = black_bits(port.port, 48);
+    EXPECT_LT(0, plain);
+    EraseRect(&port.r);
+    Rect big;
+    SetRect(&big, 0, 0, 80, 32);
+    DrawPicture(pic, &big);
+    int scaled = black_bits(port.port, 48);
+    EXPECT_GT(scaled, plain * 2);
+    KillPicture(pic);
+}
+
+// Quadra 650, 7.6.1. Civilization II clips the first inverted rectangle
+// while drawing the competition dialog and uses the output even on false.
+TEST(QuickDraw, SectRectClearsEmptyIntersections)
+{
+    Rect bounds = {0, 0, 132, 116};
+    Rect empty[] = {{6, 6, 7, 4}, {6, 6, 7, 6}, {0, 116, 5, 120}, {4, 1, 2, 10}};
+    for(auto r : empty)
+    {
+        Rect dst = {-1, -1, -1, -1};
+        EXPECT_FALSE(SectRect(&r, &bounds, &dst));
+        EXPECT_EQ(0, dst.top);
+        EXPECT_EQ(0, dst.left);
+        EXPECT_EQ(0, dst.bottom);
+        EXPECT_EQ(0, dst.right);
+    }
+    Rect r = {-1, 6, 7, 8};
+    EXPECT_TRUE(SectRect(&bounds, &r, &r));
+    EXPECT_EQ(0, r.top);
+    EXPECT_EQ(6, r.left);
+    EXPECT_EQ(7, r.bottom);
+    EXPECT_EQ(8, r.right);
+}

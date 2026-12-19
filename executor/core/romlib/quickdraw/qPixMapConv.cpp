@@ -28,6 +28,22 @@ static depthconv_func_t conversion_func = nullptr;
 static int32_t cached_src_bpp = -1, cached_dst_bpp = -1;
 static GUEST<int32_t> cached_src_seed_x = -1, cached_dst_seed_x = -1;
 
+/* The source colours the cached table was made from. A program may change
+   a table's colours and keep its seed: WordPerfect 3.5 draws a disabled
+   tool as one 'cicn' twice, its colours first white (the shadow), then
+   grey, and the Mac draws both. */
+static std::vector<uint8_t> cached_src_colors;
+
+static bool src_colors_changed(CTabHandle table)
+{
+    const uint8_t *p = (const uint8_t *)(*table)->ctTable;
+    size_t n = sizeof(ColorSpec) * ((*table)->ctSize + 1);
+    if(cached_src_colors.size() == n && !memcmp(cached_src_colors.data(), p, n))
+        return false;
+    cached_src_colors.assign(p, p + n);
+    return true;
+}
+
 static ITabHandle target_itab;
 
 rgb_spec_t Executor::mac_16bpp_rgb_spec, Executor::mac_32bpp_rgb_spec;
@@ -217,7 +233,11 @@ void Executor::ROMlib_fg_bk(uint32_t *fg_pixel_out, uint32_t *bk_pixel_out,
     }
     else
     {
-        if(active_screen_addr_p)
+        /* MacPhoenix: an old-style port's colours in any deep destination,
+           not only the screen: black as pixel 1 colourised Glider PRO's
+           high-score title (copied with its 1-bit mask port current) into
+           its 8-bit buffer, the text white and the shadow #ffffcc */
+        if(active_screen_addr_p || rgb_spec || indirect_p)
         {
             uint32_t fg_color, bk_color;
 
@@ -392,7 +412,8 @@ void Executor::convert_pixmap(const PixMap *src, PixMap *dst,
             src_seed_x = CTAB_SEED(src->pmTable); /* big endian */
             dst_seed_x = CTAB_SEED(PIXMAP_TABLE(GD_PMAP(the_gd)));
 
-            if(src_bpp != cached_src_bpp || dst_bpp != cached_dst_bpp
+            bool colors_changed = src_colors_changed(src->pmTable);
+            if(colors_changed || src_bpp != cached_src_bpp || dst_bpp != cached_dst_bpp
                || src_seed_x != cached_src_seed_x || dst_seed_x != cached_dst_seed_x
                || conv_table)
             {
@@ -466,7 +487,8 @@ void Executor::convert_pixmap(const PixMap *src, PixMap *dst,
             dst_rgb_spec = pixmap_rgb_spec(dst);
             dst_seed_x.raw(dst_rgb_spec->seed_x);
 
-            if(src_bpp != cached_src_bpp || dst_bpp != cached_dst_bpp
+            bool colors_changed = src_colors_changed(src_table);
+            if(colors_changed || src_bpp != cached_src_bpp || dst_bpp != cached_dst_bpp
                || src_seed_x != cached_src_seed_x || dst_seed_x != cached_dst_seed_x)
             {
                 /* each pixel value's colour, from the entry with that

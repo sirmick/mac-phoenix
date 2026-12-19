@@ -124,6 +124,10 @@ try {
         document.getElementById('res-box').nextElementSibling === document.getElementById('hidpi-box')),
           'the box is in the bar, after the screen size');
     check(await canvasIs(1280, 960), 'start: the canvas is 1280x960');
+    await page.click('#diag-button');
+    const report = async () => page.locator('#diag dl').innerText();
+    check(await until(async () => (await report()).includes('Auto → 2×') &&
+          (await report()).includes('1280 × 960 · 2×'), 5000), 'display info reports automatic 2× rendering');
     await fromOutlines('start');
     await clicks('start, 2x');
     await page.locator('#bar').screenshot({ path: path.join(out, 'tab_hidpibar_bar.png') }).catch(() => {});
@@ -135,6 +139,17 @@ try {
     b = await box();
     check(!b.checked && /Now 1×/.test(b.title), `untick: the box (${b.title.split('\n')[1]})`);
     await page.waitForTimeout(1000);
+    check(await until(async () => (await report()).includes('640 × 480 · 1×'), 5000),
+          'display info follows a sharpness-only change');
+    const state = await page.evaluate(() => displayState());
+    // Off maps the 640×480 bitmap directly to 640×480 device pixels.
+    const rect = await page.locator('#screen').boundingBox();
+    const device = [rect.width, rect.height].map(n => Math.round(n * 2));
+    check(state.frame === '640x480' && state.canvas_bitmap === state.frame &&
+          state.canvas_device === device.join('x') && state.canvas_device === state.frame &&
+          state.output_scale.every(n => n === 1),
+          `display info confirms 1× output (${state.canvas_device})`);
+    await page.click('#diag-button');
     await sameAs1x('untick');
     await clicks('1x');
     await page.locator('#screen').screenshot({ path: path.join(out, 'tab_hidpibar_1x.png') });

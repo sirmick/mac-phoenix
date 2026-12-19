@@ -17,6 +17,7 @@
 #include <rsys/toolutil.h>
 #include <quickdraw/cquick.h>
 #include <quickdraw/picture.h>
+#include <quickdraw/region.h>
 #include <mman/mman.h>
 #include <quickdraw/xdata.h>
 #include <mman/tempalloc.h>
@@ -448,6 +449,26 @@ static void charextra(INTEGER extra)
 static void shrtlinefrom(SignedByte dh, SignedByte dv)
 {
     Line(dh, dv);
+}
+
+/* MacPhoenix: a rectangle (a rectangular region: the clip every picture
+   starts with is the wide-open one) mapped to the frame it is drawn in,
+   pinned to QuickDraw's coordinates: at twice the size the wide-open clip
+   wrapped round and clipped everything (QuickTime Player 4 draws its
+   title's picture four times as large; the G3 draws it). */
+static void map_rect_pinned(Rect *r, const Rect *srcr, const Rect *dstr)
+{
+    auto map = [](int n, int s0, int s1, int d0, int d1) {
+        int sd = s1 - s0, dd = d1 - d0;
+        int64_t x = sd ? ((int64_t)(n - s0) * dd * 2 / sd + 1) / 2 + d0 : d0;
+        return (INTEGER)std::clamp<int64_t>(x, -32767, 32767);
+    };
+    Rect m;
+    m.top = map(r->top, srcr->top, srcr->bottom, dstr->top, dstr->bottom);
+    m.left = map(r->left, srcr->left, srcr->right, dstr->left, dstr->right);
+    m.bottom = map(r->bottom, srcr->top, srcr->bottom, dstr->top, dstr->bottom);
+    m.right = map(r->right, srcr->left, srcr->right, dstr->left, dstr->right);
+    *r = m;
 }
 
 static void setpicclip(RgnHandle rh)
@@ -1817,6 +1838,8 @@ void Executor::C_DrawPicture(PicHandle pic, const Rect *destrp)
                         {
                             if((ac & 0xF) == PLY)
                                 MapPoly((PolyHandle)hand, &srcpicframe, destrp);
+                            else if(RGN_SMALL_P((RgnHandle)hand))
+                                map_rect_pinned(&(*(RgnHandle)hand)->rgnBBox, &srcpicframe, destrp);
                             else
                                 MapRgn((RgnHandle)hand, &srcpicframe, destrp);
                         }

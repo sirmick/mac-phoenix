@@ -14,6 +14,9 @@ reference and differential oracle.
 Longer direction (MAME cores with translated addressing, minicoro
 processes, wasm, A/UX user-mode kernel): [DIRECTION.md](DIRECTION.md).
 
+The [storage roadmap](Storage.md) starts with direct System volume selection
+and covers browser-local and Go-backed persistence.
+
 ## The product's milestones
 
 The project plan (`.wash/plan.toml`) records these. They are not the

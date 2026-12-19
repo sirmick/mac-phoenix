@@ -6,16 +6,119 @@ Transport glue included) inside a headless Executor session, so 68k Mac
 code builds from the host's command line. Guest test programs (MPW tools
 that drive a Toolbox subsystem and print what they find) are built this way.
 
-```bash
-tools/mpw/mpw setup                  # once: provisioning/build.py mpw tests-7.5.5 (snapshots; MPW from E.T.O. #22;
-                                     #   --toast CD: the disk straight from the CD)
-tools/mpw/mpw build tests/guest/ot   # mirror, build.mpw, products as MacBinary
-tools/mpw/mpw run 'Version'          # any MPW command; exit code = {Status}
-tools/mpw/mpw status | stop
+## Compile and run a C program
 
-# CodeWarrior Pro 4's MPW instead (public media): see "CodeWarrior" below
+Run these commands from the repository root on Linux. For an interactive
+CodeWarrior desktop, use the [development disks](Provisioning.md#the-system-and-development-disks).
+The CLI uses a separate headless guest. It needs a [build](Install.md) of
+`build/mac-phoenix` with Executor and BridgeAgent, Python 3 and GNU
+`cp` with `--reflink=auto`. Running Executor with prepared disks needs no ROM.
+
+| What you have | Next step |
+|---|---|
+| `mpw.img` and `tests-7.5.5.img` in `${MACEMU_STORAGE:-$HOME/storage}/images` | Go straight to the test or the example below. |
+| Installed snapshots in `baked/` | Run `tools/mpw/mpw setup` to build those two images. |
+| Only installer media | Start with [provisioning](Provisioning.md). Setup invokes the image builder and expects the snapshots to exist. See [disk dependencies](#disk-dependencies). |
+
+For a single automated check, run
+[`bash tests/test_mpw_toolchain.sh`](../tests/test_mpw_toolchain.sh).
+It starts a private session, compiles, runs, checks errors, rebuilds and
+cleans up. Expect `=== 0 failed ===`. Exit 77 means a prerequisite was
+missing and the test skipped.
+
+To try the same cycle interactively, use the default Apple toolchain.
+
+```bash
+mpw=tools/mpw/mpw
+host="${MPW_STATE:-$HOME/.cache/mac-phoenix/mpw}/host"
+"$mpw" build tests/guest/mpw-hello
+mkdir -p "$host/run"
+cp tests/guest/mpw-hello/build/hello.bin "$host/run/"
+"$mpw" run -C "$host/run" 'hello.bin a "b c"'
+```
+
+```text
+hello from MPW [a] [b c]
+file round trip ok
+```
+
+[hello.c](../tests/guest/mpw-hello/hello.c) prints its arguments, writes
+`hello.out` and reads it back. Look in `$host/run` for that file. The
+copy exercises both directions of the MacBinary conversion. `run -C`
+requires a path inside the session's Host volume.
+
+```bash
+"$mpw" run -C "$host/run" 'hello.bin fail' || echo "exit $?"  # exit 7
+"$mpw" status
+"$mpw" stop
+```
+
+### Adapt the example
+
+Copy [hello.c](../tests/guest/mpw-hello/hello.c) and
+[build.mpw](../tests/guest/mpw-hello/build.mpw) into a uniquely named
+project directory. Edit the host sources, run `tools/mpw/mpw build DIR`
+and copy the new product into the run directory each time. Projects with
+the same final directory name share a guest mirror.
+
+- `SC` compiles the C source. `Link -t MPST` makes an MPW command.
+  When renaming it, change both the linker's `-o` and `# products:`.
+  The latter names the guest file. The wrapper adds `.bin` on export.
+- For a Finder application, follow [the suite build](../tests/guest/suite/build.mpw)
+  and [fat applications](#fat-applications). Launch the application through
+  Finder or the bridge. The `run` command above executes MPW commands.
+- When a build fails, check the host file and line reported by the CLI.
+  For startup failures inspect `emulator.log` in the session directory.
+  Stop and restart the session after rebuilding the source disks.
+
+### Disk dependencies
+
+[mpw.img](../provisioning/images/mpw.json) uses MPW 3.4.2, the ASLM SDK
+and MPW-GM's newer interfaces. [mpw-cw.img](../provisioning/images/mpw-cw.json)
+uses CodeWarrior Pro 4 and ToolServer 3.4.1 with the same SDK and newer
+interfaces. Both use [tests-7.5.5.img](../provisioning/images/tests-7.5.5.json)
+by default. Recreating the ASLM and MPW 3.4.2 snapshots needs local
+`eto/eto22.toast` under the storage root ([media pin](MacFetch.md)).
+The CodeWarrior compiler itself comes from the public Tools CD.
+`tools/mpw/mpw setup --toast PATH` is a separate legacy route that makes
+the Apple MPW disk directly from the CD. Supply the System disk separately.
+
+### Build only the compiler prerequisites
+
+If you already have the disks, skip this section. Starting after the
+[7.6.1 walkthrough](Provisioning.md#build-mac-os-761), the following
+additional bakes supply the default service. These follow the dependencies
+in [bases.json](../provisioning/bases.json). The build layers are assembled
+automatically when a bake uses them.
+
+Even the 68k compiler disk includes MPW-GM's headers. That bake runs on
+`tools-8.6`, which includes CarbonLib from a 9.0.4 bake. To recreate those
+snapshots, provide a PowerPC ROM at `roms/g3.rom` under the storage root
+and check the [media manifest](../provisioning/media.json) for the 8.6
+and 9.0.4 CDs as well as E.T.O. #22.
+
+```bash
+# Run in a subshell so the first failure stops the sequence.
+(
+  set -e
+  for recipe in os-7.5.5 open-transport-1.1.2 network-dhcp-7.5.5 \
+      macperl-5.2.0r4-68k frontier-5.0.1 mpw-3.4.2 aslm-sdk-2.0 \
+      os-8.6 stuffit-expander-6.0.1 os-9.0.4 carbonlib-1.6 mpw-gm
+  do
+    python3 provisioning/bake.py "$recipe"
+  done
+  tools/mpw/mpw setup
+)
+```
+
+For CodeWarrior, add its compiler and ToolServer snapshots before setup.
+
+```bash
+python3 provisioning/bake.py codewarrior-pro-4
+python3 provisioning/bake.py toolserver-3.4.1
 tools/mpw/mpw --toolchain cw setup
 tools/mpw/mpw --toolchain cw build tests/guest/suite -o /tmp/cw
+tools/mpw/mpw --toolchain cw stop
 ```
 
 ## How it works
@@ -118,8 +221,8 @@ the `SInt64` arguments are structs (`tests/guest/hfsplus/MakeLongNames.c`).
 ToolServer 3.4.1, Metrowerks' compilers and linkers as MPW tools (`MWC68K`,
 `MWCPPC`, `MWLink68K`, `MWLinkPPC`; `MWPascal68K`/`PPC` are PowerPC-only and
 don't run in the 68k session) and Apple's `Link`, `PPCLink`, `Rez` and the
-rest. Everything comes from the CodeWarrior Pro 4 Tools CD, a public pin
-(the `codewarrior-pro-4` snapshot), so it needs no E.T.O. disc.
+rest. The compiler tools come from the CodeWarrior Pro 4 Tools CD. See
+[disk dependencies](#disk-dependencies) for the additional SDK and System.
 
 * **The disk** (`provisioning/images/mpw-cw.json`, built by `mpw --toolchain
   cw setup`): the CD's `CodeWarrior MPW` folder (MPW and

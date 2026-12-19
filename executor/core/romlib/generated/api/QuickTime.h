@@ -5,8 +5,8 @@
  *                                                                           *
  * Needs:                                                                    *
  *     MacTypes.h            LONGINT, INTEGER, OSErr, Fixed, Boolean,        *
- *                           StringPtr, Rect, OSType, Handle, ULONGINT,      *
- *                           ConstStr255Param, SignedByte                    *
+ *                           StringPtr, Rect, OSType, Handle, Ptr,           *
+ *                           ULONGINT, ConstStr255Param, SignedByte          *
  *     FileMgr.h             wide, FSSpec                                    *
  *     QuickDraw.h           CGrafPtr, RgnHandle, CTabHandle                 *
  *     CQuickDraw.h          GDHandle                                        *
@@ -144,6 +144,58 @@ void C_GetMovieBox(Movie movie, Rect *boxp);PASCAL_SUBTRAP(GetMovieBox, 0xAAAA, 
 LIBRARY_ALSO(QuickTimeLib, GetMovieBox, InterfaceLib);
 
 
+void C_GetMovieNaturalBoundsRect(Movie theMovie, Rect *naturalBounds);PASCAL_SUBTRAP(GetMovieNaturalBoundsRect, 0xAAAA, 0x022C, QuickTime);
+LIBRARY_ALSO(QuickTimeLib, GetMovieNaturalBoundsRect, InterfaceLib);
+
+
+OSErr C_QTMovieNeedsTimeTable(Movie theMovie, Boolean *needsTimeTable);PASCAL_SUBTRAP(QTMovieNeedsTimeTable, 0xAAAA, 0x02C3, QuickTime);
+LIBRARY_ALSO(QuickTimeLib, QTMovieNeedsTimeTable, InterfaceLib);
+
+
+OSErr C_GetMaxLoadedTimeInMovie(Movie theMovie, GUEST<TimeValue> *time);PASCAL_SUBTRAP(GetMaxLoadedTimeInMovie, 0xAAAA, 0x02C0, QuickTime);
+LIBRARY_ALSO(QuickTimeLib, GetMaxLoadedTimeInMovie, InterfaceLib);
+
+
+void C_SetMovieProgressProc(Movie theMovie, ProcPtr p, LONGINT refcon);PASCAL_SUBTRAP(SetMovieProgressProc, 0xAAAA, 0x019A, QuickTime);
+LIBRARY_ALSO(QuickTimeLib, SetMovieProgressProc, InterfaceLib);
+
+
+OSErr C_GetQuickTimePreference(OSType preferenceType, GUEST<Handle> *preferenceAtom);PASCAL_SUBTRAP(GetQuickTimePreference, 0xAAAA, 0x02D4, QuickTime);
+LIBRARY_ALSO(QuickTimeLib, GetQuickTimePreference, InterfaceLib);
+
+
+OSErr C_QTNewAtomContainer(GUEST<Handle> *atomData);PASCAL_SUBTRAP(QTNewAtomContainer, 0xAAAA, 0x020C, QuickTime);
+LIBRARY_ALSO(QuickTimeLib, QTNewAtomContainer, InterfaceLib);
+
+
+OSErr C_QTDisposeAtomContainer(Handle atomData);PASCAL_SUBTRAP(QTDisposeAtomContainer, 0xAAAA, 0x020D, QuickTime);
+LIBRARY_ALSO(QuickTimeLib, QTDisposeAtomContainer, InterfaceLib);
+
+
+OSType C_QTGetNextChildType(Handle container, LONGINT parentAtom, OSType currentChildType);PASCAL_SUBTRAP(QTGetNextChildType, 0xAAAA, 0x020E, QuickTime);
+LIBRARY_ALSO(QuickTimeLib, QTGetNextChildType, InterfaceLib);
+
+
+INTEGER C_QTCountChildrenOfType(Handle container, LONGINT parentAtom, OSType childType);PASCAL_SUBTRAP(QTCountChildrenOfType, 0xAAAA, 0x020F, QuickTime);
+LIBRARY_ALSO(QuickTimeLib, QTCountChildrenOfType, InterfaceLib);
+
+
+LONGINT C_QTFindChildByIndex(Handle container, LONGINT parentAtom, OSType atomType, INTEGER index, GUEST<LONGINT> *id);PASCAL_SUBTRAP(QTFindChildByIndex, 0xAAAA, 0x0210, QuickTime);
+LIBRARY_ALSO(QuickTimeLib, QTFindChildByIndex, InterfaceLib);
+
+
+OSErr C_QTCopyAtomDataToPtr(Handle container, LONGINT atom, Boolean sizeOrLessOK, LONGINT size, Ptr returnedData, GUEST<LONGINT> *sizeCopied);PASCAL_SUBTRAP(QTCopyAtomDataToPtr, 0xAAAA, 0x0213, QuickTime);
+LIBRARY_ALSO(QuickTimeLib, QTCopyAtomDataToPtr, InterfaceLib);
+
+
+OSErr C_QTGetAtomDataPtr(Handle container, LONGINT atom, GUEST<LONGINT> *dataSize, GUEST<Ptr> *atomData);PASCAL_SUBTRAP(QTGetAtomDataPtr, 0xAAAA, 0x0216, QuickTime);
+LIBRARY_ALSO(QuickTimeLib, QTGetAtomDataPtr, InterfaceLib);
+
+
+LONGINT C_QTFindChildByID(Handle container, LONGINT parentAtom, OSType atomType, LONGINT id, GUEST<INTEGER> *index);PASCAL_SUBTRAP(QTFindChildByID, 0xAAAA, 0x021D, QuickTime);
+LIBRARY_ALSO(QuickTimeLib, QTFindChildByID, InterfaceLib);
+
+
 void C_SetMovieBox(Movie movie, const Rect *boxp);PASCAL_SUBTRAP(SetMovieBox, 0xAAAA, 0x00FA, QuickTime);
 LIBRARY_ALSO(QuickTimeLib, SetMovieBox, InterfaceLib);
 
@@ -238,6 +290,10 @@ LIBRARY_ALSO(QuickTimeLib, SetMovieColorTable, InterfaceLib);
 
 TimeBase C_GetMovieTimeBase(Movie theMovie);PASCAL_SUBTRAP(GetMovieTimeBase, 0xAAAA, 0x0012, QuickTime);
 LIBRARY_ALSO(QuickTimeLib, GetMovieTimeBase, InterfaceLib);
+
+
+void C_SetMovieMasterTimeBase(Movie theMovie, TimeBase tb, const TimeRecord *slaveZero);PASCAL_SUBTRAP(SetMovieMasterTimeBase, 0xAAAA, 0x0167, QuickTime);
+LIBRARY_ALSO(QuickTimeLib, SetMovieMasterTimeBase, InterfaceLib);
 
 
 TimeScale C_GetMovieTimeScale(Movie theMovie);PASCAL_SUBTRAP(GetMovieTimeScale, 0xAAAA, 0x0029, QuickTime);
@@ -590,6 +646,14 @@ LIBRARY_ALSO(QuickTimeLib, GetMovieUserData, InterfaceLib);
 
 OSErr C_GetUserData(UserData theUserData, Handle data, OSType udType, LONGINT index);PASCAL_SUBTRAP(GetUserData, 0xAAAA, 0x009E, QuickTime);
 LIBRARY_ALSO(QuickTimeLib, GetUserData, InterfaceLib);
+
+
+OSErr C_AddUserData(UserData theUserData, Handle data, OSType udType);PASCAL_SUBTRAP(AddUserData, 0xAAAA, 0x009F, QuickTime);
+LIBRARY_ALSO(QuickTimeLib, AddUserData, InterfaceLib);
+
+
+OSErr C_RemoveUserData(UserData theUserData, OSType udType, LONGINT index);PASCAL_SUBTRAP(RemoveUserData, 0xAAAA, 0x00A0, QuickTime);
+LIBRARY_ALSO(QuickTimeLib, RemoveUserData, InterfaceLib);
 
 
 OSErr C_GetUserDataItem(UserData theUserData, void *data, LONGINT size, OSType udType, LONGINT index);PASCAL_SUBTRAP(GetUserDataItem, 0xAAAA, 0x0126, QuickTime);

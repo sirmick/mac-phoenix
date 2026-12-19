@@ -1,0 +1,29 @@
+# probe 55feb11eb944c726dd51f283cea88d4fb0e68b4c4248c7cb4b437d51de84f103
+== picture
+picture.pic.size: 106
+picture.pic.data: 006a00000000000d0056001102ff0c00ffffffff000000000000000000560000000d000000000000001e0001000a800180017fff7fff002c000c00150948656c... (96 bytes, crc bd836f70)
+picture.pic.at1: 344x52 depth 1 crc 4bf8dce2
+picture.pic.at2: 344x52 depth 1 crc e2715335
+== dither
+dither.dither.big: 344x52 depth 1 crc 97b4eabe
+dither.dither.mask: 86x13 depth 8 crc f783fcd8
+dither.dither.d7.deep: 86x13 depth 32 crc 282993f2
+dither.dither.d7.reds: aaaaaaaaaaaaaaaaaaaaaaaaaa
+dither.dither2.big: 344x52 depth 1 crc 97b4eabe
+dither.dither2.mask: 86x13 depth 8 crc f783fcd8
+dither.dither2.black.deep: 86x13 depth 32 crc 8b044323
+dither.dither2.black.reds: aaaaaaaaaaaaaaaaaaaaaaaaaa
+== blend
+blend.blend.mask: 86x13 depth 8 crc 422f8b11
+blend.blend.d7.deep: 86x13 depth 32 crc 610e7044
+blend.blend.d7.reds: aaadb1b4b8bbbfc2c6c9cdd0d4
+blend.blend.black.deep: 86x13 depth 32 crc 3e00ffa7
+blend.blend.black.reds: 554e47413a332d261f19120b05
+== shrink
+shrink.shrink.dither.mask: 86x13 depth 8 crc 9052f432
+shrink.shrink.dither.row0: 10407fbfff10407fbfff
+shrink.shrink.srccopy.mask: 86x13 depth 8 crc 33f19a21
+shrink.shrink.srccopy.row0: ffffffffffffffffffff
+== srccopy
+srccopy.srccopy.big: 344x52 depth 1 crc 97b4eabe
+srccopy.srccopy.mask: 86x13 depth 8 crc e587b3d8

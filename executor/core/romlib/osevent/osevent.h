@@ -12,8 +12,6 @@ extern OSErr ROMlib_PPostEvent(INTEGER evcode, LONGINT evmsg,
 
 extern Ptr ROMlib_kchr_ptr(void);
 
-extern void invalidate_kchr_ptr(void);
-
 enum
 {
     NUMPAD_ENTER = 0x3

@@ -43,15 +43,16 @@ end_mode
 
 
 # Short narrow insert
+# (the pattern is a mask: its 1 bits take xdblt_insert_bits, the colour;
+# its 0 bits leave the destination alone)
 begin_pat_func
- init	uint32_t not_insert_bits = xdblt_insert_bits;
- init	uint32_t v = xdblt_pattern_value & not_insert_bits;
- init	not_insert_bits ^= ~0;
+ init	uint32_t not_pattern = ~xdblt_pattern_value;
+ init	uint32_t v = xdblt_pattern_value & xdblt_insert_bits;
 end_func
 
 begin_mode insert_short_narrow max_unwrap
- repeat	@dst@ = (@dst@ & not_insert_bits) | v;
- mask	@dst@ = (@dst@ & (not_insert_bits | ~arg)) | (v & arg);
+ repeat	@dst@ = (@dst@ & not_pattern) | v;
+ mask	@dst@ = (@dst@ & (not_pattern | ~arg)) | (v & arg);
 end_mode
 
 
@@ -87,14 +88,15 @@ end_mode
 # Tall narrow insert
 begin_pat_func
  init	uint32_t insert_bits = xdblt_insert_bits;
- init	uint32_t not_insert_bits = ~insert_bits;
  init	y += xdblt_pattern_row_0;
- inloop	uint32_t v = xdblt_pattern_baseaddr[y++ & xdblt_pattern_height_minus_1] & insert_bits;
+ inloop	uint32_t pattern = xdblt_pattern_baseaddr[y++ & xdblt_pattern_height_minus_1];
+ inloop	uint32_t not_pattern = ~pattern;
+ inloop	uint32_t v = pattern & insert_bits;
 end_func
 
 begin_mode insert_tall_narrow max_unwrap
- repeat	@dst@ = (@dst@ & not_insert_bits) | v;
- mask	@dst@ = (@dst@ & (not_insert_bits | ~arg)) | (v & arg);
+ repeat	@dst@ = (@dst@ & not_pattern) | v;
+ mask	@dst@ = (@dst@ & (not_pattern | ~arg)) | (v & arg);
 end_mode
 
 
@@ -131,15 +133,14 @@ end_mode
 # Short wide insert
 begin_pat_func
  init	uint32_t insert_bits = xdblt_insert_bits;
- init	uint32_t not_insert_bits = ~insert_bits;
  init   uint32_t pattern_row_bytes_minus_1 = (1 << xdblt_log2_pattern_row_bytes) - 1;
  inloop	intptr_t x_offset = -((intptr_t) row_base);
  inloop	const uint8_t *base = (const uint8_t *) xdblt_pattern_baseaddr;
 end_func
 
 begin_mode insert_short_wide max_unwrap
- repeat	@dst@ = (@dst@ & not_insert_bits) | (*(const uint32_t *) (&base[(((intptr_t) &(@dst@)) + x_offset) & pattern_row_bytes_minus_1]) & insert_bits);
- mask	@dst@ = (@dst@ & ~(insert_bits & arg)) | ((*(const uint32_t *) (&base[(((intptr_t) &(@dst@)) + x_offset) & pattern_row_bytes_minus_1])) & arg & insert_bits);
+ repeat	@dst@ = (@dst@ & ~(*(const uint32_t *) (&base[(((intptr_t) &(@dst@)) + x_offset) & pattern_row_bytes_minus_1]))) | ((*(const uint32_t *) (&base[(((intptr_t) &(@dst@)) + x_offset) & pattern_row_bytes_minus_1])) & insert_bits);
+ mask	@dst@ = (@dst@ & ~((*(const uint32_t *) (&base[(((intptr_t) &(@dst@)) + x_offset) & pattern_row_bytes_minus_1])) & arg)) | ((*(const uint32_t *) (&base[(((intptr_t) &(@dst@)) + x_offset) & pattern_row_bytes_minus_1])) & arg & insert_bits);
 end_mode
 
 
@@ -177,7 +178,6 @@ end_mode
 # Tall wide insert
 begin_pat_func
  init	uint32_t insert_bits = xdblt_insert_bits;
- init	uint32_t not_insert_bits = ~insert_bits;
  init   uint32_t pattern_row_bytes_minus_1 = (1 << xdblt_log2_pattern_row_bytes) - 1;
  init	y += xdblt_pattern_row_0;
  inloop	intptr_t x_offset = -((intptr_t) row_base);
@@ -185,6 +185,6 @@ begin_pat_func
 end_func
 
 begin_mode insert_tall_wide max_unwrap
- repeat	@dst@ = (@dst@ & not_insert_bits) | (*(const uint32_t *) (&base[(((intptr_t) &(@dst@)) + x_offset) & pattern_row_bytes_minus_1]) & insert_bits);
- mask	@dst@ = (@dst@ & (not_insert_bits | ~arg)) | ((*(const uint32_t *) (&base[(((intptr_t) &(@dst@)) + x_offset) & pattern_row_bytes_minus_1])) & arg & insert_bits);
+ repeat	@dst@ = (@dst@ & ~(*(const uint32_t *) (&base[(((intptr_t) &(@dst@)) + x_offset) & pattern_row_bytes_minus_1]))) | ((*(const uint32_t *) (&base[(((intptr_t) &(@dst@)) + x_offset) & pattern_row_bytes_minus_1])) & insert_bits);
+ mask	@dst@ = (@dst@ & ~((*(const uint32_t *) (&base[(((intptr_t) &(@dst@)) + x_offset) & pattern_row_bytes_minus_1])) & arg)) | ((*(const uint32_t *) (&base[(((intptr_t) &(@dst@)) + x_offset) & pattern_row_bytes_minus_1])) & arg & insert_bits);
 end_mode

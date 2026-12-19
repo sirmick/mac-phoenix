@@ -66,13 +66,13 @@ Finder window dragged about and `/api/resolution` (BridgeAgent's
   PowerPC procs through `callPPC`, and 68k ones with A7 below the PowerPC
   frames, which sit just below the 68k stack there.
 
-The page (`executor/web/main.js` `fitCanvas`) shows a Mac pixel as a whole
-number of device pixels that fits the window, but never less than a CSS
-pixel when that fits, and as large as the room when the screen is bigger
-than it; the pointer is at least 16 CSS pixels (`client/cursor.js`). (A
-1280x1024 screen at dpr 2 in a 1440x900 window was drawn a device pixel
-each, a quarter of the window, the pointer 8 CSS pixels: the owner saw
-"1280x1024 doesn't take effect, the pointer is small".)
+The page displays one bitmap pixel per device pixel. HiDPI renders
+2× on each axis and Off renders 1×. Auto screen size divides the room in
+device pixels by that render scale, rounds down to even dimensions that
+prefer whole CSS pixels at common zoom levels, and
+clamps the result to 512×342 through 1920×1200. Changing HiDPI therefore
+changes how much desktop fits. Fixed sizes keep their Mac resolution.
+The screen scrolls if the bitmap exceeds the available space.
 
 Firefox (the owner's, Windows, dpr 1.25 and 1.5; `executor.web.input_86_firefox`)
 fits, maps and draws the pointer the same: its pointer events have device
@@ -101,9 +101,24 @@ WxHxBPP -> WxHxBPP (cause)`, the cause `boot`, `SetDepth`, `DM`
 (DMSetDisplayMode), `driver` (the video driver's SwitchMode) or `request`
 (the page's resize). The first three clicks after a change: `[display]
 click`, where on the page, the Mac point it maps to and the Mac's mouse
-after it. `?diag` or Ctrl+Alt+D shows the same over the screen, and the
-keys (Ctrl+Alt+S: a screenshot, also with the mouse button down;
-Settings.md).
+after it.
+
+Open **Display info** in the toolbar, use Ctrl+Alt+D or load with
+`?diag`. **Copy** includes the visible measurements and the diagnostic
+fields under **Details**. In local mode this works without a server log.
+
+| Reading | How to interpret it |
+|---|---|
+| Selected size / Requested / Mac screen | The screen setting (including Auto), the last requested Mac size and the logical size the worker actually drew. An application can change the last one. |
+| Sharpness | The effective setting and, for Auto, the target integer scale based on the current device pixel ratio. URL overrides are marked. |
+| HiDPI frame / Canvas bitmap | The renderer's output dimensions and the canvas element's backing dimensions in pixels. The worker reports its first frame and changes to either logical or render dimensions. |
+| Canvas CSS px / On-screen device px | The measured layout rectangle and its estimated device pixels, rounded after multiplying by the device pixel ratio. Pinch zoom is reported separately in Details. |
+| Browser rescale | On-screen device pixels divided by render pixels. 1× means a one-to-one size match. Below 1× the image shrinks, above 1× it enlarges. Separate values are horizontal then vertical. |
+
+At device pixel ratio 1.5, a 1492×722 CSS pixel area gives 2238×1083
+device pixels. With HiDPI on, Auto chooses an 1116×540 Mac and draws
+2232×1080 pixels. The CSS size is 1488×720 and Browser rescale is 1×.
+Ctrl+Alt+S captures the rendered image (see Settings.md).
 
 Tests: `executor_tests --gtest_filter='DisplayMode.*'`
 (`executor/tests/displaymode.cpp`); the tab cells `executor.web.dynres`,

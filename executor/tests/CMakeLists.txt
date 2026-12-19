@@ -59,6 +59,12 @@ set(NATIVE_TEST_SOURCES
         mactcp.cpp
     )
 
+# Windows: mactcp.cpp's compat.h (PSTR) clashes with windows.h, which
+# DeviceMgr.h pulls in there; the Windows build has no network anyway.
+if(WIN32)
+    list(REMOVE_ITEM NATIVE_TEST_SOURCES mactcp.cpp)
+endif()
+
 set(TEST_SOURCES
         files.cpp quickdraw.cpp listmgr.cpp resources.cpp events.cpp commtoolbox.cpp segment.cpp windows.cpp standardfile.cpp
         # Dual-mode on purpose: natively this checks the generated

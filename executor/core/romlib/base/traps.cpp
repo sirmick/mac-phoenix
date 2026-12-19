@@ -247,6 +247,24 @@ Executor::traps::MixedModeCall Executor::traps::mixed_mode_call;
 uint32_t Executor::traps::unknown_selector_68k(const char *trap_name, uint32_t sel)
 {
     char what[160];
+    {
+        /* MacPhoenix: the Movie Toolbox's private selectors Executor
+           answers (movies.cpp), from 68k code or through Mixed Mode */
+        uint32_t args, result_bytes;
+        int32_t value;
+        if(strcmp(trap_name, "QuickTime") == 0
+           && ROMlib_movies_private_selector(sel, EM_A7 + 4, &args, &result_bytes, &value))
+        {
+            syn68k_addr_t ret = POPADDR();
+            EM_A7 += args;
+            if(result_bytes == 2)
+                WRITEUW(EM_A7, (uint16_t)value);
+            else if(result_bytes == 4)
+                WRITEUL(EM_A7, value);
+            EM_D0 = value;
+            return ret;
+        }
+    }
     for(const D0SizedDispatcher &d : d0_sized)
         if(strcmp(d.name, trap_name) == 0)
         {

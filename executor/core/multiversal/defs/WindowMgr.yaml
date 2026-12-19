@@ -1331,6 +1331,19 @@
 
 # ####
 
+# PrivateInterfaceLib's name for LayerDispatch -7 (GetWindowLayer): its glue
+# in the G3 ROM (procInfo $3F8, D0 -7). 9.0.4's Finder calls it.
+- function:
+    name: GetParent
+    return: WindowPtr
+    args:
+      - name: window
+        type: WindowPtr
+    library: PrivateInterfaceLib
+    executor: C_
+
+# ####
+
 - function:
     name: GetLayerWindowList
     return: WindowPtr

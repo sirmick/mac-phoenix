@@ -194,13 +194,60 @@ void Executor::C_PlotCIcon(const Rect *rect, CIconHandle icon)
 OSErr Executor::C_PlotCIconHandle(const Rect *rect, IconAlignmentType align,
                                   IconTransformType transform, CIconHandle icon)
 {
-    /* #### change plotting routines to respect alignment and transform */
+    /* MacPhoenix: the alignment and the selected and disabled transforms,
+       as for icon suites (plot below): Hotline 1.9's tool buttons are
+       'cicn's plotted ttDisabled while not connected, dimmed on the G3 */
+    if(!icon)
+        ICON_RETURN_ERROR(paramErr);
+    Rect r = *rect;
     if(align != atNone)
-        warning_unimplemented("unhandled icon alignment `%d'", align);
-    if(transform != ttNone)
-        warning_unimplemented("unhandled icon transform `%d'", transform);
-
-    PlotCIcon(rect, icon);
+    {
+        const Rect &b = BITMAP_BOUNDS(&CICON_PMAP(icon));
+        int w = RECT_WIDTH(&b), h = RECT_HEIGHT(&b);
+        int rw = RECT_WIDTH(rect), rh = RECT_HEIGHT(rect);
+        if(w <= rw && h <= rh)
+        {
+            int dy = (align & 3) == atTop ? 0 : (align & 3) == atBottom ? rh - h : (rh - h) / 2;
+            int dx = (align & 12) == atLeft ? 0 : (align & 12) == atRight ? rw - w : (rw - w) / 2;
+            r.top = rect->top + dy;
+            r.left = rect->left + dx;
+            r.bottom = r.top + h;
+            r.right = r.left + w;
+        }
+    }
+    int state = transform & 0xFF;
+    bool disabled = (state & ~ttSelected) == ttDisabled;
+    bool selected = (transform & ttSelected) != 0;
+    CTabHandle ct = CICON_PMAP(icon).pmTable;
+    if(!(disabled || selected) || !ct || !*ct)
+    {
+        PlotCIcon(&r, icon);
+        ICON_RETURN_ERROR(noErr);
+    }
+    /* the icon's own colours changed for the drawing, then put back */
+    int n = CTAB_SIZE(ct) + 1;
+    std::vector<ColorSpec> saved(CTAB_TABLE(ct), CTAB_TABLE(ct) + n);
+    GUEST<int32_t> seed = CTAB_SEED(ct);
+    auto ch = [&](uint16_t v) {
+        uint32_t x = v;
+        if(selected)
+            x /= 2;
+        if(disabled)
+            x = (x + 0xFFFF) / 2;
+        return (uint16_t)x;
+    };
+    for(int i = 0; i < n; i++)
+    {
+        RGBColor &c = CTAB_TABLE(ct)[i].rgb;
+        c.red = ch(c.red);
+        c.green = ch(c.green);
+        c.blue = ch(c.blue);
+    }
+    CTAB_SEED(ct) = GetCTSeed();
+    PlotCIcon(&r, icon);
+    ct = CICON_PMAP(icon).pmTable;
+    std::copy(saved.begin(), saved.end(), CTAB_TABLE(ct));
+    CTAB_SEED(ct) = seed;
 
     ICON_RETURN_ERROR(noErr);
 }

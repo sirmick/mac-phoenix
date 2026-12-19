@@ -64,3 +64,48 @@ TEST_F(NumFormat, Integers)
     EXPECT_EQ("0", fmt("######0;-######0;0", 0));
     EXPECT_EQ("+5", fmt("+################0;-################0", 5));
 }
+
+// Quadra 650, System 7.6.1. Works 4.0b quotes each separator in its
+// chart axis format. The separators only appear between populated groups.
+TEST_F(NumFormat, ChartLabels)
+{
+    const char *axis = "###','###','###','###','###','##0.0";
+    EXPECT_EQ("0.0", fmt(axis, 0));
+    EXPECT_EQ("4.3", fmt(axis, 4.3L));
+    EXPECT_EQ("43.0", fmt(axis, 43));
+    EXPECT_EQ("999.0", fmt(axis, 999));
+    EXPECT_EQ("1,000.0", fmt(axis, 1000));
+    EXPECT_EQ("1,234,567.0", fmt(axis, 1234567));
+    EXPECT_EQ("-1,234.0", fmt(axis, -1234));
+}
+
+TEST_F(NumFormat, IntegerSeparators)
+{
+    EXPECT_EQ("12,345.0", fmt("###,##0.0", 12345));
+    EXPECT_EQ("000,043", fmt("000','000", 43));
+    EXPECT_EQ("12,34,567", fmt("##','##','##0", 1234567));
+    EXPECT_EQ("1x000kg", fmt("###'x'##0'kg'", 1000));
+    EXPECT_EQ("(USD 1,234.0)", fmt("###','##0.0;('USD '###','##0.0)", -1234));
+}
+
+TEST_F(NumFormat, OptionalDigits)
+{
+    EXPECT_EQ("0", fmt("###", 0));
+    EXPECT_EQ(".0", fmt("###.##", 0));
+    EXPECT_EQ("43.", fmt("##0.", 43));
+    EXPECT_EQ("1,000.0", fmt("###','##0.##", 1000));
+    EXPECT_EQ("1.0E+3", fmt("0.##E+##0", 1000));
+}
+
+TEST_F(NumFormat, OverflowPreservesOutput)
+{
+    NumberParts parts = {};
+    NumFormatStringRec rec;
+    const unsigned char format[] = "\011###','##0";
+    ASSERT_EQ(0, StringToFormatRec(format, &parts, &rec));
+    Extended80 x;
+    ieee_to_x80(1234567, (x80_t *)&x);
+    Str255 out = "\003old";
+    EXPECT_EQ(8, ExtendedToString(&x, &rec, &parts, out));
+    EXPECT_EQ(0, memcmp(out, "\003old", 4));
+}

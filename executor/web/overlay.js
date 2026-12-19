@@ -245,6 +245,7 @@ class RemoteImage {
         this.size = desc.size;
         this.url = desc.remote.url;
         this.etag = desc.remote.etag;
+        this.cacheId = desc.remote.digest || this.etag;
         this.gzip = !!desc.remote.gzip;  // ranges gzip-compressed (executor/server offers it: fetchChunks)
         this.chunks = Math.ceil(this.size / REMOTE_CHUNK);
         this.have = new Uint8Array(this.chunks);
@@ -258,15 +259,15 @@ class RemoteImage {
     }
 
     cacheKey(c) {
-        return `${this.etag}:${String(c).padStart(8, '0')}`;
+        return `${this.cacheId}:${String(c).padStart(8, '0')}`;
     }
 
     // The cached chunks the last starts read, into memory (not waited for
     // by anything but the start: worker.js openImage).
     async preload() {
-        if (!this.etag)
+        if (!this.cacheId)
             return;
-        const range = IDBKeyRange.bound(`${this.etag}:`, `${this.etag}:~`);
+        const range = IDBKeyRange.bound(`${this.cacheId}:`, `${this.cacheId}:~`);
         const metas = (await ChunkCache.metas(range)).filter(([, m]) => m.used)
             .sort((a, b) => b[1].used - a[1].used).slice(0, Math.floor(CHUNKS_PRELOAD / REMOTE_CHUNK));
         const got = await ChunkCache.get(metas.map(([k]) => k));
@@ -284,17 +285,21 @@ class RemoteImage {
     // Chunks fetched into ChunkCache, the ones read marked used: soon after
     // a read, at most every CHUNKS_KEEP_EVERY ms.
     keep() {
-        if (this.keeping || !this.etag || ChunkCache.off)
+        if (this.keeping || !this.cacheId || ChunkCache.off)
             return;
         this.keeping = setTimeout(async () => {
             const fresh = [...this.fresh].filter((c) => this.memory.has(c));
-            const used = [...this.used].filter((c) => this.memory.has(c));
+            // Reads can evict chunks while the IndexedDB write is in flight.
+            const used = new Map();
+            for (const c of this.used) {
+                const chunk = this.memory.get(c);
+                if (chunk) used.set(this.cacheKey(c), chunk.length);
+            }
             this.fresh.clear();
             this.used.clear();
             try {
                 await ChunkCache.put(fresh.map((c) => [this.cacheKey(c), this.memory.get(c)]), 0);
-                await ChunkCache.touch(used.map((c) => this.cacheKey(c)),
-                                       new Map(used.map((c) => [this.cacheKey(c), this.memory.get(c).length])));
+                await ChunkCache.touch(used.keys(), used);
             } finally {
                 this.keeping = null;
                 if (this.fresh.size || this.used.size)

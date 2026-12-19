@@ -26,6 +26,7 @@
 #include <mman/mman.h>
 
 #include <ctype.h>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -973,18 +974,27 @@ FormatStatus Executor::C_StringToExtended(
  * an exponent (e+ always signs it, e- only when negative; written E+/E-
  * as on 7.5.5), and literal text around the digits. AppleScript writes its
  * reals this way: "###0.0############;..." and "0.0#############e+##0;...".
- * Thousands separators and ^ places aren't laid out yet. */
+ * Integer separators follow the format, including Works' quoted commas.
+ * The ^ places are still treated like #. */
 namespace
 {
 enum
 {
     fFormatOK = 0,
+    fFormatOverflow = 8,
     fEmptyFormatString = 13,
     kFormatRecVersion = 0x4D, /* ours: the raw format string follows */
 };
 
 struct NumPart
 {
+    struct Separator
+    {
+        int placesBefore;
+        std::string text;
+    };
+    std::vector<Separator> separators;
+    int intPlaces = 0;
     std::string prefix, suffix;
     int intReq = 0, decReq = 0, decOpt = 0, expReq = 0;
     bool point = false, exp = false, expPlus = false;
@@ -993,6 +1003,7 @@ struct NumPart
 NumPart parse_num_part(const std::string &f)
 {
     NumPart p;
+    auto digit = [](char c) { return c == '#' || c == '0' || c == '^'; };
     enum { Before, Int, Dec, Exp, After } state = Before;
     for(size_t i = 0; i < f.size(); i++)
     {
@@ -1001,16 +1012,24 @@ NumPart parse_num_part(const std::string &f)
         if(c == '\'')
         {
             size_t close = f.find('\'', i + 1);
-            lit += f.substr(i + 1, (close == std::string::npos ? f.size() : close) - i - 1);
+            auto text = f.substr(i + 1, close == std::string::npos ? close : close - i - 1);
+            if(state == Int && close < f.size() - 1 && digit(f[close + 1]))
+            {
+                p.separators.push_back({p.intPlaces, text});
+                i = close;
+                continue;
+            }
+            lit += text;
             i = close == std::string::npos ? f.size() : close;
             if(state != Before)
                 state = After;
         }
-        else if(c == '#' || c == '0' || c == '^')
+        else if(digit(c))
         {
             if(state == Before || state == Int)
             {
                 state = Int;
+                p.intPlaces++;
                 if(c == '0')
                     p.intReq++;
             }
@@ -1038,7 +1057,10 @@ NumPart parse_num_part(const std::string &f)
             ++i;
         }
         else if(c == ',' && (state == Int || state == Before))
-            ; /* thousands separator */
+        {
+            if(state == Int)
+                p.separators.push_back({p.intPlaces, ","});
+        }
         else
         {
             if(state != Before)
@@ -1056,7 +1078,7 @@ void trim_decimals(std::string &digits, int required)
         digits.pop_back();
 }
 
-std::string format_number(long double v, const NumPart &p)
+std::optional<std::string> format_number(long double v, const NumPart &p)
 {
     int maxDec = p.decReq + p.decOpt;
     std::string intDigits, decDigits, expText;
@@ -1089,14 +1111,24 @@ std::string format_number(long double v, const NumPart &p)
         size_t dot = m.find('.');
         intDigits = m.substr(0, dot);
         decDigits = dot == std::string::npos ? "" : m.substr(dot + 1);
-        if(p.intReq == 0 && intDigits == "0")
+        if(p.intReq == 0 && intDigits == "0" && (p.point || !p.intPlaces))
             intDigits.clear();
         while((int)intDigits.size() < p.intReq)
             intDigits = "0" + intDigits;
     }
-    trim_decimals(decDigits, p.decReq);
+    // Align the rounded digits to the right. Suppress separators whose
+    // left group is empty. Insert rightmost first to keep offsets stable.
+    int unused = p.intPlaces - (int)intDigits.size();
+    if(unused < 0 && p.intPlaces && !p.exp)
+        return std::nullopt;
+    for(auto it = p.separators.rbegin(); it != p.separators.rend(); ++it)
+        if(it->placesBefore > unused)
+            intDigits.insert(it->placesBefore - unused, it->text);
+
+    // The Quadra retains the first optional decimal even for integers.
+    trim_decimals(decDigits, std::max(p.decReq, maxDec ? 1 : 0));
     std::string out = p.prefix + intDigits;
-    if(p.point && !decDigits.empty())
+    if(p.point)
         out += "." + decDigits;
     return out + expText + p.suffix;
 }
@@ -1128,16 +1160,17 @@ FormatStatus Executor::C_ExtendedToString(
         from = semi + 1;
     }
 
-    std::string out;
+    size_t part = 0;
     if(val == 0 && parts.size() > 2)
-        out = format_number(0, parse_num_part(parts[2]));
+        part = 2;
     else if(val < 0 && parts.size() > 1)
-        out = format_number(-val, parse_num_part(parts[1]));
-    else if(val < 0)
-        out = "-" + format_number(-val, parse_num_part(parts[0]));
-    else
-        out = format_number(val, parse_num_part(parts[0]));
-    str255_from_c_string(string, out.c_str());
+        part = 1;
+    auto out = format_number(val < 0 ? -val : val, parse_num_part(parts[part]));
+    if(!out)
+        return fFormatOverflow;
+    if(val < 0 && part == 0)
+        out->insert(0, "-");
+    str255_from_c_string(string, out->c_str());
     return fFormatOK;
 }
 
