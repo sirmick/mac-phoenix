@@ -397,7 +397,7 @@ side's view of addresses and is out of scope until something needs it.
 original A/UX 3.1.1 COFF binaries alongside it. Implement the required
 guest ABI in C++ for native and WASM together. Compare with Apple's kernel
 on QEMU. The ROM machine experiments remain independent.
-[Scope, first tests and reference measurements](../cpu/AUX311.md).
+[Run the shell and see current limits](AUX311.md). [Reference measurements](../cpu/AUX311.md).
 
 Load COFF with argc, argv and envp on the guest stack. Handle TRAP #0
 (D0 selector, stack arguments, carry on error). Grow coverage from file

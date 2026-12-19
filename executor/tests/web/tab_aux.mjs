@@ -1,0 +1,52 @@
+// Integration against a local extraction of the A/UX 3.1.1 disk.
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { open, firstFrame, request, until, pickSystem } from './harness.mjs';
+
+const [dir, image, root] = process.argv.slice(2);
+if (!fs.existsSync(image) || !fs.existsSync(path.join(root, 'bin/sh'))) process.exit(77);
+const { page, close } = await open(dir, { log: false });
+try {
+    await firstFrame(page);
+    await page.setInputFiles('#add', image);
+    await firstFrame(page);
+    await pickSystem(page, path.basename(image));
+    await firstFrame(page, 60000);
+    assert(await until(() => request(page, 'app').then(a => a === 'Finder'), 30000));
+    const files = ['bin/sh', 'bin/cat', 'bin/expr', 'bin/grep', 'bin/ls', 'shlib/libc1_s'];
+    const probe = fs.existsSync(path.join(root, 'bin/probe'));
+    if (probe) files.push('bin/probe');
+    for (const file of files) {
+        const bytes = fs.readFileSync(path.join(root, file));
+        await page.evaluate(s => executor.request('write',
+            ['/tmp/prog', Uint8Array.from(atob(s), c => c.charCodeAt(0))]), bytes.toString('base64'));
+        assert.equal(await request(page, 'aux-load', '/' + file + ' /tmp/prog'), true);
+    }
+    if (probe)
+        assert.deepEqual(await request(page, 'aux-exec', '/bin/probe'),
+                         { status: 9, output: 'ok', error: '' });
+    const r = await request(page, 'aux-shell', 'echo one | grep one | cat; expr 6 + 7; exit 23');
+    console.log('result', r);
+    assert.deepEqual(r, { output: 'one\n13\n', status: 23, error: '' });
+    assert.deepEqual(await request(page, 'aux-shell', 'echo one | cat | cat'),
+                     { output: 'one\n', status: 0, error: '' });
+    let listing = await request(page, 'aux-shell', 'ls /bin | grep cat');
+    let output = listing.output;
+    for (let n = 0; listing.status === -1 && n < 30; n++) {
+        listing = await request(page, 'aux-poll');
+        output += listing.output;
+    }
+    assert.equal(listing.status, 0);
+    assert.equal(output, 'cat\n');
+    assert.equal((await request(page, 'aux-shell')).status, -1);
+    const reply = await request(page, 'aux-input', 'echo ready\n');
+    assert.equal(reply.output, 'ready\n');
+    assert.equal((await request(page, 'aux-input', 'exit 42\n')).status, 42);
+    assert.equal((await request(page, 'aux-shell', 'while :; do :; done')).status, -1);
+    assert.equal(await request(page, 'app'), 'Finder');
+    assert.equal(await request(page, 'aux-reset'), true);
+    console.log('PASS A/UX under Finder');
+} finally {
+    await close();
+}

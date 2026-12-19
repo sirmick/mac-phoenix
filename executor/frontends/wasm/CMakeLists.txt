@@ -113,6 +113,14 @@ endif()
 set(EXECUTOR_WEB_SYSTEM "$ENV{HOME}/storage/images/tests-7.5.5.img" CACHE FILEPATH
     "System image for executor.web.finder")
 if(NODE_COMMAND)
+    if(EXECUTOR_AUX_ROOT)
+        add_test(NAME executor.web.aux311
+            COMMAND ${NODE_COMMAND} ${PROJECT_SOURCE_DIR}/executor/tests/web/tab_aux.mjs
+                    $<TARGET_FILE_DIR:executor-web> ${EXECUTOR_WEB_SYSTEM} ${EXECUTOR_AUX_ROOT})
+        set_tests_properties(executor.web.aux311 PROPERTIES LABELS "executor;web" TIMEOUT 180
+            SKIP_RETURN_CODE 77
+            ENVIRONMENT "NODE_PATH=${EXECUTOR_WEB_NODE_PATH};CHROMIUM=${EXECUTOR_WEB_CHROMIUM}")
+    endif()
     add_test(NAME executor.web.finder
         COMMAND ${NODE_COMMAND} ${PROJECT_SOURCE_DIR}/executor/tests/web/tab_finder.mjs
                 $<TARGET_FILE_DIR:executor-web> ${EXECUTOR_WEB_SYSTEM})

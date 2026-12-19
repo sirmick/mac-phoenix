@@ -86,6 +86,12 @@ if(BUILD_TESTS)
     set(EXECUTOR_WEB_LIBRARY "$ENV{HOME}/storage/web-library" CACHE PATH
         "The web library's disk images (tools/web/make_library.py)")
     set(_library ${EXECUTOR_WEB_LIBRARY})
+    if(EXECUTOR_AUX_ROOT)
+        add_test(NAME executor.desktop.aux311
+            COMMAND bash ${PROJECT_SOURCE_DIR}/executor/tests/desktop_aux.sh
+                    $<TARGET_FILE:executor-desktop> ${_library}/boot-7.6.1.img ${EXECUTOR_AUX_ROOT})
+        set_tests_properties(executor.desktop.aux311 PROPERTIES LABELS executor TIMEOUT 90 SKIP_RETURN_CODE 77)
+    endif()
     add_test(NAME executor.desktop.finder
         COMMAND ${_desktop_test} $<TARGET_FILE:executor-desktop> ${CMAKE_CURRENT_BINARY_DIR}/test-finder)
     add_test(NAME executor.desktop.apple761
