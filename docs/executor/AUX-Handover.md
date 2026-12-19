@@ -1,14 +1,16 @@
-# A/UX on Executor • handover after Commando mouse input
+# A/UX on Executor • handover after Commando grep
 
-**Resume with a second command definition in H3.** Work on `wash/aux311` in
-`~/src/mac-phoenix-wt/aux311`. Local changes only. The product is
+**Resume with Standard File in H3.** Work on `wash/aux311` in
+`~/src/mac-phoenix-wt/aux311`. Topic branch on origin. No main merge. The product is
 Executor with stock Finder on Qt and WASM, using a separate 68040 for
 UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
 
-* [Live coverage](http://devel.home.arpa:8313/) shows 141/144 reference
-  entries reached, including 112/112 Toolbox words. **Generated Pascal**
-  lists 69 adapters. The candidate inventory stands at 191/1,305.
+* [Live coverage](http://devel.home.arpa:8313/) shows 153/156 reference
+  entries reached, including 124/124 Toolbox words. **Generated Pascal**
+  lists 83 adapters. The candidate inventory stands at 205/1,305.
   [Counting rules](AUX-Coverage.md).
+* [grep with stdin](AUX-Hybrid.md#h3--grep) and [milestone retro](AUX-Retro.md).
+  The original grep dialog accepts edits, executes and handles no matches.
 * [Mouse and callbacks](AUX-Hybrid.md#h3--mouse-and-callbacks).
   Apple's own guest code draws the frames, title, help and preview.
   The measured ls -a path uses a checkbox. Chromium also runs ls -l
@@ -45,10 +47,12 @@ UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
 
 ## Next batch
 
-Try grep as a second command definition. Trace what happens on text
-input and file selection. Keep the original control logic on the UNIX
-CPU. The next callback work is CDEF 257, popup tracking, and handling
-the secondary options dialogs. The three missing reference
+Click Files to search on Q800 with a known file in /tmp. Inspect the
+ADEA auto-pop Pack3 selector, dialog hook, filter, reply and resulting
+argv. Qt reaches the trap after loading DLOG 4000. Determine the
+smallest part of Standard File that can share the UNIX runtime's tree.
+Keep the original control logic on the UNIX CPU. Popup tracking and
+secondary options dialogs still need work. The three missing reference
 calls are getdomainname, _gettimeofday and TCGETA. They did not prevent
 the default ls command from running.
 Keep CommandShell as a second consumer at A08B. The intermittent
@@ -77,9 +81,9 @@ Finder fault at 00004d76 remains open.
 
 ## Restart and verification
 
-Local inputs already exist under `build/auxdisk`. The best complete run
-is `trace/option.log`, not the older 500-call diagnostic logs. Use
-`build/click.log` for the current pair and `gh/` for the four archived
+Local inputs already exist under `build/auxdisk`. Use `trace/option.log`
+and `trace/grep.log` with `build/ls-all-qt.log` and `build/grep-qt.log`
+for the current pairs and `gh/` for the four archived
 source inputs. The ROM, disk, traces and extracted binaries stay private.
 The isolated GDB VM was stopped. Leave the user-facing QEMU and Terminal
 demos alone. For a new trace see [replay](AUX-Hybrid.md#replay) and
@@ -90,7 +94,8 @@ cd ~/src/mac-phoenix-wt/aux311
 git status -sb
 ninja -C build -j8 executor-desktop executor_aux_tests executor_tests
 ctest --test-dir build -j3 -R '^executor\.(Aux68k\..*|QuickDraw\..*|Dialogs\..*|desktop\.(aux_dialog|aux311|finder|apple761))$' --output-on-failure
-AUX_ALL=1 executor/tests/desktop_hybrid.sh build/executor-desktop build/auxdisk/trace/h1 ~/storage/web-library/boot-7.6.1.img
+AUX_ALL=1 executor/tests/desktop_hybrid.sh build/executor-desktop build/auxdisk/trace/h3 ~/storage/web-library/boot-7.6.1.img
+AUX_COMMAND=grep executor/tests/desktop_hybrid.sh build/executor-desktop build/auxdisk/trace/h3 ~/storage/web-library/boot-7.6.1.img
 ninja -C build-wasm -j8 executor-web-page executor_aux_tests executor_tests
 python3 -B tools/macdecode/test_aux_coverage.py
 ```
@@ -103,10 +108,8 @@ CTest Playwright directory was stale. The direct Chromium run used
 `NODE_PATH=~/.npm/_npx/e41f203b7505f1fb/node_modules` and
 `CHROMIUM=~/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell`. Verify installed paths before reuse.
 
-Verified 94 native and 90 WASM passes. PartitionFromSizeZero skips
-both gtest hosts by design. Qt passed the built-in System, Apple
-7.6.1, a five-pair stress run, cancellation and changed options. The
-first built-in test quit between the child and parent exits under load.
-The fixture now allows three seconds before quitting and all replays
-passed. The browser tests, generator check, four coverage tests and
-live report checks passed.
+Verified 94 native and 90 WASM passes with one intentional skip on
+each host. Qt passed ls, ls -a, grep, cancellation for each command
+and five repeated pairs. Chromium passed all previous interactions,
+grep match and no-match cases and the shell pipeline. The generated
+code check and live coverage filters passed.

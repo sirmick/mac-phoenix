@@ -45,7 +45,7 @@ td b{overflow-wrap:anywhere}.tag{white-space:nowrap;display:inline-block;border-
 <details><summary>Breakdown by API family</summary>
 <div class="scroll"><table id="groups"><thead><tr><th>Family</th><th>Routed / inventory</th><th>Q800 routed</th><th>Q800 gaps</th><th class="bar">Q800 coverage</th></tr></thead><tbody></tbody></table></div></details>
 <details><summary>What counts and where the data comes from</summary>
-<p><b>Reference</b> · A/UX 3.1.1 on QEMU q800. CommandShell ran <code>/mac/bin/cmdo ls</code>. Return ran <code id="command"></code>. The directory listing appeared and the shell exited 0. The observer records outer A-lines, COFF and library syscalls, and final exit. With nested tracing, it also counts guest application callbacks during dialog updates and control tracking. Calls from ROM and system code inside those routines are excluded.</p>
+<p><b>Reference</b> · A/UX 3.1.1 on QEMU q800. CommandShell launched Commando. Return ran <code id="command"></code>. The directory listing appeared and the shell exited 0. Counts combine the selected replays. Each entry lists its sources. The observer records outer A-lines, COFF and library syscalls, and final exit. With nested tracing, it also counts guest application callbacks during dialog updates and control tracking. Calls from ROM and system code inside those routines are excluded.</p>
 <p><b>Inventory</b> · A/UX traps.h, aux.h, uinter.h, active kernel sysent slots, libmac.a and the <a href="https://github.com/Arquivotheca/System_7.1/tree/b66c823ec294e45d01e5502925b89ef59564d451">System 7.1 source archive</a> (Traps.h, Files.h, ProcessMgr/Aux.h and Data.c), plus calls in the replays and bridge. Excludes reserved syscalls and the unimplemented trap. Network slots with a netdown handler use the public syscall name. The archived Process Manager is a guide, not a verified match to the installed build.</p>
 <p><b>Counting</b> · One row per trap word or syscall number. AUXDispatch, OSDispatch and HFSDispatch are expanded by selector. HFS async calls have their own word. For ioctl we count uinter0 requests and additional observed device requests in place of the generic gateway. Other multiplexers may hide additional selectors. Aliases and library wrappers add no extra credit. This is a candidate inventory, not an exhaustive list of requirements.</p>
 <p><b>Evidence</b> · Reached means the Qt replay hit a routed call on either program. Source only means a dispatch case is present in the bridge but the replay did not hit it. Blocked marks an observed unsupported Toolbox trap. Missing means no route was found. Handled errors, private snapshots, limited probes and fixed responses can count as routed. No per-call output parity is implied.</p>
@@ -87,6 +87,10 @@ const boundary=ref.find(r=>r.stop&&r.cmdo);
 const presets={
  'Reference gaps':r=>r.ref&&gap(r),
  ...(boundary ? {['From '+boundary.name]:r=>gap(r)&&r.first>=boundary.first} : {}),
+ ...(data.command.includes('grep') ? {
+   'grep reference':r=>r.sources.includes('Q800 grep et'),
+   'New in grep':r=>r.sources.includes('Q800 grep et')&&!r.sources.some(s=>s.startsWith('Q800 ls'))
+ } : {}),
  'Generated Pascal':r=>r.source.startsWith('pascal.inc:'),
  'Classic reuse leads':r=>r.ref&&gap(r)&&r.classic.length,
  'All reference calls':r=>r.ref,

@@ -171,7 +171,14 @@ def routes():
     return result
 
 
-def inventory(files, system, trace, native, exports):
+def workload(trace):
+    # Only expose the pinned test labels, never arbitrary guest arguments.
+    if "b'grep et'" in trace:
+        return 'grep et'
+    return 'ls -a' if "b'ls -a'" in trace else 'ls'
+
+
+def inventory(files, system, pairs, exports):
     rows = {}
     links = routes()
     def add(code, name, origin):
@@ -210,18 +217,26 @@ def inventory(files, system, trace, native, exports):
     def ensure(code, origin):
         return add(code, names.get(code) if code not in rows else None, origin)
 
-    refs = list(reference(trace))
-    for i, (code, pc) in enumerate(refs, 1):
-        r = ensure(code, 'Q800')
-        r['ref'] += 1
-        if not r['first']:
-            r['first'], r['pc'] = i, pc
+    ordinal = 0
+    for trace, native in pairs:
+        label = workload(trace)
+        for code, pc in reference(trace):
+            ordinal += 1
+            r = ensure(code, 'Q800 ' + label)
+            r['ref'] += 1
+            if not r['first']:
+                r['first'], r['pc'] = ordinal, pc
+        starts = [0, 0]
+        for code, job, stop in replay(native):
+            r = ensure(code, 'Qt ' + (label if job % 2 else 'CommandShell'))
+            r['cmdo' if job % 2 else 'shell'] += 1
+            r['stop'] |= stop
+            if code == 'UI/0':
+                starts[job % 2] += 1
+        if starts != [1, 1]:
+            raise ValueError('expected one cmdo and one CommandShell run in each Qt replay')
     if 'IO/40125401' in rows:
         add('IO/40125401', 'TCGETA', 'Q800')
-    for code, job, stop in replay(native):
-        r = ensure(code, 'Qt replay')
-        r['cmdo' if job % 2 else 'shell'] += 1
-        r['stop'] |= stop
     for code in links:
         ensure(code, 'Bridge')
     wrappers_seen = 0
@@ -264,8 +279,6 @@ def inventory(files, system, trace, native, exports):
         r['status'] = ('Blocked' if r['stop'] else
                        'Reached' if r['source'] and (r['cmdo'] or r['shell']) else
                        'Source only' if r['source'] else 'Missing')
-    if 'UI/0' not in rows or (rows['UI/0']['cmdo'], rows['UI/0']['shell']) != (1, 1):
-        raise ValueError('expected one cmdo and one CommandShell run')
     return list(rows.values()), wrappers_seen
 
 
@@ -275,7 +288,7 @@ NOTES = {
     'A860': 'Activation, update, keyboard and mouse events. No mouse region yet.',
     'A978': 'Live port visibility region, guest frame definitions and user-item callbacks.',
     'A980': 'Standard button, checkbox and radio tracking. Custom control tracking remains open.',
-    'A954': 'Guest CDEF 258 draws frames. Other custom control behavior is partial.',
+    'A954': 'Guest CDEFs 257 and 258 draw controls. Popup tracking is incomplete.',
     'A98E': 'Controls and guest user-item procedures. Only the UNIX CPU runs callbacks.',
     'A873': 'Dialog and window manager ports only.',
     'A931': 'Live private ROMlib menus. The guest sees a header snapshot.',
@@ -288,7 +301,9 @@ NOTES = {
     'A93E': 'Guest replacement only. Chaining to the original is missing.',
     'A93B': 'Empty startup menu only.',
     'A86F': 'Private port snapshot with two rectangular region handles.',
-    'A9D2': 'Live dialog text objects and an initial private port snapshot. No interactive editing.',
+    'A9D2': 'Live dialog text objects and an initial private port snapshot.',
+    'A9DC': 'Single-byte keyboard edits mirror text, length, selection and activation into COFF.',
+    'A879': 'Restores a saved ROMlib region. Arbitrary guest region changes are ignored.',
     'A9FD': 'Private empty scrap. Size probe only.',
     'A976': 'Live key map in the foreground only.',
     'A88F/17': 'Checks the task word. ShowWindow requests the actual foreground switch.',
@@ -309,23 +324,24 @@ def generate(args):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--raw', type=Path, required=True)
     p.add_argument('--system71', type=Path, required=True, help='directory with Aux.h, Data.c, Files.h, Traps.h')
-    p.add_argument('--qemu', type=Path, required=True)
-    p.add_argument('--qt', type=Path, required=True)
+    p.add_argument('--qemu', type=Path, action='append', required=True)
+    p.add_argument('--qt', type=Path, action='append', required=True)
     p.add_argument('--exports', type=Path, default=L.EXPORTS)
     p.add_argument('--out', type=Path, default=DEFAULT)
     a = p.parse_args(args)
     with a.raw.open('rb') as f:
         files = dict(read_files(f, INPUTS))
-    trace = a.qemu.read_text(errors='replace')
-    rows, wrappers_seen = inventory(files, a.system71, trace,
-                                   a.qt.read_text(errors='replace'), json.loads(a.exports.read_text()))
+    if len(a.qemu) != len(a.qt):
+        p.error('pair each --qemu trace with one --qt replay in the same order')
+    pairs = [(q.read_text(errors='replace'), t.read_text(errors='replace')) for q, t in zip(a.qemu, a.qt)]
+    rows, wrappers_seen = inventory(files, a.system71, pairs, json.loads(a.exports.read_text()))
     ref = [r for r in rows if r['ref']]
     for label, items in [('Q800 cmdo', ref), ('Inventory', rows)]:
         n = sum(r['routed'] for r in items)
         seen = sum(r['routed'] and r['cmdo'] > 0 for r in items)
         print(f'{label}: {n}/{len(items)} routed ({100*n/len(items):.1f}%), {seen} reached by cmdo in Qt')
     template = Path(__file__).with_name('aux_coverage.html').read_text()
-    command = 'ls -a' if "b'ls -a'" in trace else 'ls'
+    command = ' + '.join(workload(trace) for trace, _ in pairs)
     payload = json.dumps(dict(rows=rows, wrappers=wrappers_seen, command=command), separators=(',', ':')).replace('<', r'\u003c')
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(template.replace('/*REPORT*/', payload))

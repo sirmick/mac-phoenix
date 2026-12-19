@@ -5,14 +5,15 @@ Open **Libraries → A/UX API coverage** in MacDecode or open the generated
 the gaps in the successful Q800 workload in order of first use. Select a
 row for its sources, aliases, Qt hits, Q800 PC, matching CFM-68K exports
 and limitations. Filter by family, search a wrapper name, or export the
-filtered list as CSV. **Generated Pascal** lists the 69 adapters,
-including 54 whose trap words Qt reached on cmdo.
+filtered list as CSV. **Generated Pascal** lists the 83 adapters,
+including 65 whose trap words Qt reached on cmdo. **New in grep**
+shows the 12 reference entries added by the second definition.
 
-## List all files and Return
+## Combined ls -a and grep et runs
 
-| Family | Routed / inventory | Routed / Q800 cmdo ls |
+| Family | Routed / inventory | Routed / Q800 union |
 |---|---:|---:|
-| Toolbox trap words | 136 / 859 | 112 / 112 |
+| Toolbox trap words | 150 / 859 | 124 / 124 |
 | AUXDispatch | 2 / 61 | 2 / 2 |
 | OSDispatch | 2 / 80 | 2 / 2 |
 | HFSDispatch sync | 2 / 47 | 2 / 2 |
@@ -20,16 +21,19 @@ including 54 whose trap words Qt reached on cmdo.
 | UNIX syscall slots | 44 / 148 | 18 / 20 |
 | uinter0 | 5 / 67 | 5 / 5 |
 | Other observed ioctl requests | 0 / 1 | 0 / 1 |
-| **Total** | **191 / 1,305 (14.6%)** | **141 / 144 (97.9%)** |
+| **Total** | **205 / 1,305 (15.7%)** | **153 / 156 (98.1%)** |
 
-The Q800 replay on 2026-12-19 recorded 2,807 outer A-line calls,
-71 nested guest calls and 105 selected syscall requests. Apple displayed
-the dialog, selected List all files, ran ls -a and exited zero. Qt reached
-all 141 routed reference entries, including 112 Toolbox words. The older
-default Return census covered 129 distinct entries. The changed option
-and nested tracing added 15. All 15 have routes. The remaining calls
-are getdomainname (#100), _gettimeofday (#136) and TCGETA (40125401).
-Both Return paths tolerate these gaps. Qt also recorded
+On the individual Q800 workloads, Qt reached 141/144 entries with
+routes for ls -a and 148/151 for grep et. Combining the runs counts
+each API once and sums the hits. The first PC is the first occurrence
+in trace order. Check Sources in a row for the individual runs. Each
+Qt log also includes CommandShell, so its startup is counted twice.
+
+The first ls run covered 129 entries. The checkbox and nested drawing
+trace brought it to 144. The grep run added 12 entries, including
+TEKey, clipping and text drawing. Both runs lack routes for
+getdomainname (#100), _gettimeofday (#136) and TCGETA (40125401).
+Both completed despite these gaps. Qt also recorded
 fork, wait, utssys and sigblock outside the Q800 census.
 The observer filters by address space and code address, so syscall
 counts across exec and child processes are not directly comparable.
@@ -74,7 +78,8 @@ needs behavior checks for other workloads.
   final exit. Repeated event counts depend on timing. The report uses
   the first libc compatibility call to split the single Qt pair and
   the AppleDouble path to recognize which job ran first. Use the
-  List all files replay. The Command-period replay has no shell exec.
+  same workload for each corresponding --qemu and --qt pair.
+  The Command-period replay has no shell exec.
 
 ## Regenerate
 
@@ -88,7 +93,11 @@ uses m68k-linux-gnu-objdump on the text sections of libmac.a.
 For the [QEMU GDB run](AUX-Hybrid.md#replay), prefix the gdb-multiarch
 command with `AUX_CENSUS=1 AUX_NESTED=1` and redirect output to
 `$d/trace/option.log`. Click List all files and verify the ls -a
-preview before pressing Return. Check the listing and exit before
+preview before pressing Return. For the second trace run
+`/mac/bin/cmdo grep </tmp/lines` with alpha and beta on separate lines,
+type et and press Return. Save this trace as `$d/trace/grep.log`.
+The reference command labels come from the pinned argv traces.
+Check the listing or match and exit before
 generating the report. The usual diagnostic mode cuts off after 500
 A-lines. The census requires ExitToShell, /bin/sh and exit zero.
 
@@ -100,17 +109,20 @@ d=build/auxdisk
 python3 tools/aux311/bridge.py --check
 ninja -C build executor-desktop executor_tests
 ctest --test-dir build -R '^executor.Exports.WriteTable$'
-AUX_ALL=1 executor/tests/desktop_hybrid.sh build/executor-desktop "$d/trace/h1" \
-  ~/storage/web-library/boot-7.6.1.img >build/click.log
+AUX_ALL=1 executor/tests/desktop_hybrid.sh build/executor-desktop "$d/trace/h3" \
+  ~/storage/web-library/boot-7.6.1.img >build/ls-all-qt.log
+AUX_COMMAND=grep executor/tests/desktop_hybrid.sh build/executor-desktop "$d/trace/h3" \
+  ~/storage/web-library/boot-7.6.1.img >build/grep-qt.log
 python3 -B tools/macdecode/libraries.py --aux \
   --raw "$d/original.raw" --system71 "$d/gh" \
-  --qemu "$d/trace/option.log" --qt build/click.log
+  --qemu "$d/trace/option.log" --qt build/ls-all-qt.log \
+  --qemu "$d/trace/grep.log" --qt build/grep-qt.log
 python3 -B tools/macdecode/test_aux_coverage.py
 ```
 
 MacDecode reads `$MACEMU_STORAGE/macdecode/aux-coverage.html` (default
 storage root ~/storage) at /libraries?scope=aux. Use --out for another
-standalone destination. The private devel server serves only a copy
+standalone destination. The private devel server serves screenshots and a copy
 at ~/storage/work/aux311-coverage/site/index.html on port 8313. Refresh
 that file after regenerating. Keep the reference disk, Apple sources,
 Ghidra output and raw logs outside the served directory and out of Git.

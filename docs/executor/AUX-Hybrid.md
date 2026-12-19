@@ -5,13 +5,13 @@ reach `open("/dev/uinter0", 2)`. Executor reports ENOENT and exits 1.
 On the Q800 it returns fd 3. Apple then attaches shared Macintosh low
 memory and calls NewPtr. The unmodified program displayed **ls Options**
 under QEMU, accepted Return, printed the directory in CommandShell and
-returned to its prompt. See [mouse and callbacks](#h3--mouse-and-callbacks) for current behavior.
+returned to its prompt. See [grep](#h3--grep) for current behavior.
 
 ## Replay
 
 Use a private raw copy of the installed LEMU Q800 disk from the
 [reference setup](../cpu/AUX311.md#repeat-the-measurement). The
-[ten SHA-256 pins](../../tools/aux311/hybrid.sha256) identify the
+[twelve SHA-256 pins](../../tools/aux311/hybrid.sha256) identify the
 native replay inputs. They do not identify a retail install. Keep local
 images and logs outside Git.
 
@@ -26,11 +26,11 @@ executor/tests/desktop_hybrid.sh build/executor-desktop "$root"
 The last command checks CommandShell at CommToolboxDispatch, then
 brings cmdo forward, sends Return and checks execution and exit.
 Prefix it with `AUX_KEY=command-period` for the cancellation path.
-Use `AUX_ALL=1` to select List all files first. Add an Apple System
+Use `AUX_ALL=1` to select List all files first or `AUX_COMMAND=grep` for the search field. Add an Apple System
 disk as the optional third argument to also assert Finder is still active. This uses
 the Qt request interface with argv separated by a newline. No placeholder
 devices or account files. Both programs reach their AppleDouble companions.
-Default extraction still yields 25 files. Hybrid adds seven, including
+Default extraction still yields 25 files. Hybrid adds eight, including
 /shlib/libmac1_s. Terminal continues to package only PROGRAMS.
 
 For the success trace use QEMU 10.0.13 q800, 128 MiB, Quadra 800 ROM,
@@ -721,3 +721,49 @@ host accounts and packaged filesystem are unchanged.
   nested drawing, or direct text editing. TE text bytes and length are
   mirrored through private handles. The Mac menu bar is still empty.
   Rendering and event counts can differ from Q800.
+
+## H3 — grep
+
+[Browser screenshot](http://devel.home.arpa:8313/cmdo-grep.png) ·
+[Combined coverage](AUX-Coverage.md) · [Retro](AUX-Retro.md)
+
+The second definition is /mac/lib/cmdo/g/grep. Extract a fresh
+`--hybrid` directory for 33 files. bin/grep was already a base tool.
+The browser test still accepts the earlier ls-only fixture and only
+runs the grep cases with the new definition. The native grep test
+requires it.
+
+* Q800 ran `/mac/bin/cmdo grep </tmp/lines` with alpha and beta on
+  separate lines. WaitNextEvent delivered 0e65 and 1174 to the field.
+  The accepted command was `/bin/sh -fc 'grep et'`. The result was
+  beta and status 0. The snapshot has been stopped.
+* Qt uses the same two ADB key messages and supplies the two lines via
+  aux-input followed by aux-eof. The trace checks a 30-item, 604-byte
+  dialog, two TEKey returns, the seven-byte preview, exec of sh and grep,
+  five bytes written to stdout and both exits. Command-period cancels
+  without exec. The Qt automation accepts a hex key message as well as
+  the named Return and Command-period requests.
+* Chromium types etx into the focused form and checks the drawn preview,
+  deletes x, presses Return and checks the entire result including the
+  echo. It repeats with zzx, deletes x and checks grep zz returns status
+  1 with only the echo. Both return to Finder.
+
+CDEF 257 now draws the Output and Error controls on the guest CPU.
+CDEF 258 variant 10 needs a saved clip region, font metrics, a pen
+position and text drawing. Each temporary region has a private handle.
+GetClip copies the live region to the guest. SetClip restores the saved
+Mac object. Direct changes to the guest region are ignored. TextEdit
+edits update the guest text bytes, logical size, selection, activation
+and length. This matters because Commando calls GetHandleSize after a key
+and reads the bytes itself. The generator emits the same synchronization
+for TEDelete. Free-form text selection, popup tracking and arbitrary
+region mutation have not been verified.
+
+**Files to search** is a separate boundary. Clicking (185,182) on Qt
+selects item 19, reads DLOG 4000 and stops on ADEA at 00e1d1fe.
+The CODE 1 stub at offset 6772 uses the auto-pop form of Pack3.
+The selector 4 entry at 6774 corresponds to SFPGetFile. Confirm the
+live selector and callback arguments on Q800 before implementing it.
+The interactive file dialog must resolve guest filenames against the
+same private UNIX tree the eventual command reads. Keep real account
+data and host paths out of that tree. Current tests use stdin.
