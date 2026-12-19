@@ -222,57 +222,107 @@ uint8_t *Machine::block(uint32_t addr, uint32_t count) const
     return uint64_t(offset) + count <= it->second.size ? it->second.data.get() + offset : nullptr;
 }
 
+// A/UX v1 AppleDouble entry 2. Keep the application resource fork in
+// this machine's private resource space. Do not open a Finder file.
+void Machine::setApplication(const Files &files, std::string path)
+{
+    applicationFork.clear();
+    path.insert(path.rfind('/') + 1, "%");
+    auto it = files.find(path);
+    if (it == files.end()) return;
+    const auto &file = *it->second;
+    const char *p = file.data();
+    if (file.size() < 26 || longword(p) != 0x51607 || longword(p + 4) != 0x10000) return;
+    size_t end = 26 + 12 * word(p + 24);
+    if (end > file.size()) return;
+    for (size_t i = 26; i < end; i += 12)
+    {
+        if (longword(p + i) != 2) continue;
+        auto offset = longword(p + i + 4), length = longword(p + i + 8);
+        if (offset < end || offset > file.size() || length > file.size() - offset || length < 16) return;
+        const char *fork = p + offset;
+        auto map = longword(fork + 4), mapLength = longword(fork + 12);
+        if (map >= 16 && map <= length && mapLength >= 28 && mapLength <= length - map)
+            applicationFork.assign(fork, length);
+        return;
+    }
+}
+
+// Synchronous HFSDispatch selector 1. The reference fails this lookup
+// even though /mac/bin exists in UNIX. There is no Mac volume mapping
+// for slash paths yet. Never hand ROMlib an embedded UNIX pointer.
+int Machine::openWD(uint32_t pb, bool trace)
+{
+    constexpr int paramErr = -50, fnfErr = -43;
+    if (!valid(pb, 52)) return paramErr;
+    auto name = mem.read32(pb + 18);
+    int err = paramErr;
+    if (!mem.read16(pb + 22) && !mem.read32(pb + 48) && valid(name, 1))
+    {
+        auto length = mem.read8(name);
+        if (length && valid(name, 1u + length) && mem.read8(name + 1) == '/')
+        {
+            err = fnfErr;
+            if (trace)
+            {
+                fprintf(stderr, "  PBOpenWD result=%d path(hex)=", err);
+                for (unsigned i = 1; i <= length; ++i) fprintf(stderr, "%02x", mem.read8(name + i));
+                fprintf(stderr, "\n");
+            }
+        }
+    }
+    mem.write16(pb + 4, 5); // ioQType
+    mem.write16(pb + 6, 0xa260);
+    mem.write16(pb + 16, err); // libmac1_s reads ioResult directly
+    return err;
+}
+
 void Machine::toolbox(Runtime::NewPtr allocatePtr, bool trace)
 {
     auto sp = core->reg(A7);
     auto pc = mem.read32(sp + 2);
     auto op = mem.read16(pc);
-    auto size = core->reg(D0);
-    if (op != 0xa11e)
+    auto d0 = core->reg(D0);
+    auto a0 = core->reg(A0);
+    int err;
+    if (op == 0xa260 && d0 == 1)
+        err = openWD(a0, trace);
+    else if (op == 0xa01f) // DisposePtr accepts only a live allocation base
     {
-        if (trace)
+        err = blocks.erase(a0) ? 0 : -110;
+        if (blocks.empty()) sharedBytes = 0;
+        mem.write16(0x220, err);
+        if (trace) fprintf(stderr, "  %08x DisposePtr(%08x) MemErr=%d\n", pc, a0, err);
+    }
+    else if (op == 0xa11e)
+    {
+        uint32_t ptr = 0;
+        // Bound system heap pressure until the hybrid has its own zone.
+        if (d0 && d0 <= page - sharedBytes && blocks.size() < 64 && !mem.mapped(toolboxBase))
         {
-            fprintf(stderr, "  %08x trap %04x D0=%08x A0=%08x A5=%08x\n", pc, op, size, core->reg(A0), core->reg(A5));
-            if (op == 0xa260 && size == 1 && block(core->reg(A0), 52))
+            if (auto bytes = allocatePtr(d0))
             {
-                auto pb = core->reg(A0);
-                auto name = mem.read32(pb + 18);
-                fprintf(stderr, "  PBOpenWD name=%08x vRefNum=%04x dirID=%08x", name,
-                        mem.read16(pb + 22), mem.read32(pb + 48));
-                if (valid(name, 1))
-                {
-                    auto length = mem.read8(name);
-                    if (valid(name, 1u + length))
-                    {
-                        fprintf(stderr, " path(hex)=");
-                        for (unsigned i = 1; i <= length; ++i) fprintf(stderr, "%02x", mem.read8(name + i));
-                    }
-                }
-                fprintf(stderr, "\n");
+                ptr = toolboxBase + sharedBytes;
+                blocks.emplace(ptr, Block{d0, std::move(bytes)});
+                sharedBytes += (d0 + 3) & ~3u;
             }
         }
+        err = ptr ? 0 : -108;
+        if (trace) fprintf(stderr, "  %08x NewPtr(%u) -> %08x MemErr=%d\n", pc, d0, ptr, err);
+        mem.write16(0x220, err);
+        core->set_reg(A0, ptr);
+    }
+    else
+    {
         char message[80];
         snprintf(message, sizeof message, "unsupported Toolbox trap %04x at %08x D0=%08x A0=%08x",
-                 op, pc, size, core->reg(A0));
+                 op, pc, d0, a0);
         fault = message;
         return;
     }
-    uint32_t ptr = 0;
-    // Bound system heap pressure until the hybrid has its own zone.
-    if (size && size <= page - sharedBytes && blocks.size() < 64 && !mem.mapped(toolboxBase))
-    {
-        if (auto bytes = allocatePtr(size))
-        {
-            ptr = toolboxBase + sharedBytes;
-            blocks.emplace(ptr, Block{size, std::move(bytes)});
-            sharedBytes += (size + 3) & ~3u;
-        }
-    }
-    int err = ptr ? 0 : -108;
-    if (trace) fprintf(stderr, "  %08x NewPtr(%u) -> %08x MemErr=%d\n", pc, size, ptr, err);
-    mem.write16(0x220, err); // MemErr
+    // OS trap return tests the result, preserving X. RTE restores the CCR.
+    mem.write16(sp, (mem.read16(sp) & ~0xf) | (err < 0 ? 8 : err == 0 ? 4 : 0));
     mem.write32(sp + 2, pc + 2);
-    core->set_reg(A0, ptr);
     core->set_reg(D0, err);
     trap = -1;
 }

@@ -1,8 +1,8 @@
 """GDB observer for /mac/bin/cmdo ls on the A/UX 3.1.1 Q800 snapshot.
 
 Source after attaching with gdb-multiarch. See docs/executor/AUX-Hybrid.md.
-Keep the trace private. Only the first A-line and selected syscalls after
-it are interesting here. Tracing the live event loop slows the UI down.
+Keep the trace private. Observe the first few A-lines and selected syscalls.
+Tracing the live event loop slows the UI down.
 """
 
 import re
@@ -72,7 +72,8 @@ def observe():
     # under QEMU/GDB can skip the call entirely.
     aline = 0x10012456
     sites = {0x54a26: 0, 0x549ca: 15}
-    first = watch(aline)
+    lines = watch(aline)
+    remaining = 12
     for site in sites:
         watch(site)
     pending = {}
@@ -89,13 +90,29 @@ def observe():
         if pc == aline:
             addr = saved_pc()
             report(f'aline {addr:08x} {user(addr, 2).hex()} D0={reg("d0"):08x} A5={reg("a5"):08x} USP={usp:08x}')
-            first.delete()
+            op = user(addr, 2)
+            pb = reg("a0") if op == b'\xa2\x60' and reg("d0") == 1 else 0
+            report(f'  CurApRefNum={user(0x900, 2).hex()} A0={reg("a0"):08x} stack={user(usp, 12).hex()}')
+            if pb:
+                data = user(pb, 52)
+                name = int.from_bytes(data[18:22], "big")
+                report(f'  PB {pb:08x} in={data.hex()}')
+                if name:
+                    length = int.from_bytes(user(name, 1), "big")
+                    report(f'  name={user(name + 1, length)!r}')
+            remaining -= 1
+            lines.enabled = False
             after_line = True
             resume = addr + 2
             line_return = watch(resume)
             continue
         elif pc == resume:
             report(f'aline return {pc:08x} D0={reg("d0"):08x} A0={reg("a0"):08x} USP={usp:08x}')
+            report(f'  SR={reg("ps"):04x} stack={user(usp, 12).hex()}')
+            if pb:
+                report(f'  PB out={user(pb, 52).hex()}')
+            if remaining:
+                lines.enabled = True
             line_return.delete()
             resume = None
             continue
@@ -132,8 +149,8 @@ def observe():
             if not any(addr == pc for addr, sp in pending):
                 returns.pop(pc).delete()
             detail = f'out={user(out, length).hex()}' if length else ''
-            if nr == 52:
-                detail += ' CurrentA5=' + user(0x904, 4).hex()
+            if nr == 52 or (nr == 54 and not after_line):
+                detail += ' CurApRefNum=' + user(0x900, 2).hex() + ' CurrentA5=' + user(0x904, 4).hex()
             report(f' -> D0={reg("d0"):08x} D1={reg("d1"):08x} C={reg("ps") & 1} A0={reg("a0"):08x} {detail}')
             continue
         else:

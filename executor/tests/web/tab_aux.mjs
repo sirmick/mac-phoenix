@@ -29,12 +29,12 @@ try {
     if (hybrid) {
         for (const argv of ['/mac/bin/cmdo\nls', '/mac/bin/CommandShell']) {
             assert.deepEqual(await request(page, 'aux-exec', argv), {
-                status: 139, output: '', error: 'unsupported Toolbox trap a260 at 47e09264 D0=00000001 A0=00e00000'
+                status: 139, output: '', error: 'unsupported Toolbox trap abf9 at 47e03bf0 D0=00000002 A0=00000900'
             });
         }
         assert.equal(await request(page, 'app'), 'Finder');
         assert(await until(() => request(page, 'windows').then(ws => ws.some(w => w.title === 'Desktop')), 15000));
-        console.log('PASS hybrid startup through NewPtr');
+        console.log('PASS hybrid startup through PBOpenWD and DisposePtr');
     }
     if (probe)
         assert.deepEqual(await request(page, 'aux-exec', '/bin/probe'),

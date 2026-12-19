@@ -24,7 +24,7 @@ executor/tests/desktop_hybrid.sh build/executor-desktop "$root"
 ```
 
 The last command succeeds when **both** original binaries reproduce the
-current PBOpenWD stop after a successful allocation. Add an Apple System
+current AUXDispatch stop after PBOpenWD and DisposePtr. Add an Apple System
 disk as the optional third argument to also assert Finder is still active. This uses
 the Qt request interface with argv separated by a newline. No placeholder
 devices or account files. Both programs reach their AppleDouble companions.
@@ -49,7 +49,7 @@ CommandShell. Press Return in the dialog. The observer finishes at
 exit entry. It assumes this kernel's vectors at VBR zero and captures
 URP at cmdo entry 100001ee. Launch only this workload. It follows the
 address space through exec while URP is unchanged. This is a targeted
-startup observer, not a complete syscall audit. It reads only resident
+startup observer, not a complete syscall audit. It samples the first twelve outer A-lines and reads only resident
 direct 4 KiB pages. An empty memory sample is inconclusive. Avoid user
 breakpoints on TRAP instructions. In a control run TRAP #15 selectors
 came back unchanged and cmdo exited early. Kernel vector breakpoints
@@ -111,7 +111,7 @@ the COFF wrapper at PC+2 with A0, D0 and its own MemErr updated.
 | WDPBRec at A0 | ioNamePtr points to Pascal /mac/bin on the UNIX stack, ioVRefNum=0, ioWDDirID=0 |
 
 The two address spaces remain separate. The Macintosh block stays
-in the System heap, released with DisposePtr on machine destruction.
+in the System heap, released on DisposePtr or machine destruction.
 Directly reusing a Macintosh address worked on Apple System 7.6.1 but
 failed in the default configuration. The COFF CPU reserves page zero.
 It now sees bounded aliases in a 64 KiB window at 00e00000, with at
@@ -135,11 +135,46 @@ Limits for this experiment:
 * tLOW uses the private low page with a provisional CurrentA5 of 8000.
   It does not share Finder globals or implement task switching. Fork
   after attach is unsupported. The bridge has no general shared memory,
-  application heap, DisposePtr trap, or window/event support yet.
+  application heap or window/event support yet.
 * Unsupported Toolbox calls stop the UNIX job (status 139 with diagnostic).
   The first window milestone remains open. No Finder launch association yet.
 
-Next measure the same PBOpenWD on the reference. Extend the GDB observer
-past the first A-line and capture the 52 bytes before and after, D0 and
-the WD reference consumed next. Test the smallest working-directory
-translation against the imported tree before committing to a volume format.
+## H2 — Working directory and application resource fork
+
+Three Q800 runs of cmdo ls returned **fnfErr (-43)** for the Pascal
+string /mac/bin, despite the directory existing in UNIX. The dialog
+still appeared. Return led to /bin/sh and exit 0. This startup path
+does not require mounting the UNIX tree as a Macintosh volume.
+
+* At 47e09264 the 52-byte WDPBRec contained ioWDProcID ???? and zero
+  ioVRefNum and ioWDDirID. The return had D0=ffffffd5, SR=0008, A0
+  unchanged and ioResult=ffd5 at offset 16. No WD reference was issued.
+  qType became 5 and ioTrap a260. The reference also wrote a private
+  ioCmdAddr, which Executor leaves alone. libmac1_s reads ioResult at
+  47e06360 and copies ioVRefNum at 47e063a2.
+* At 47e083ac DisposePtr freed that allocation. D0 returned zero,
+  SR=0004. Executor removes the alias and releases the backing block.
+  HybridWorkingDirectory checks the signed error, unchanged vRefNum,
+  an unmapped name and a fault on use after disposal. Only synchronous
+  absolute slash paths with default volume and directory are modeled.
+  Other forms return paramErr. No successful WD lookup is implemented.
+* During UI_ATTACHLAYER the Q800 changed CurApRefNum at 0900 from
+  0294 to 040c and CurrentA5 from 00f0c8b0 to 00e768a4 in one run.
+  At 47e03b8e the library tests CurApRefNum. With zero, Executor took
+  OpenRFPerm at 47e0c12a. With the application fork bound, it follows
+  the Q800 branch. UI_SETCOFFNAME locates the imported v1 AppleDouble
+  companion. UI_ATTACHLAYER publishes a machine-local refnum 2 for
+  its resource entry (334 bytes for cmdo, 75360 for CommandShell).
+  Zero means no usable entry. This is a private copy with basic range
+  checks. There is no general Resource Manager or shared Finder refnum.
+  The Q800 trace establishes the nonzero refnum, not its underlying file.
+
+**Next stop on Qt and WASM** — both binaries reach ABF9 at 47e03bf0
+with A0=0900 and D0=2. The A/UX header /usr/include/mac/aux.h calls
+this AUXDispatch. The selector comes from the stack. On QEMU cmdo
+passes a null pointer and 002f (AUX_ATTACHTIMER), then a null pointer
+and 002e (AUX_BEGINAPPLICATION) at 47e03c0e. Each consumes six bytes
+and leaves a zero long in the Pascal result slot. D0 holds A5 on return.
+OSDispatch A88F selectors 0013 and 0011 follow, then EventAvail A971.
+Measure the timer and application state needed for the first event
+before implementing those calls. The window milestone is still open.

@@ -173,7 +173,7 @@ TEST(Aux68k, ForkSharesOpenFilePosition)
 
 // High text leaves address zero available for tLOW. Use the same TRAP #0
 // stack layout as libmac1_s, including the slot for a return address.
-static std::string hybrid(bool overrun)
+static std::string hybrid(std::initializer_list<unsigned> body)
 {
     auto image = program({
         0x42a7, 0x4878, 2, 0x4879, 0x1000, 0x0100, 0x42a7, 0x7005, 0x4e40, // open uinter0
@@ -183,15 +183,16 @@ static std::string hybrid(bool overrun)
         0x4878, 0x2000, 0x2f3c, 0x800a, 0x5125, 0x4878, 3, 0x42a7, 0x7036, 0x4e40, // UI_ATTACHLAYER
         0x4878, 1, 0x2f3c, 0x2000, 0x5101, 0x4878, 3, 0x42a7, 0x7036, 0x4e40, // UI_SET
         0x2a78, 0x0904, 0x7034, 0xa11e, // movea.l CurrentA5,a5; NewPtr(52)
-        0x214d, 18,                      // store A5 at the PB's unaligned ioNamePtr
-        0x217c, 0x4142, 0x4344, 48,      // last four bytes
-        0x117c, 0x45, overrun ? 52u : 51u,
-        0x4878, 4, 0x4868, 48, 0x4878, 1, 0x42a7, 0x7004, 0x4e40, // write(1,ptr+48,4)
-        0x2068, 18, 0x2008, 0xe088, 0x2040, 0x7001, 0x4e4f // exit(A5 >> 8) via #15
     });
     for (int off : {36, 40, 56, 60}) put(image, off, 0x10000000);
+    for (unsigned w : body)
+    {
+        image.push_back(w >> 8);
+        image.push_back(w);
+    }
     image.resize(88 + 256);
-    image.append("/dev/uinter0", 13);
+    image.append("/dev/uinter0\0", 14);
+    image.append("\x08/mac/bin", 9);
     put(image, 64, image.size() - 88);
     put(image, 24, image.size() - 88);
     return image;
@@ -207,7 +208,14 @@ TEST(Aux68k, HybridMemory)
     });
     for (bool overrun : {false, true})
     {
-        ASSERT_TRUE(r.put("/hybrid", hybrid(overrun)));
+        auto image = hybrid({
+            0x214d, 18,                      // store A5 at the PB's unaligned ioNamePtr
+            0x217c, 0x4142, 0x4344, 48,      // last four bytes
+            0x117c, 0x45, overrun ? 52u : 51u,
+            0x4878, 4, 0x4868, 48, 0x4878, 1, 0x42a7, 0x7004, 0x4e40, // write(1,ptr+48,4)
+            0x2068, 18, 0x2008, 0xe088, 0x2040, 0x7001, 0x4e4f // exit(A5 >> 8) via #15
+        });
+        ASSERT_TRUE(r.put("/hybrid", image));
         ASSERT_EQ("", r.start({"/hybrid"}));
         r.run(32);
         ASSERT_NE(nullptr, allocation) << r.error();
@@ -225,6 +233,36 @@ TEST(Aux68k, HybridMemory)
             EXPECT_EQ("ABCE", r.output());
         }
         allocation.reset();
+    }
+}
+
+TEST(Aux68k, HybridWorkingDirectory)
+{
+    static std::shared_ptr<uint8_t> pb;
+    Runtime r([](uint32_t size) {
+        pb.reset(new uint8_t[size](), std::default_delete<uint8_t[]>());
+        return pb;
+    });
+    for (bool badName : {false, true})
+    {
+        auto image = hybrid({
+            0x217c, badName ? 0x2000u : 0x1000u, 0x010e, 18, // Pascal /mac/bin or unmapped
+            0x7001, 0xa260, 0x2140, 32, // PBOpenWD, save D0 in unused bytes
+            0xa01f,                 // DisposePtr
+            0x1010                  // read after dispose must fault
+        });
+        ASSERT_TRUE(r.put("/mac/bin/test", image));
+        ASSERT_EQ("", r.start({"/mac/bin/test"}));
+        r.run(32);
+        ASSERT_NE(nullptr, pb);
+        EXPECT_EQ(1, pb.use_count());
+        EXPECT_EQ(0xff, pb.get()[16]);
+        EXPECT_EQ(uint8_t(badName ? -50 : -43), pb.get()[17]);
+        EXPECT_EQ(pb.get()[17], pb.get()[35]);
+        EXPECT_EQ(0, pb.get()[22]);
+        EXPECT_EQ(0, pb.get()[23]);
+        EXPECT_NE(std::string::npos, r.error().find("unmapped address 00e00000")) << r.error();
+        pb.reset();
     }
 }
 } // namespace

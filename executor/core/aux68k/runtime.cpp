@@ -564,11 +564,17 @@ struct Runtime::State
                         if (mem.read32(c) != unsigned(p.pid)) return done(invalid);
                         if (!stringAt(m, mem.read32(c + 4), path)) return done(badAddress);
                         if (path.size() != mem.read16(c + 8)) return done(invalid);
+                        m.setApplication(fs, normalize(p.cwd, path));
                         if (trace) fprintf(stderr, "  UI_SETCOFFNAME %s length %u\n", path.c_str(), mem.read16(c + 8));
                         return done(0);
                     case 0x800a5125: // UI_ATTACHLAYER
                         if (!m.valid(c, 10)) return done(badAddress);
                         if (m.ui != Machine::UI::attached || mem.read32(c) != 0) return done(invalid);
+                        // One local resource file refnum. Zero leaves libmac1_s
+                        // on its OpenRFPerm fallback when no fork was supplied.
+                        mem.write16(0x900, m.applicationFork.empty() ? 0 : 2);
+                        if (trace) fprintf(stderr, "  UI_ATTACHLAYER CurApRefNum=%u fork=%zu\n",
+                                           mem.read16(0x900), m.applicationFork.size());
                         m.ui = Machine::UI::layer;
                         return done(0);
                     case 0x20005101: // UI_SET

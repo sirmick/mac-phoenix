@@ -32,6 +32,7 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     uint32_t sharedBytes = 0;
     uint8_t *block(uint32_t address, uint32_t size) const;
 
+    int openWD(uint32_t pb, bool trace);
     bool allocate(uint32_t addr, uint32_t count);
 
   public:
@@ -39,6 +40,8 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     enum class UI { inactive, synced, located, attached, layer, enabled };
     UI ui = UI::inactive;
     bool lowFree = false;
+    std::string applicationFork;
+    void setApplication(const Files &files, std::string path);
     void toolbox(Runtime::NewPtr allocate, bool trace);
     cpu::GuestMemory mem;
     std::unique_ptr<cpu::Core> core;

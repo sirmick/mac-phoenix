@@ -14,10 +14,10 @@ Qt and browser WASM together. Use ordinary document associations for COFF
 and scripts. No custom Finder, new Commando interpreter or Apple kernel
 port is required to start. Persistent volume format is still undecided.
 
-**Resume in H2 at PBOpenWD.** [Replay, measurements and next experiment](AUX-Hybrid.md).
-The Q800 ran cmdo ls through the dialog and shell. Both Executor frontends
-now run the original NewPtr(52) and reach HFSDispatch selector 1 with
-/mac/bin in a WDPBRec. Trace that call on the Q800 before implementing it.
+**Resume in H2 at AUXDispatch.** [Replay and trace](AUX-Hybrid.md).
+Apple returns fnfErr for PBOpenWD on /mac/bin. Executor now follows
+that path through DisposePtr and binds a private application fork.
+The next call is ABF9 at 47e03bf0, selector 47 on the Pascal stack.
 Keep the live demo separate from disposable test instances.
 
 ## H1 — Pin and trace hybrid startup (complete)
