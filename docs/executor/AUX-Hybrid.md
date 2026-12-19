@@ -5,7 +5,7 @@ reach `open("/dev/uinter0", 2)`. Executor reports ENOENT and exits 1.
 On the Q800 it returns fd 3. Apple then attaches shared Macintosh low
 memory and calls NewPtr. The unmodified program displayed **ls Options**
 under QEMU, accepted Return, printed the directory in CommandShell and
-returned to its prompt. See [Return and Cancel](#h3--return-and-cancel) for current behavior.
+returned to its prompt. See [mouse and callbacks](#h3--mouse-and-callbacks) for current behavior.
 
 ## Replay
 
@@ -26,7 +26,7 @@ executor/tests/desktop_hybrid.sh build/executor-desktop "$root"
 The last command checks CommandShell at CommToolboxDispatch, then
 brings cmdo forward, sends Return and checks execution and exit.
 Prefix it with `AUX_KEY=command-period` for the cancellation path.
-Add an Apple System
+Use `AUX_ALL=1` to select List all files first. Add an Apple System
 disk as the optional third argument to also assert Finder is still active. This uses
 the Qt request interface with argv separated by a newline. No placeholder
 devices or account files. Both programs reach their AppleDouble companions.
@@ -664,7 +664,60 @@ after A9F4 to inspect USP. The snapshot has been stopped.
   guest exit syscall with status 1. The synthetic HybridExitToShell test
   also checks the first handler argument and rejects an odd address.
 
-The current workload uses aux-exec. Finder launch, Terminal integration,
+That checkpoint used aux-exec. Finder launch, Terminal integration,
 mouse input, custom CDEFs, user-item drawing, faithful help and preview
 and nonempty menu restoration remain open. No CommandShell or Apple ROM
 is needed for this Executor replay. The original A/UX files are required.
+
+
+## H3 — Mouse and callbacks
+
+[Qt checkbox](http://devel.home.arpa:8313/cmdo-qt-all.png) ·
+[Chromium checkbox](http://devel.home.arpa:8313/cmdo-all.png) ·
+[Chromium radio](http://devel.home.arpa:8313/cmdo-long.png)
+
+The isolated Q800 observer followed a click at global (387,441).
+FindWindow returned inContent. GlobalToLocal produced (51,146).
+FindDialogItem returned zero-based 3. DialogSelect returned true.
+The preview became ls -a and Return led to execve with /bin/sh,
+-fc and ls -a, then exit 0. The observer now logs the first four argv
+strings in census mode. Keep the output private. The VM was stopped.
+
+The Qt replay clicked (107,221) on its smaller screen. Both targets
+identified item 4. In Chromium, Playwright clicked the checkbox, checked
+the command drawn by QuickDraw and verified that the actual guest ls
+output included . and .. before bin, dev, mac, shlib and tmp. A press
+on Cancel released outside left the dialog running. Clicking Cancel
+exited 1 with no output. Selecting Long format and clicking the ls
+button ran ls -l and exited 0. This last browser case supplies synthetic
+/etc/passwd and /etc/group with one root entry each. Without those files
+ls -l reported that passwd could not be opened and exited 2. The images,
+host accounts and packaged filesystem are unchanged.
+
+### Implementation and limits
+
+* The host passes mouse events to the front process. DialogSelect uses
+  ROMlib hit tests and highlights standard controls. It yields with the
+  guest trap intact until mouse-up, checks the release point and returns
+  the selected item. The guest decides which option or action that means.
+* The Q800 outer trace hid QuickDraw and TextEdit work done during
+  UpdateDialog. With AUX_NESTED the observer keeps the A-line breakpoint
+  armed and records those entries without losing the outer return.
+  In this reference, CDEF 258 and user items 21 and 23 account for the
+  guest drawing calls. The procedures paint group frames and titles,
+  help and command text. Their Pascal calls include nested TESetText,
+  EraseRect, TEUpdate and TETextBox. The initial help has 83 bytes and
+  the preview changes from two bytes to five for ls -a.
+* ROMlib draws standard items. The bridge hides the backing controls for
+  the guest frames during that draw and queues intersecting drawCntl and
+  user-item procedures on the UNIX CPU. Each returns through a private
+  AFFF trap at 8230. The bridge verifies Pascal stack cleanup, restores
+  integer registers, USP, PC and SR, then continues the remaining draws.
+  The existing CPU slice budget applies. A synthetic dialog calls GetPort
+  inside a user item and checks the arguments, register and stack state.
+* Current support assumes a matching active dialog port, one update at a
+  time and CDEF 258's measured drawing variants. It does not implement
+  general control definition messages, CDEF 257 popup tracking, arbitrary
+  nested drawing, or direct text editing. TE text bytes and length are
+  mirrored through private handles. The Mac menu bar is still empty.
+  Rendering and event counts can differ from Q800.

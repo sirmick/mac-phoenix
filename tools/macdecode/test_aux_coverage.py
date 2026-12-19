@@ -9,6 +9,9 @@ class Coverage(unittest.TestCase):
         log = """aline 47e03bf0 abf9 D0=0000040c
   before ticks=00000000
   flags=7a00 stack=00000000002f0000
+  nested 40819e18 a874 stack=00
+  nested 002ceeee a898 stack=00
+  nested 00e18ada a898 stack=00
 aline 47e09d82 a88f D0=00000000
   flags=7a00 stack=001300000000
 aline 47e09264 a260 D0=00000007
@@ -20,7 +23,7 @@ aline 47e0c500 a9f4 D0=00000000
 00009cb2 trap0 #1 00000000 00403d16 fffffe20
 """
         self.assertEqual([k for k, _ in coverage.reference(log)],
-                         ['ABF9/47', 'A88F/19', 'A260/7', 'UI/0', 'IO/40125401',
+                         ['ABF9/47', 'A898', 'A88F/19', 'A260/7', 'UI/0', 'IO/40125401',
                           'A9F4', 'SYS/59', 'SYS/1'])
         for bad in (log.replace('a9f4', 'a912'), log.replace('#1 00000000', '#1 00000001')):
             with self.assertRaises(ValueError):
@@ -29,6 +32,7 @@ aline 47e0c500 a9f4 D0=00000000
     def test_replay(self):
         log = """1 47f066e4 trap15 #127 00000000 00000000 00000000
   bridge a260 7 returned
+  bridge afff 0 returned
   bridge a97d 0 stopped
 1 47f066e4 trap15 #127 00000000 00000000 00000000
   bridge a08b 0 stopped

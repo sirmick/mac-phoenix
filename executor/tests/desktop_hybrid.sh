@@ -6,12 +6,14 @@ system=${3:-}
 pairs=${4:-1}
 [[ $pairs =~ ^[1-9][0-9]*$ ]] || exit 2
 jobs=$((2 * pairs))
+option=${AUX_ALL:-0}
+[[ $option == 0 || $option == 1 ]] || exit 2
 key=${AUX_KEY:-return}
 [[ $key == return || $key == command-period ]] || exit 2
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-args=(--data "$work/data" --timeout 30 --screenshot "$work/s.png" --screenshot-delay 1 --quit)
+args=(--data "$work/data" --timeout 30 --screenshot "$work/s.png" --screenshot-delay 3 --quit)
 if [[ -n $system ]]; then args+=(--system "$system"); fi
 for name in bin/{ls,sh} shlib/{libc1_s,libmac1_s} mac/bin/{cmdo,%cmdo,Commando,CommandShell,%CommandShell} mac/lib/cmdo/l/ls; do
     [[ -f "$root/$name" ]] || { echo "Missing fixture $name" >&2; exit 1; }
@@ -26,6 +28,9 @@ for ((i=0; i<pairs; ++i)); do
     # Delay(8) needs real elapsed time. Send the last key and allow the
     # normal event loop to finish the job before the screenshot.
     if ((i + 1 == pairs)); then
+        if ((option)); then
+            args+=(--request 'aux-click 107 221' --request aux-poll --request aux-poll)
+        fi
         args+=(--request "aux-key $key")
     else
         args+=(--request aux-stop)
@@ -36,7 +41,7 @@ if grep -Eq '\[Executor\] fatal:|syn68k: illegal instruction' "$work/log"; then
     grep -A18 -E '\[Executor\] fatal:|syn68k: illegal instruction' "$work/log"
     exit 1
 fi
-grep -E 'trap(0|15) #|^  (bridge|path|unsupported|47e|InitGraf|manager|MenuKey|OpenPort|TENew|First control|EqualString|PtrToHand|NewDialog|ShowWindow|UpdateDialog|WNE|ExitToShell|GetMenuBar|OpenResFile|Get1Resource|InitZone|LoadSeg|PBGetWDInfo|PBOpenWD|UI_ATTACHLAYER|AUXDispatch|OSDispatch|EventAvail)|request aux-|^ls:' "$work/log"
+grep -E 'trap(0|15) #|^  (bridge|path|unsupported|47e|InitGraf|manager|MenuKey|OpenPort|TENew|First control|EqualString|PtrToHand|callback|TESetText|DialogSelect|NewDialog|ShowWindow|UpdateDialog|WNE|ExitToShell|GetMenuBar|OpenResFile|Get1Resource|InitZone|LoadSeg|PBGetWDInfo|PBOpenWD|UI_ATTACHLAYER|AUXDispatch|OSDispatch|EventAvail)|request aux-|^ls:' "$work/log"
 [[ $(grep -c 'request aux-load .*: true$' "$work/log") == 10 ]]
 grep -Fxq '  path /mac/bin/%cmdo' "$work/log"
 grep -Fxq '  path /mac/bin/%CommandShell' "$work/log"
@@ -77,9 +82,20 @@ done
 for expected in a98d=65 a954=24 a98e=30 a95d=22 a963=30 a95b=3 a958=4 a813=3 a9d1=3 \
                 a931=2 a826=11 a943=22 a946=2 a024=11 a025=11; do
     extra=0
-    case ${expected%=*} in a98d|a95d) extra=2 ;; esac
+    case ${expected%=*} in
+        a98d) extra=$((2 + 2 * option)) ;;
+        a95d) extra=2 ;;
+        a963) extra=$option ;;
+    esac
     [[ $(grep -Fc "bridge ${expected%=*} 0 returned" "$work/log") == "$((${expected#*=} * pairs + extra))" ]]
 done
+grep -Fq 'callback CDEF 9 ' "$work/log"
+grep -Fq 'callback userItem 21 ' "$work/log"
+grep -Fq 'callback userItem 23 ' "$work/log"
+if ((option)); then
+    grep -Fq 'DialogSelect item=4 part=11' "$work/log"
+    grep -Eq '^  TESetText .* bytes=5$' "$work/log"
+fi
 # The first dialog owns the front layer and receives an update before
 # keyboard delivery. Repeated pairs reuse the imported files.
 [[ $(grep -Fc 'request app: "cmdo"' "$work/log") == "$pairs" ]]

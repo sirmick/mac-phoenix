@@ -16,9 +16,9 @@ Qt and browser WASM together. Use ordinary document associations for COFF
 and scripts. No custom Finder, new Commando interpreter or Apple kernel
 port is required to start. Persistent volume format is still undecided.
 
-**Resume in H3 with one changed option.** [Return and Cancel](AUX-Hybrid.md#h3--return-and-cancel)
-work twice on Qt and WASM. Trace a checkbox click, preview and resulting
-argv in QEMU. CommandShell remains at CommToolboxDispatch.
+**Resume in H3 with a second definition.** [Mouse and callback verification](AUX-Hybrid.md#h3--mouse-and-callbacks)
+covers ls, ls -a, ls -l and both cancellation paths. Try grep with a
+small input file. CommandShell remains at CommToolboxDispatch.
 Keep the live demo separate from disposable test instances.
 Review [deferred work](#deferred-work) and refresh the [API coverage report](AUX-Coverage.md) at each milestone.
 
@@ -51,8 +51,10 @@ manifest and the measured UI and shared memory sequence.
 
 ## H3 — Original Commando end to end
 
-The keyboard ls milestone passed with the original cmdo, Commando, sh
-and ls. The broader interaction work below remains open.
+The original cmdo, Commando, sh and ls passed default execution and
+keyboard cancellation on both targets. The checkbox and preview work
+on both. Chromium also passed a radio selection, Run, mouse Cancel and
+release outside a button. File selection and a second definition are open.
 
 * Trace how cmdo obtains its MPST/MPS resource file and the script.
   Supply only accessed resources first. Compare ls options, help, file
@@ -182,12 +184,12 @@ both Qt and WASM as these paths become reachable.
 | Manager startup | Only private suspend-event flushing, cursor state and nil InitDialogs callbacks are modeled. Verify foreground menus and input as soon as a window appears. |
 | Trap patches | MenuKey and RecoverHandle replacements are private to the COFF CPU. The original MenuKey call still stops. Verify RecoverHandle chaining. Trace cleanup and verify restore when canceling and repeating cmdo. |
 | Syscall 136 | cmdo uses TRAP #15 at 47f0677a after installing MenuKey. QEMU returned zero. Executor reports ENOSYS. The kernel table names it _gettimeofday. Compare its output before relying on time values. |
-| Custom controls | Replace the standard backing controls for CDEF 257/258. Implement COFF user-item callbacks before trusting rendering. Synchronize guest menu contents, text edits, dialog text handles and port regions. Test changed options and mouse Cancel against Q800. |
+| Custom controls | CDEF 258 draws through the UNIX CPU. Implement CDEF 257 menu controls and custom hit testing, tracking and action callbacks. Check More options, Output & Error and file selection. Compare mouse Cancel with Q800. Test nested updates and arbitrary definition lifetimes. |
 | Toolbox memory | The outer 64 KiB alias window now coexists with one guest parsing zone. Master pointers are fixed. Check pressure, compaction, zone disposal, handle reuse and nested color handles before relying on them. Check Finder survives a failed allocation. |
 | Working directories | The observed /mac/bin failure is correct on Apple. Default root open and lookup now work. Verify close, relative names, other directories, async completion and ioCmdAddr before file selection or F1. |
 | Resource forks | CurApRefNum 2 names a private copy from the v1 % companion. The Q800 trace proves a nonzero refnum only. Commando CODE resources load from AppleSingle. Check lookup order, casing, repeated resource identity, missing forks, OpenRFPerm fallback and close. Verify grep as well as ls. |
 | Nested application | The second InitGraf has a distinct thePort slot. OpenPort uses guest copies of rectangular regions. Verify ClosePort, nonrectangular clipping and drawing before relying on live ports. Scrap is empty, cursor changes private and trap probes limited to startup. The menu snapshot currently accepts empty bars only. Test restoration of A5, stack, zone and patches on exit. |
-| Dialog and TextEdit | Check live editing, callbacks and disposal. Compare TEActivate and zero-sleep polling with the Q800. Track typed input through the foreground process and verify that no events leak back to Finder. |
+| Dialog and TextEdit | Help and preview redraw via user-item callbacks. Check direct editing and disposal. Compare TEActivate and zero-sleep polling with the Q800. Track typed input through the foreground process and verify that no events leak back to Finder. |
 | Environment | Only the A/UX bit of HWCfgFlags is set. SysEnvirons reflects Executor. Volume probes supply minimal private root metadata. Verify other bits, directories and volume fields when used. |
 | Launch path | Hybrid support is available through aux-exec only. The packaged Terminal has a separate runtime and 25-file set. At H3/F1, test a real launch from Finder and Terminal with an already busy shell, including Cancel, relaunch and exit status. |
 

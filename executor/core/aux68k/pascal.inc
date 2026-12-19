@@ -39,6 +39,26 @@ case 0xa860: // WaitNextEvent
     m.mem.write8(usp + 14, result);
     return finish(14);
 }
+case 0xa870: // LocalToGlobal
+{
+    if (!m.valid(usp, 4)) return false;
+    GUEST<Point> a0{};
+    auto addr0 = m.mem.read32(usp + 0);
+    if (!read(addr0, a0)) return false;
+    C_LocalToGlobal(&a0);
+    write(addr0, a0);
+    return finish(4);
+}
+case 0xa871: // GlobalToLocal
+{
+    if (!m.valid(usp, 4)) return false;
+    GUEST<Point> a0{};
+    auto addr0 = m.mem.read32(usp + 0);
+    if (!read(addr0, a0)) return false;
+    C_GlobalToLocal(&a0);
+    write(addr0, a0);
+    return finish(4);
+}
 case 0xa873: // SetPort
 {
     if (!m.valid(usp, 4)) return false;
@@ -51,6 +71,55 @@ case 0xa874: // GetPort
     if (!doGetPort(m.mem.read32(usp + 0))) return false;
     return finish(4);
 }
+case 0xa898: // GetPenState
+{
+    if (!m.valid(usp, 4)) return false;
+    PenState a0{};
+    auto out0 = m.mem.read32(usp + 0);
+    if (!m.valid(out0, sizeof a0)) return false;
+    C_GetPenState(&a0);
+    write(out0, a0);
+    return finish(4);
+}
+case 0xa899: // SetPenState
+{
+    if (!m.valid(usp, 4)) return false;
+    PenState a0{};
+    auto addr0 = m.mem.read32(usp + 0);
+    if (!read(addr0, a0)) return false;
+    C_SetPenState(&a0);
+    return finish(4);
+}
+case 0xa89b: // PenSize
+{
+    if (!m.valid(usp, 4)) return false;
+    C_PenSize(int16_t(m.mem.read16(usp + 2)), int16_t(m.mem.read16(usp + 0)));
+    return finish(4);
+}
+case 0xa89d: // PenPat
+{
+    if (!m.valid(usp, 4)) return false;
+    Pattern a0{};
+    if (!read(m.mem.read32(usp + 0), a0)) return false;
+    C_PenPat(&a0);
+    return finish(4);
+}
+case 0xa8a1: // FrameRect
+{
+    if (!m.valid(usp, 4)) return false;
+    Rect a0{};
+    if (!read(m.mem.read32(usp + 0), a0)) return false;
+    C_FrameRect(&a0);
+    return finish(4);
+}
+case 0xa8a3: // EraseRect
+{
+    if (!m.valid(usp, 4)) return false;
+    Rect a0{};
+    if (!read(m.mem.read32(usp + 0), a0)) return false;
+    C_EraseRect(&a0);
+    return finish(4);
+}
 case 0xa8ad: // PtInRect
 {
     if (!m.valid(usp, 10)) return false;
@@ -59,6 +128,14 @@ case 0xa8ad: // PtInRect
     if (!read(usp + 4, a0) || !read(m.mem.read32(usp + 0), a1)) return false;
     auto result = C_PtInRect(a0, &a1);
     m.mem.write8(usp + 8, result);
+    return finish(8);
+}
+case 0xa8b0: // FrameRoundRect
+{
+    if (!m.valid(usp, 8)) return false;
+    Rect a0{};
+    if (!read(m.mem.read32(usp + 4), a0)) return false;
+    C_FrameRoundRect(&a0, int16_t(m.mem.read16(usp + 2)), int16_t(m.mem.read16(usp + 0)));
     return finish(8);
 }
 case 0xa915: // ShowWindow
@@ -100,6 +177,14 @@ case 0xa928: // InvalRect
     if (!read(m.mem.read32(usp + 0), a0)) return false;
     C_InvalRect(&a0);
     return finish(4);
+}
+case 0xa92c: // FindWindow
+{
+    if (!m.valid(usp, 10)) return false;
+    uint32_t result = 0;
+    if (!doFindWindow(m.mem.read32(usp + 4), m.mem.read32(usp + 0), result)) return false;
+    m.mem.write16(usp + 8, result);
+    return finish(8);
 }
 case 0xa931: // NewMenu
 {
@@ -390,6 +475,7 @@ case 0xa980: // DialogSelect
     if (!m.valid(usp, 14)) return false;
     uint32_t result = 0;
     if (!doDialogSelect(m.mem.read32(usp + 8), m.mem.read32(usp + 4), m.mem.read32(usp + 0), result)) return false;
+    if (retry) return true;
     m.mem.write8(usp + 12, result);
     return finish(12);
 }
@@ -398,6 +484,14 @@ case 0xa983: // DisposeDialog
     if (!m.valid(usp, 4)) return false;
     if (!doDisposeDialog(m.mem.read32(usp + 0))) return false;
     return finish(4);
+}
+case 0xa984: // FindDialogItem
+{
+    if (!m.valid(usp, 10)) return false;
+    uint32_t result = 0;
+    if (!doFindDialogItem(m.mem.read32(usp + 4), m.mem.read32(usp + 0), result)) return false;
+    m.mem.write16(usp + 8, result);
+    return finish(8);
 }
 case 0xa98d: // GetDialogItem
 {
@@ -430,6 +524,18 @@ case 0xa9c8: // SysBeep
     if (!m.valid(usp, 2)) return false;
     C_SysBeep(int16_t(m.mem.read16(usp + 0)));
     return finish(2);
+}
+case 0xa9ce: // TETextBox
+{
+    if (!m.valid(usp, 14)) return false;
+    if (!doTETextBox(m.mem.read32(usp + 10), int32_t(m.mem.read32(usp + 6)), m.mem.read32(usp + 2), int16_t(m.mem.read16(usp + 0)))) return false;
+    return finish(14);
+}
+case 0xa9cf: // TESetText
+{
+    if (!m.valid(usp, 12)) return false;
+    if (!doTESetText(m.mem.read32(usp + 8), int32_t(m.mem.read32(usp + 4)), m.mem.read32(usp + 0))) return false;
+    return finish(12);
 }
 case 0xa9d1: // TESetSelect
 {

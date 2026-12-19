@@ -22,6 +22,7 @@
 #include <chrono>
 #include <cstring>
 #include <fstream>
+#include <sstream>
 #include <memory>
 #include <syn68k_public.h>
 #include <time/syncint.h>
@@ -322,11 +323,26 @@ std::optional<std::string> aux_request(const std::string &op, const std::string 
     if (!runtime) runtime = std::make_unique<aux68k::Runtime>(mac_new_ptr, mac_event_state,
                                                              mac_init_manager, aux68k::Runtime::macToolbox);
     auto &r = *runtime;
-    if (op == "aux-key")
+    if (op == "aux-key" || op == "aux-click")
     {
         using namespace Executor;
         if (!r.running() || r.coffName().empty() || ROMlib_front_process_name() != r.coffName())
             return failure("no foreground hybrid");
+        if (op == "aux-click")
+        {
+            std::istringstream coords(arg);
+            int16_t x, y;
+            if (!(coords >> x >> y) || !(coords >> std::ws).eof()) return failure("expected x y");
+            for (auto what : {mouseDown, mouseUp})
+            {
+                GUEST<EvQElPtr> event{};
+                if (PPostEvent(what, 0, &event) != noErr) return failure("mouse event not queued");
+                event->evtQWhere = Point{y, x};
+                if (what == mouseDown) event->evtQModifiers &= ~btnState;
+                else event->evtQModifiers |= btnState;
+            }
+            return "true";
+        }
         if (arg != "return" && arg != "command-period") return failure("unknown key");
         GUEST<EvQElPtr> event{};
         if (PPostEvent(keyDown, arg == "return" ? 0x240d : 0x2f2e, &event) != noErr)

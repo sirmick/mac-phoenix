@@ -169,6 +169,35 @@ void Machine::releaseHandle(uint32_t master)
     pixPats.erase(master);
 }
 
+int Machine::resizeHandle(uint32_t h, uint32_t size, Runtime::NewPtr allocatePtr)
+{
+    auto old = handles.at(h);
+    if (size == handleSizes.at(h)) return 0;
+    if (!size || size > page * 4) return -108;
+    bool inZone = zone.live.count(old);
+    if (!inZone && (size > page || (zone.first && mem.read32(0x118) == zone.base))) return -108;
+    auto dest = inZone ? zone.take(size) : newPtr(size, allocatePtr);
+    if (!dest) return -108;
+    for (unsigned i = 0; i < std::min(size, handleSizes.at(h)); ++i)
+        mem.write8(dest + i, mem.read8(old + i));
+    zone.live.erase(old);
+    blocks.erase(old);
+    handles[h] = dest;
+    handleSizes[h] = size;
+    mem.write32(h, dest);
+    return 0;
+}
+
+uint32_t Machine::loadDefinition(uint16_t id, Runtime::NewPtr alloc)
+{
+    for (auto it = resourceFiles.rbegin(); it != resourceFiles.rend(); ++it)
+    {
+        auto code = resource(it->second, 0x43444546, id); // CDEF
+        if (!code.empty()) return copyHandle(alloc, code.data(), code.size(), 4);
+    }
+    return 0;
+}
+
 uint32_t Machine::copyHandle(Runtime::NewPtr allocatePtr, const void *data, unsigned size, unsigned padding)
 {
     auto h = newHandle(size + padding, allocatePtr);
@@ -527,21 +556,7 @@ bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allo
         {
             if (!handles.count(a0)) { result(-109); break; }
             if (pinned.count(a0)) { result(-117); break; } // memLockedErr
-            auto old = handles.at(a0), size = core->reg(D0);
-            if (size == handleSizes.at(a0)) { result(0); break; }
-            if (!size || size > page * 4) { result(-108); break; }
-            bool inZone = zone.live.count(old);
-            if (!inZone && (size > page || (zone.first && mem.read32(0x118) == zone.base))) { result(-108); break; }
-            auto dest = inZone ? zone.take(size) : newPtr(size, allocatePtr);
-            if (!dest) { result(-108); break; }
-            for (unsigned i = 0; i < std::min(size, handleSizes.at(a0)); ++i)
-                mem.write8(dest + i, mem.read8(old + i));
-            zone.live.erase(old);
-            blocks.erase(old);
-            handles[a0] = dest;
-            handleSizes[a0] = size;
-            mem.write32(a0, dest);
-            result(0);
+            result(resizeHandle(a0, core->reg(D0), allocatePtr));
             break;
         }
         case 0xa02a: // HUnlock

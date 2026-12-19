@@ -68,6 +68,8 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     };
     std::map<uint32_t, Segment> segments;
     void releaseHandle(uint32_t master);
+    int resizeHandle(uint32_t h, uint32_t size, Runtime::NewPtr alloc);
+    uint32_t loadDefinition(uint16_t id, Runtime::NewPtr alloc);
     uint32_t newPtr(uint32_t size, Runtime::NewPtr allocatePtr);
     uint32_t newHandle(uint32_t size, Runtime::NewPtr allocatePtr);
     bool resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allocatePtr,

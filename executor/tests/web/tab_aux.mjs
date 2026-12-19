@@ -27,7 +27,7 @@ try {
         assert.equal(await request(page, 'aux-load', '/' + file + ' /tmp/prog'), true);
     }
     if (hybrid) {
-        async function dialog(key) {
+        async function dialog(key, option = '') {
             let r = await request(page, 'aux-exec', '/mac/bin/cmdo\nls');
             for (let i = 0; r.status === -1 && i < 32; ++i) {
                 if (await request(page, 'app') === 'cmdo') break;
@@ -36,10 +36,34 @@ try {
             assert.equal(r.status, -1, r.error);
             assert.equal(await request(page, 'app'), 'cmdo');
             assert.equal((await request(page, 'aux-poll')).status, -1);
-            if (process.env.SHOTS)
-                await page.locator('#screen').screenshot({ path: path.join(process.env.SHOTS, 'cmdo.png') });
-            await page.locator('#screen').focus();
-            await page.keyboard.press(key);
+            const screen = page.locator('#screen');
+            await screen.focus();
+            const box = await screen.boundingBox();
+            const point = (x, y) => [box.x + box.width * x / 640, box.y + box.height * y / 480];
+            const click = (x, y) => page.mouse.click(...point(x, y), { delay: 100 });
+            const drawn = text => until(() => request(page, 'drawn').then(lines => lines.includes(text)), 4000, 50);
+            assert(await drawn('ls Options'));
+            if (option) {
+                if (option === '-a') await click(107, 221); // List all files
+                else await click(335, 170); // Long format
+                assert(await drawn('ls ' + option), 'missing command preview');
+            }
+            if (process.env.SHOTS && key !== 'Cancel') {
+                const shot = option === '-a' ? 'cmdo-all' : option ? 'cmdo-long' : 'cmdo';
+                await screen.screenshot({ path: path.join(process.env.SHOTS, shot + '.png') });
+            }
+            if (key === 'Cancel') {
+                // Leaving the button before release must not accept it.
+                await page.mouse.move(...point(490, 327));
+                await page.mouse.down();
+                await page.waitForTimeout(100);
+                await page.mouse.move(...point(400, 327));
+                await page.mouse.up();
+                await page.waitForTimeout(200);
+                assert.equal((await request(page, 'aux-poll')).status, -1);
+                await click(490, 327);
+            } else if (key === 'Run') await click(484, 354);
+            else await page.keyboard.press(key);
             let output = '';
             assert(await until(async () => {
                 r = await request(page, 'aux-poll');
@@ -47,9 +71,14 @@ try {
                 return r.status !== -1;
             }, 8000, 50), 'still waiting after ' + key);
             console.log(key, r.status, JSON.stringify(output), r.error);
-            if (key === 'Enter') {
+            if (key === 'Run') {
                 assert.equal(r.status, 0, r.error);
-                assert.equal(output, 'ls\nbin\ndev\nmac\nshlib\ntmp\n');
+                assert.match(output, /^ls -l\ntotal /);
+                assert.match(output, /^d.*root +root .* bin$/m);
+            } else if (key === 'Enter') {
+                assert.equal(r.status, 0, r.error);
+                if (option) assert.equal(output, 'ls -a\n.\n..\nbin\ndev\nmac\nshlib\ntmp\n');
+                else assert.equal(output, 'ls\nbin\ndev\nmac\nshlib\ntmp\n');
             } else {
                 assert.equal(r.status, 1, r.error);
                 assert.equal(output, '');
@@ -66,10 +95,16 @@ try {
             ['Meta', 'Control', 'Alt'].find(key => macKeycodeForEvent({ code: key + 'Left' }) === 0x37));
         assert(command);
         await dialog(command + '+Period');
-        await dialog('Enter');
-        await dialog(command + '+Period');
+        await dialog('Enter', '-a');
+        await dialog('Cancel');
+        // Apple's ls -l resolves uid and gid through these guest files.
+        for (const [file, data] of [['passwd', 'root:*:0:0:root:/:/bin/sh\n'], ['group', 'root:*:0:root\n']]) {
+            await page.evaluate(s => executor.request('write', ['/tmp/prog', new TextEncoder().encode(s)]), data);
+            assert.equal(await request(page, 'aux-load', '/etc/' + file + ' /tmp/prog'), true);
+        }
+        await dialog('Run', '-l');
         assert(await until(() => request(page, 'windows').then(ws => ws.some(w => w.title === 'Desktop')), 15000));
-        console.log('PASS Commando execution and cancellation twice each');
+        console.log('PASS Commando default, checkbox, radio, Run and both cancellation paths');
     }
     if (probe)
         assert.deepEqual(await request(page, 'aux-exec', '/bin/probe'),

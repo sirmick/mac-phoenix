@@ -91,7 +91,7 @@ def syscall_key(n, arg):
 
 
 def reference(text):
-    """URP-filtered outer A-lines, COFF and library syscalls, final shell exit."""
+    """Outer A-lines, selected guest callbacks, COFF and library syscalls and final shell exit."""
     if not re.search(r"aline [0-9a-f]+ a9f4 .*?trap0 #59 .*?b'/bin/sh'.*?trap0 #1 00000000 ", text, re.S):
         raise ValueError('need the complete Q800 run through /bin/sh and exit 0')
     lines = text.splitlines()
@@ -105,6 +105,11 @@ def reference(text):
                 stack = re.search(r' stack=([0-9a-f]+)', '\n'.join(lines[i+1:i+4]))[1]
                 selector = int(stack[8:12] if op == 'ABF9' else stack[:4], 16)
             yield key(op, selector), pc
+        # The pinned Q800 places Commando CODE and CDEF in the application
+        # heap. Exclude the ROM and system heap's own nested Toolbox calls.
+        nested = re.match(r'  nested (00e[123][0-9a-f]{4}) (a[0-9a-f]{3}) ', line)
+        if nested:
+            yield nested[2].upper(), nested[1]
         call = re.match(r'([0-9a-f]+) trap(?:15|0) #(\d+) \w+ (\w+)', line)
         if call:
             pc, n, arg = call.groups()
@@ -132,7 +137,8 @@ def replay(text):
         aline = re.match(r'  bridge (\w+) (\d+) (\w+)', line)
         if aline:
             op, selector, outcome = aline.groups()
-            yield key(op.upper(), int(selector)), job, outcome == 'stopped'
+            if op != 'afff':  # private callback return
+                yield key(op.upper(), int(selector)), job, outcome == 'stopped'
 
 
 def routes():
@@ -266,11 +272,11 @@ def inventory(files, system, trace, native, exports):
 NOTES = {
     'A97D': 'Three hidden ROMlib dialogs with 28, 25 and 16 items. Restricted DITL types.',
     'A915': 'The first dialog comes forward and draws. Return executes ls.',
-    'A860': 'Activation, update and keyboard events. No clicks or mouse region yet.',
-    'A978': 'Live port visibility region during BeginUpdate. No user-item callbacks.',
-    'A980': 'Activation, update and null events only.',
-    'A954': 'Custom CDEFs use standard backing controls. No custom drawing or tracking.',
-    'A98E': 'COFF user-item callbacks stay private. Only controls and user items can be installed.',
+    'A860': 'Activation, update, keyboard and mouse events. No mouse region yet.',
+    'A978': 'Live port visibility region, guest frame definitions and user-item callbacks.',
+    'A980': 'Standard button, checkbox and radio tracking. Custom control tracking remains open.',
+    'A954': 'Guest CDEF 258 draws frames. Other custom control behavior is partial.',
+    'A98E': 'Controls and guest user-item procedures. Only the UNIX CPU runs callbacks.',
     'A873': 'Dialog and window manager ports only.',
     'A931': 'Live private ROMlib menus. The guest sees a header snapshot.',
     'A024': 'Resize by copying. No compaction or lock state yet.',
@@ -310,7 +316,8 @@ def generate(args):
     a = p.parse_args(args)
     with a.raw.open('rb') as f:
         files = dict(read_files(f, INPUTS))
-    rows, wrappers_seen = inventory(files, a.system71, a.qemu.read_text(errors='replace'),
+    trace = a.qemu.read_text(errors='replace')
+    rows, wrappers_seen = inventory(files, a.system71, trace,
                                    a.qt.read_text(errors='replace'), json.loads(a.exports.read_text()))
     ref = [r for r in rows if r['ref']]
     for label, items in [('Q800 cmdo', ref), ('Inventory', rows)]:
@@ -318,7 +325,8 @@ def generate(args):
         seen = sum(r['routed'] and r['cmdo'] > 0 for r in items)
         print(f'{label}: {n}/{len(items)} routed ({100*n/len(items):.1f}%), {seen} reached by cmdo in Qt')
     template = Path(__file__).with_name('aux_coverage.html').read_text()
-    payload = json.dumps(dict(rows=rows, wrappers=wrappers_seen), separators=(',', ':')).replace('<', r'\u003c')
+    command = 'ls -a' if "b'ls -a'" in trace else 'ls'
+    payload = json.dumps(dict(rows=rows, wrappers=wrappers_seen, command=command), separators=(',', ':')).replace('<', r'\u003c')
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(template.replace('/*REPORT*/', payload))
     print(a.out)

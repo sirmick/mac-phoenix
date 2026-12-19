@@ -5,14 +5,14 @@ Open **Libraries → A/UX API coverage** in MacDecode or open the generated
 the gaps in the successful Q800 workload in order of first use. Select a
 row for its sources, aliases, Qt hits, Q800 PC, matching CFM-68K exports
 and limitations. Filter by family, search a wrapper name, or export the
-filtered list as CSV. **Generated Pascal** lists the 56 adapters,
-including 40 whose trap words Qt reached on cmdo.
+filtered list as CSV. **Generated Pascal** lists the 69 adapters,
+including 54 whose trap words Qt reached on cmdo.
 
-## After Return and command execution
+## List all files and Return
 
 | Family | Routed / inventory | Routed / Q800 cmdo ls |
 |---|---:|---:|
-| Toolbox trap words | 123 / 859 | 97 / 97 |
+| Toolbox trap words | 136 / 859 | 112 / 112 |
 | AUXDispatch | 2 / 61 | 2 / 2 |
 | OSDispatch | 2 / 80 | 2 / 2 |
 | HFSDispatch sync | 2 / 47 | 2 / 2 |
@@ -20,21 +20,23 @@ including 40 whose trap words Qt reached on cmdo.
 | UNIX syscall slots | 44 / 148 | 18 / 20 |
 | uinter0 | 5 / 67 | 5 / 5 |
 | Other observed ioctl requests | 0 / 1 | 0 / 1 |
-| **Total** | **178 / 1,305 (13.6%)** | **126 / 129 (97.7%)** |
+| **Total** | **191 / 1,305 (14.6%)** | **141 / 144 (97.9%)** |
 
-The Q800 replay on 2026-12-19 recorded 1,216 outer A-line calls and
-105 selected syscall requests. Apple displayed the dialog, executed
-ls and exited zero. Qt cmdo reached all 126 routed reference entries
-(97.7%), including all 97 observed Toolbox words. The remaining calls
+The Q800 replay on 2026-12-19 recorded 2,807 outer A-line calls,
+71 nested guest calls and 105 selected syscall requests. Apple displayed
+the dialog, selected List all files, ran ls -a and exited zero. Qt reached
+all 141 routed reference entries, including 112 Toolbox words. The older
+default Return census covered 129 distinct entries. The changed option
+and nested tracing added 15. All 15 have routes. The remaining calls
 are getdomainname (#100), _gettimeofday (#136) and TCGETA (40125401).
-The default Return path tolerates these gaps. Qt also recorded
-TEActivate, fork, wait, utssys and sigblock outside the Q800 census.
+Both Return paths tolerate these gaps. Qt also recorded
+fork, wait, utssys and sigblock outside the Q800 census.
 The observer filters by address space and code address, so syscall
 counts across exec and child processes are not directly comparable.
 CommandShell is a separate Qt consumer, still blocked at A08B.
 
-These are counts of unique dispatch points. Keyboard input qualifies
-WaitNextEvent even though it lacks mouse delivery. The empty startup
+These are counts of unique dispatch points. WaitNextEvent handles
+mouse and keyboard events. It does not handle mouse regions. The empty startup
 menu is restored and drawn during foreground teardown. This says
 nothing about arbitrary menu bars. A routed callback or trap still
 needs behavior checks for other workloads.
@@ -64,12 +66,15 @@ needs behavior checks for other workloads.
   Recheck the scanner after changes to dispatch structure. The Classic
   column is a name match against the built export table, including aliases
   resolved from generated trap registrations. It gives no COFF credit.
-* Counts from the reference are limited to this URP and the outer A-lines
-  observed by GDB. Ignore lower-address internal UNIX calls except the
+* Counts are limited to the observed URP. Include outer A-lines and
+  nested calls from the pinned application's heap at 00e10000–00e3ffff
+  under UpdateDialog and TrackControl. This range is specific to the
+  reference layout. Check it again on another system. Exclude nested
+  calls from ROM and system code and the private AFFF callback return. Ignore lower-address internal UNIX calls except the
   final exit. Repeated event counts depend on timing. The report uses
   the first libc compatibility call to split the single Qt pair and
   the AppleDouble path to recognize which job ran first. Use the
-  default Return replay. The Command-period replay has no shell exec.
+  List all files replay. The Command-period replay has no shell exec.
 
 ## Regenerate
 
@@ -81,8 +86,9 @@ Interfaces/CIncludes/Traps.h and Interfaces/CIncludes/Files.h. The scanner
 uses m68k-linux-gnu-objdump on the text sections of libmac.a.
 
 For the [QEMU GDB run](AUX-Hybrid.md#replay), prefix the gdb-multiarch
-command with `AUX_CENSUS=1` and redirect output to `$d/trace/census.log`.
-Press Return once in the dialog. Check the listing and exit before
+command with `AUX_CENSUS=1 AUX_NESTED=1` and redirect output to
+`$d/trace/option.log`. Click List all files and verify the ls -a
+preview before pressing Return. Check the listing and exit before
 generating the report. The usual diagnostic mode cuts off after 500
 A-lines. The census requires ExitToShell, /bin/sh and exit zero.
 
@@ -94,11 +100,11 @@ d=build/auxdisk
 python3 tools/aux311/bridge.py --check
 ninja -C build executor-desktop executor_tests
 ctest --test-dir build -R '^executor.Exports.WriteTable$'
-executor/tests/desktop_hybrid.sh build/executor-desktop "$d/trace/h1" \
-  ~/storage/web-library/boot-7.6.1.img >build/census-qt.log
+AUX_ALL=1 executor/tests/desktop_hybrid.sh build/executor-desktop "$d/trace/h1" \
+  ~/storage/web-library/boot-7.6.1.img >build/click.log
 python3 -B tools/macdecode/libraries.py --aux \
   --raw "$d/original.raw" --system71 "$d/gh" \
-  --qemu "$d/trace/census.log" --qt build/census-qt.log
+  --qemu "$d/trace/option.log" --qt build/click.log
 python3 -B tools/macdecode/test_aux_coverage.py
 ```
 

@@ -2,6 +2,7 @@
 
 Source after attaching with gdb-multiarch. See docs/executor/AUX-Hybrid.md.
 Keep the trace private. Observe the first few A-lines and selected syscalls.
+AUX_NESTED=1 also records nested calls under UpdateDialog and TrackControl.
 Tracing the live event loop slows the UI down.
 """
 
@@ -87,6 +88,7 @@ def observe():
     # For the API census follow all outer calls until exit. Include
     # syscalls from the COFF program and its libraries after UI startup.
     census = bool(os.environ.get('AUX_CENSUS'))
+    nested = bool(os.environ.get('AUX_NESTED'))
     remaining = 500
     for site in sites:
         watch(site)
@@ -103,6 +105,9 @@ def observe():
         usp = int(registers.split('A7(USP) = ')[1][:8], 16) if pc in sites or pc == aline else reg("sp")
         if pc == aline:
             addr = saved_pc()
+            if resume is not None:
+                report(f'  nested {addr:08x} {user(addr, 2).hex()} stack={user(usp, 12).hex()}')
+                continue
             op = user(addr, 2)
             report(f'aline {addr:08x} {op.hex()} D0={reg("d0"):08x} A5={reg("a5"):08x} USP={usp:08x}')
             arg0 = reg('a0')
@@ -147,7 +152,7 @@ def observe():
                     report(f'  name={user(name + 1, length)!r}')
             if not census:
                 remaining -= 1
-            lines.enabled = False
+            lines.enabled = nested and op.hex() in ('a978', 'a968')
             after_line = True
             # LoadSeg retries the jump-table entry after patching it.
             resume = addr - 4 if op == b'\xa9\xf0' else addr + 2
@@ -219,6 +224,12 @@ def observe():
             out, length = 0, 0
             if nr in (5, 33, 59, 125):
                 detail += ' ' + repr(user(a, 128).split(b'\0')[0])
+            if nr == 59 and census:
+                for index in range(4):
+                    ptr = int.from_bytes(user(b + index * 4, 4), 'big')
+                    if not ptr:
+                        break
+                    detail += ' ' + repr(user(ptr, 128).split(b'\0')[0])
             if nr == 54:
                 size = min(64, (b >> 16) & 127)
                 if b & 0x80000000:

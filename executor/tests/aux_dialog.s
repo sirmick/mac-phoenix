@@ -64,7 +64,7 @@ start:
         | PtrToHand then NewDialog. Poison the unused byte of visible.
         move.l %sp,%a4
         lea list(%pc),%a0
-        moveq #20-truncate,%d0
+        moveq #34-truncate,%d0
         .word 0xa9e3
         clr.l -(%sp)
         clr.l -(%sp)
@@ -122,6 +122,13 @@ start:
         cmpi.w #0x017e,(%sp)+
         bne fail
 
+        | Install a guest user item that calls GetPort while drawing.
+        move.l %a3,-(%sp)
+        move.w #2,-(%sp)
+        clr.w -(%sp)
+        pea draw(%pc)
+        pea userRect(%pc)
+        .word 0xa98e
         | ShowWindow must resume with the same stack and identity.
         move.l %a3,-(%sp)
         .word 0xa915
@@ -137,7 +144,16 @@ start:
         .word 0xa922
         move.l %a3,-(%sp)
         move.l 24(%a3),-(%sp)
+        moveq #73,%d0
         .word 0xa978
+        cmpi.l #73,%d0
+        bne fail
+        cmpa.l 0x3100,%a3
+        bne fail
+        cmpa.l 0x3104,%a3
+        bne fail
+        cmpi.w #2,0x3108
+        bne fail
         move.l %a3,-(%sp)
         .word 0xa923
         move.l %a3,-(%sp)
@@ -161,12 +177,23 @@ fail:
         movea.w #42,%a0
         moveq #1,%d0
         trap #15
+draw:
+        move.w 4(%sp),0x3108
+        move.l 6(%sp),0x3104
+        pea 0x3100
+        .word 0xa874
+        moveq #0,%d0
+        rtd #6
 rect:   .word 40,40,140,240
-list:   .word 0
+list:   .word 1
         .long 0
         .word 4,6,22,68
         .byte 5
 title:  .byte 3
         .ascii "ABC"
+        .even
+        .long 0
+userRect: .word 30,6,52,68
+        .byte 0,0
 device: .asciz "/dev/uinter0"
 end:

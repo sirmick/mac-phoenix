@@ -12,23 +12,25 @@ OUTPUT = CORE / 'aux68k/pascal.inc'
 # and objects previously registered by the current Machine.
 CUSTOM = set('''NewDialog GetDialogItem SetDialogItem DisposeDialog NewControl
 SetPort GetPort NewMenu TENew ShowWindow HideWindow FrontWindow
-BeginUpdate EndUpdate UpdateDialog WaitNextEvent IsDialogEvent DialogSelect GetMenuBar SetMenuBar DrawMenuBar GetKeys'''.split())
+BeginUpdate EndUpdate UpdateDialog WaitNextEvent IsDialogEvent DialogSelect GetMenuBar SetMenuBar DrawMenuBar GetKeys
+FindWindow FindDialogItem TESetText TETextBox'''.split())
 DIRECT = set('''HiliteControl SetControlReference GetControlReference SetControlValue
 GetControlValue GetControlMinimum GetControlMaximum SetControlMinimum SetControlMaximum
 HideControl ShowControl GetControlTitle SetControlTitle GetControlVariant
 TEAutoView TESetSelect TEIdle TEActivate TEDeactivate TEUpdate
 InsertMenuItem SetMenuItemText GetMenuItemText GetItemMark SetItemMark SetItemStyle
-DisableItem EnableItem CountMItems PtInRect InvalRect GetMouse SystemTask SysBeep'''.split())
+DisableItem EnableItem CountMItems PtInRect InvalRect GetMouse SystemTask SysBeep
+GlobalToLocal LocalToGlobal GetPenState SetPenState PenPat PenSize FrameRect FrameRoundRect EraseRect'''.split())
 
 # Byte arguments occupy the high byte of a word. Pointer width never
 # depends on the build host. Unknown types require an explicit decision.
 WIDTH = {'Boolean': 1, 'INTEGER': 2, 'CharParameter': 2, 'LONGINT': 4, 'Point': 4}
 OBJECT = {'MenuHandle': 'menus', 'ControlHandle': 'controls', 'TEHandle': 'texts'}
-COPY = {'ConstStringPtr': 'Str255', 'const Rect*': 'Rect', 'Point': 'GUEST<Point>'}
-OUT = {'Point*': 'GUEST<Point>', 'INTEGER*': 'GUEST<INTEGER>', 'StringPtr': 'Str255'}
+COPY = {'ConstStringPtr': 'Str255', 'const Rect*': 'Rect', 'Point': 'GUEST<Point>', 'const Pattern*': 'Pattern'}
+OUT = {'PenState*': 'PenState', 'Point*': 'GUEST<Point>', 'INTEGER*': 'GUEST<INTEGER>', 'StringPtr': 'Str255'}
 ADDRESS = set(OBJECT) | set(COPY) | set(OUT) | {
     'Handle', 'DialogPtr', 'WindowPtr', 'void*', 'Rect*', 'Handle*', 'GrafPtr', 'GrafPtr*',
-    'EventRecord*', 'uint8_t*', 'DialogPtr*', 'RgnHandle'}
+    'WindowPtr*', 'Ptr', 'EventRecord*', 'uint8_t*', 'DialogPtr*', 'RgnHandle'}
 
 
 def width(t):
@@ -59,7 +61,14 @@ def adapter(fun):
         if t in ('INTEGER', 'CharParameter', 'LONGINT'):
             expr = f'int{8*w}_t({expr})'
         var = f'a{i}'
-        if name in CUSTOM or (t in WIDTH and t != 'Point'):
+        if name in {'LocalToGlobal', 'GlobalToLocal', 'SetPenState'}:
+            lines.append(f'    {OUT[t]} {var}{{}};')
+            lines.append(f'    auto addr{i} = {expr};')
+            checks.append(f'!read(addr{i}, {var})')
+            params.append('&' + var)
+            if name != 'SetPenState':
+                post.append(f'write(addr{i}, {var});')
+        elif name in CUSTOM or (t in WIDTH and t != 'Point'):
             if name in ('DisableItem', 'EnableItem') and i == 1:
                 checks.append(f'{expr} < 0 || {expr} > 31')
             params.append(expr)
@@ -74,7 +83,7 @@ def adapter(fun):
         elif t in COPY:
             lines.append(f'    {COPY[t]} {var}{{}};')
             checks.append(f'!read({("usp + " + str(offset)) if t == "Point" else expr}, {var})')
-            params.append(('&' if t == 'const Rect*' else '') + var)
+            params.append(('&' if t in ('const Rect*', 'const Pattern*') else '') + var)
         elif t in OUT:
             lines.extend([f'    {OUT[t]} {var}{{}};', f'    auto out{i} = {expr};'])
             checks.append(f'!m.valid(out{i}, sizeof {var})')
@@ -95,7 +104,7 @@ def adapter(fun):
             raise ValueError(f'{name} needs result mapping')
         lines.append('    ' + ('auto result = ' if ret else '') + f'C_{name}({", ".join(params)});')
     lines.extend('    ' + s for s in post)
-    if name == 'WaitNextEvent':
+    if name in ('WaitNextEvent', 'DialogSelect'):
         lines.append('    if (retry) return true;')
     if ret:
         lines.append(f'    m.mem.write{result*8}(usp + {pop}, result);')

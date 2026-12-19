@@ -489,7 +489,8 @@ void (*Executor::ROMlib_event_poll_hook)(void) = nullptr;
 bool Executor::ROMlib_coff_event(INTEGER mask, EventRecord *event)
 {
     INTEGER allowed = activMask | updateMask;
-    if(ROMlib_process_is_front()) allowed |= keyDownMask | keyUpMask | autoKeyMask;
+    if(ROMlib_process_is_front())
+        allowed |= mDownMask | mUpMask | keyDownMask | keyUpMask | autoKeyMask;
     return doevent(mask & allowed, event, true);
 }
 
