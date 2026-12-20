@@ -2008,8 +2008,9 @@ void m68000_musashi_device::fpgen_execute(u16 w2)
 						source.signif = 0xc46052028a20979bU;
 						break;
 
-					default:
-						fatalerror("fmove_rm_reg: unknown constant ROM offset %x at %08x\n", w2&0x7f, m_pc-4);
+					default:    // undefined: +0.0, as the 68040 FPSP (smovecr)
+						source.signExp = 0;
+						source.signif = 0;
 						break;
 				}
 
