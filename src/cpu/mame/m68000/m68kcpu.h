@@ -518,8 +518,8 @@ inline unsigned int m68k_read_pcrelative_16(unsigned int address)
 {
 	if (!WORD_ALIGNED(address))
 		return
-			(m_readimm16(address-1) << 8) |
-			(m_readimm16(address+1) >> 8);
+			((m_readimm16(address-1) << 8) |
+			(m_readimm16(address+1) >> 8)) & 0xffff;
 
 	else
 		return
