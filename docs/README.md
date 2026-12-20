@@ -83,6 +83,7 @@ record of why things are the way they are.
 | | |
 |---|---|
 | [cpu/PLAN.md](cpu/PLAN.md) | moving to MAME's CPU cores ([C1d-PMMU](cpu/C1d-PMMU.md), [C3b-STATUS](cpu/C3b-STATUS.md)) |
+| [cpu/M68kDiff.md](cpu/M68kDiff.md) | UAE against mame-68k one instruction at a time, no ROM: differences, who is right, speed |
 | [provisioning/PLAN.md](provisioning/PLAN.md) | the provisioning pipeline |
 | [qt6/](qt6/PLAN.md) | the Qt 6 port (done, May 2026; [HANDOFF](qt6/HANDOFF.md), [Phase8](qt6/Phase8.md)); [Windows.md](qt6/Windows.md): mac-phoenix on Windows, not carried out (Executor has a Windows build) |
 | [roms/](roms/MacIIFamily.md) | ROM research: the Mac II family, disassembly notes ([dissam/](roms/dissam/README.md)), MAME's Mac drivers ([mame/](roms/mame/README.md)) |

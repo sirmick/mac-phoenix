@@ -42,6 +42,27 @@ target_compile_features(test_cpu_cores PRIVATE cxx_std_17)
 add_test(NAME cpu_cores COMMAND test_cpu_cores)
 set_tests_properties(cpu_cores PROPERTIES TIMEOUT 10 LABELS "unit;mame")
 
+# UAE against mame-68k, one instruction at a time, and their speed
+# (docs/cpu/M68kDiff.md). Host-only; the ctest cell runs the basics that
+# must agree, the full sweep is run by hand. UAE's libraries as the
+# emulator links them, its driver's globals in the test.
+if(TARGET cpu_core_uae)
+  add_executable(test_m68k_diff
+    ${TEST_DIR}/test_m68k_diff.cpp
+    ${CMAKE_SOURCE_DIR}/src/cpu/cpu_trace.c
+    ${CMAKE_SOURCE_DIR}/src/common/platform_glue.cpp
+  )
+  target_include_directories(test_m68k_diff PRIVATE
+    ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/src/cpu ${CMAKE_SOURCE_DIR}/src/cpu/core ${CMAKE_SOURCE_DIR}/src/common/include)
+  target_link_libraries(test_m68k_diff PRIVATE
+    -Wl,--whole-archive cpuemu_ff cpustbl_ff -Wl,--no-whole-archive
+    -Wl,--start-group cpu_core_uae cpu_core uae_cpu uae_jit vm_alloc config -Wl,--end-group
+    Qt6::Core)
+  target_compile_features(test_m68k_diff PRIVATE cxx_std_17)
+  add_test(NAME m68k_diff_sanity COMMAND test_m68k_diff --sanity)
+  set_tests_properties(m68k_diff_sanity PROPERTIES TIMEOUT 30 LABELS "unit;mame")
+endif()
+
 # Executor's API definitions as the Multiversal Interfaces for Retro68:
 # generate the C headers and glue library, build a program against them.
 # Skips (77) without Retro68's m68k compiler.
