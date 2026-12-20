@@ -396,6 +396,13 @@ protected:
 	void WRITE_EA_PACK(int mode, int reg, int k, extFloat80_t fpr, u32 address);
 	void fpgen_rm_reg(u16 w2);
 	void fpgen_execute(u16 w2);
+
+	// an encoding the FPU rejects: abandon the instruction for the F-line exception
+	template <typename... Params> [[noreturn]] void fpu_illegal(const char *format, Params &&... args)
+	{
+		logerror(format, std::forward<Params>(args)...);
+		throw 11;
+	}
 	void fmove_reg_mem(u16 w2);
 	void fmove_fpcr(u16 w2);
 	void apply_fpcr_rounding();

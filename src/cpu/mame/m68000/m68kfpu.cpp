@@ -816,7 +816,7 @@ int m68000_musashi_device::test_condition(int condition)
 		case 0x1f:
 		case 0x0f:      return 1;                   // True
 
-		default:        fatalerror("M68kFPU: test_condition: unhandled condition %02X\n", condition);
+		default:        fpu_illegal("M68kFPU: test_condition: unhandled condition %02X\n", condition);
 	}
 
 	return r;
@@ -913,11 +913,11 @@ u8 m68000_musashi_device::READ_EA_8(int ea)
 				{
 					return  OPER_I_8();
 				}
-				default:    fatalerror("M68kFPU: READ_EA_8: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
+				default:    fpu_illegal("M68kFPU: READ_EA_8: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
 			}
 			break;
 		}
-		default:    fatalerror("M68kFPU: READ_EA_8: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
+		default:    fpu_illegal("M68kFPU: READ_EA_8: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
 	}
 
 	return 0;
@@ -990,11 +990,11 @@ u16 m68000_musashi_device::READ_EA_16(int ea)
 					return OPER_I_16();
 				}
 
-				default:    fatalerror("M68kFPU: READ_EA_16: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
+				default:    fpu_illegal("M68kFPU: READ_EA_16: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
 			}
 			break;
 		}
-		default:    fatalerror("M68kFPU: READ_EA_16: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
+		default:    fpu_illegal("M68kFPU: READ_EA_16: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
 	}
 
 	return 0;
@@ -1070,11 +1070,11 @@ u32 m68000_musashi_device::READ_EA_32(int ea)
 				{
 					return  OPER_I_32();
 				}
-				default:    fatalerror("M68kFPU: READ_EA_32: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
+				default:    fpu_illegal("M68kFPU: READ_EA_32: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
 			}
 			break;
 		}
-		default:    fatalerror("M68kFPU: READ_EA_32: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
+		default:    fpu_illegal("M68kFPU: READ_EA_32: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
 	}
 	return 0;
 }
@@ -1162,11 +1162,11 @@ u64 m68000_musashi_device::READ_EA_64(int ea)
 					h2 = m68ki_read_32(ea+4);
 					return  (u64)(h1) << 32 | (u64)(h2);
 				}
-				default:    fatalerror("M68kFPU: READ_EA_64: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
+				default:    fpu_illegal("M68kFPU: READ_EA_64: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
 			}
 			break;
 		}
-		default:    fatalerror("M68kFPU: READ_EA_64: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
+		default:    fpu_illegal("M68kFPU: READ_EA_64: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
 	}
 
 	return 0;
@@ -1218,7 +1218,7 @@ u32 m68000_musashi_device::GET_EA_FPE(int mode, int reg)
 			break;
 	}
 
-	fatalerror("M68kFPU: GET_EA_FPE: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
+	fpu_illegal("M68kFPU: GET_EA_FPE: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
 }
 
 extFloat80_t m68000_musashi_device::READ_EA_FPE(int mode, int reg, u32 address)
@@ -1266,13 +1266,13 @@ extFloat80_t m68000_musashi_device::READ_EA_FPE(int mode, int reg, u32 address)
 					break;
 
 				default:
-					fatalerror("M68kFPU: READ_EA_FPE: unhandled mode %d, reg %d, at %08X\n", mode, reg, m_pc);
+					fpu_illegal("M68kFPU: READ_EA_FPE: unhandled mode %d, reg %d, at %08X\n", mode, reg, m_pc);
 					break;
 			}
 		}
 		break;
 
-		default:    fatalerror("M68kFPU: READ_EA_FPE: unhandled mode %d, reg %d, at %08X\n", mode, reg, m_pc); break;
+		default:    fpu_illegal("M68kFPU: READ_EA_FPE: unhandled mode %d, reg %d, at %08X\n", mode, reg, m_pc); break;
 	}
 
 	return fpr;
@@ -1323,13 +1323,13 @@ extFloat80_t m68000_musashi_device::READ_EA_PACK(int mode, int reg, u32 address)
 					break;
 
 				default:
-					fatalerror("M68kFPU: READ_EA_PACK: unhandled mode %d, reg %d, at %08X\n", mode, reg, m_pc);
+					fpu_illegal("M68kFPU: READ_EA_PACK: unhandled mode %d, reg %d, at %08X\n", mode, reg, m_pc);
 					break;
 			}
 		}
 		break;
 
-		default:    fatalerror("M68kFPU: READ_EA_PACK: unhandled mode %d, reg %d, at %08X\n", mode, reg, m_pc); break;
+		default:    fpu_illegal("M68kFPU: READ_EA_PACK: unhandled mode %d, reg %d, at %08X\n", mode, reg, m_pc); break;
 	}
 
 	return fpr;
@@ -1402,11 +1402,11 @@ void m68000_musashi_device::WRITE_EA_8(int ea, u8 data)
 					m68ki_write_8(ea, data);
 					break;
 				}
-				default:    fatalerror("M68kFPU: WRITE_EA_8: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
+				default:    fpu_illegal("M68kFPU: WRITE_EA_8: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
 			}
 			break;
 		}
-		default:    fatalerror("M68kFPU: WRITE_EA_8: unhandled mode %d, reg %d, data %08X at %08X\n", mode, reg, data, m_pc);
+		default:    fpu_illegal("M68kFPU: WRITE_EA_8: unhandled mode %d, reg %d, data %08X at %08X\n", mode, reg, data, m_pc);
 	}
 }
 
@@ -1477,11 +1477,11 @@ void m68000_musashi_device::WRITE_EA_16(int ea, u16 data)
 					m68ki_write_16(ea, data);
 					break;
 				}
-				default:    fatalerror("M68kFPU: WRITE_EA_16: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
+				default:    fpu_illegal("M68kFPU: WRITE_EA_16: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
 			}
 			break;
 		}
-		default:    fatalerror("M68kFPU: WRITE_EA_16: unhandled mode %d, reg %d, data %08X at %08X\n", mode, reg, data, m_pc);
+		default:    fpu_illegal("M68kFPU: WRITE_EA_16: unhandled mode %d, reg %d, data %08X at %08X\n", mode, reg, data, m_pc);
 	}
 }
 
@@ -1564,11 +1564,11 @@ void m68000_musashi_device::WRITE_EA_32(int ea, u32 data)
 					m68ki_write_32(ea, data);
 					break;
 				}
-				default:    fatalerror("M68kFPU: WRITE_EA_32: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
+				default:    fpu_illegal("M68kFPU: WRITE_EA_32: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
 			}
 			break;
 		}
-		default:    fatalerror("M68kFPU: WRITE_EA_32: unhandled mode %d, reg %d, data %08X at %08X\n", mode, reg, data, m_pc);
+		default:    fpu_illegal("M68kFPU: WRITE_EA_32: unhandled mode %d, reg %d, data %08X at %08X\n", mode, reg, data, m_pc);
 	}
 }
 
@@ -1652,11 +1652,11 @@ void m68000_musashi_device::WRITE_EA_64(int ea, u64 data)
 					m68ki_write_32(ea+4, (u32)(data));
 					break;
 				}
-				default:    fatalerror("M68kFPU: WRITE_EA_64: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
+				default:    fpu_illegal("M68kFPU: WRITE_EA_64: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
 			}
 			break;
 		}
-		default:    fatalerror("M68kFPU: WRITE_EA_64: unhandled mode %d, reg %d, data %08X%08X at %08X\n", mode, reg, (u32)(data >> 32), (u32)(data), m_pc);
+		default:    fpu_illegal("M68kFPU: WRITE_EA_64: unhandled mode %d, reg %d, data %08X%08X at %08X\n", mode, reg, (u32)(data >> 32), (u32)(data), m_pc);
 	}
 }
 
@@ -1698,11 +1698,11 @@ void m68000_musashi_device::WRITE_EA_FPE(int mode, int reg, extFloat80_t fpr, u3
 					break;
 
 				// PC-relative and immediate destinations are illegal
-				default:    fatalerror("M68kFPU: WRITE_EA_FPE: unhandled mode %d, reg %d, at %08X\n", mode, reg, m_pc);
+				default:    fpu_illegal("M68kFPU: WRITE_EA_FPE: unhandled mode %d, reg %d, at %08X\n", mode, reg, m_pc);
 			}
 			break;
 		}
-		default:    fatalerror("M68kFPU: WRITE_EA_FPE: unhandled mode %d, reg %d, at %08X\n", mode, reg, m_pc);
+		default:    fpu_illegal("M68kFPU: WRITE_EA_FPE: unhandled mode %d, reg %d, at %08X\n", mode, reg, m_pc);
 	}
 }
 
@@ -1742,11 +1742,11 @@ void m68000_musashi_device::WRITE_EA_PACK(int mode, int reg, int k, extFloat80_t
 					break;
 
 				// PC-relative and immediate destinations are illegal
-				default:    fatalerror("M68kFPU: WRITE_EA_PACK: unhandled mode %d, reg %d, at %08X\n", mode, reg, m_pc);
+				default:    fpu_illegal("M68kFPU: WRITE_EA_PACK: unhandled mode %d, reg %d, at %08X\n", mode, reg, m_pc);
 			}
 			break;
 		}
-		default:    fatalerror("M68kFPU: WRITE_EA_PACK: unhandled mode %d, reg %d, at %08X\n", mode, reg, m_pc);
+		default:    fpu_illegal("M68kFPU: WRITE_EA_PACK: unhandled mode %d, reg %d, at %08X\n", mode, reg, m_pc);
 	}
 }
 
@@ -2019,7 +2019,7 @@ void m68000_musashi_device::fpgen_execute(u16 w2)
 				m_icount -= 4;
 				return;
 			}
-			default:    fatalerror("fmove_rm_reg: invalid source specifier %x at %08X\n", src, m_pc-4);
+			default:    fpu_illegal("fmove_rm_reg: invalid source specifier %x at %08X\n", src, m_pc-4);
 		}
 
 		LOGMASKED(LOG_LOADSTORE, "Load source type %d = %f (PC=%08x)\n", src, fx80_to_double(source), m_ppc);
@@ -2614,7 +2614,7 @@ void m68000_musashi_device::fpgen_execute(u16 w2)
 			break;
 		}
 
-		default:    fatalerror("fpgen_rm_reg: unimplemented opmode %02X at %08X\n", opmode, m_ppc);
+		default:    fpu_illegal("fpgen_rm_reg: unimplemented opmode %02X at %08X\n", opmode, m_ppc);
 	}
 }
 
@@ -2825,14 +2825,14 @@ void m68000_musashi_device::fmove_fpcr(u16 w2)
 		}
 
 		default:
-			fatalerror("M68kFPU: fmove_fpcr: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
+			fpu_illegal("M68kFPU: fmove_fpcr: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
 			break;
 		}
 	}
 	break;
 
 	default:
-		fatalerror("M68kFPU: fmove_fpcr: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
+		fpu_illegal("M68kFPU: fmove_fpcr: unhandled mode %d, reg %d at %08X\n", mode, reg, m_pc);
 		break;
 	}
 
@@ -2964,7 +2964,7 @@ void m68000_musashi_device::fmovem(u16 w2)
 				break;
 			}
 
-			default:    fatalerror("M680x0: FMOVEM: mode %d unimplemented at %08X\n", mode, m_pc-4);
+			default:    fpu_illegal("M680x0: FMOVEM: mode %d unimplemented at %08X\n", mode, m_pc-4);
 		}
 	}
 	else        // From mem to FP regs
@@ -2996,7 +2996,7 @@ void m68000_musashi_device::fmovem(u16 w2)
 				break;
 			}
 
-			default:    fatalerror("M680x0: FMOVEM: mode %d unimplemented at %08X\n", mode, m_pc-4);
+			default:    fpu_illegal("M680x0: FMOVEM: mode %d unimplemented at %08X\n", mode, m_pc-4);
 		}
 	}
 }

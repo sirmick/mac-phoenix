@@ -1033,6 +1033,8 @@ void m68000_musashi_device::execute_run()
 					m_address_error = 1;
 					goto check_address_error;
 				}
+				else if (error==11)
+					m68ki_exception_1111();
 				else
 					throw;
 			}
