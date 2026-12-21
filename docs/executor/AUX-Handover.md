@@ -86,29 +86,46 @@ UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
 
 ## Next session
 
-**Trace CommandShell child exit and foreground interrupts.**
+**Test the drained PTY master first.** On a private Q800 snapshot
+(2026-12-21), typing `exit` closed the terminal window. CommandShell
+stayed active and Command-N opened another working shell. Compare each
+change against this behaviour. Keep the packaged Terminal separate.
 
-Start with the original [CommandShell](AUX-Coverage.md#commandshell-startup)
-on a disposable [Q800 mount](AUX311.md#mount-the-q800-disk). The shell
-uses PTY C1. The packaged Terminal replaces its shell on Control-C, which
-would hide the behaviour we need to test.
+* Shell 173 exited with status 0. The kernel posted SIGCLD (18) to
+  CommandShell 171. Its mask went from 0 to 0x20000 in the handler at
+  100080c0, which sets a flag. The stack return stub loaded syscall
+  150 and executed TRAP #15. After sigcleanup the mask was zero.
+  Signal 6 also ran before C1 selected readable. The master read failed
+  with EIO (5), then wait returned 173 and status 0. This sequence
+  establishes both paths. It doesn't isolate which event is sufficient.
+* Mounted native Executor at the local checkpoint 527c434f6 saw shell 2
+  exit with status 0. CommandShell kept selecting and reading fd 6
+  without calling wait. The existing PtyLineEditingAndHangup test
+  expects EOF. A scratch copy expecting D0 = 5 failed twice with zero.
+  Check carry and errno after draining queued bytes, preserve the
+  existing data assertions and replay exit before adding signal machinery.
+* In the next window, `cat | cat` ran in shell 174's foreground group.
+  C1 termio flags were 0506/0005/00bd/003b, with ISIG, ICANON, ECHO
+  and VINTR 03. Control-C posted SIGINT to 174 and both cats. On a
+  repeat, both reads (47f03b58) and wait (00009108) had D0 = 4
+  and carry set before signal processing. Neither cat returned to user
+  code. Shell 174 entered 00001bc8 with mask 2, SP fffffcf0, return
+  stub fffffd14 and context fffffd1c. It returned via sigcleanup and
+  retried wait. Shell 174 reaped 183 and PID 1 reaped the reparented
+  184, both with raw status 2. The original run printed `174 kept`
+  and `/tmp` before and after. `echo again | cat` printed `again`.
+* Mounted native Qt printed `2 kept`, `/tmp` and the input line twice.
+  The translated key message 0803 reached TMKey and the master write.
+  Both cats stayed in read and the shell stayed in wait. Pty::send
+  echoes the control byte and TMStream rejects it (A08B at 1002798e,
+  status 139). This used aux-key without a physical modifier. Repeat
+  the survival checks below after implementing foreground delivery.
 
-1. **Reproduce child exit first.** Type `exit` in a fresh window. The
-   child exits and CommandShell keeps polling in Executor. Compare with
-   Q800 before deciding what should happen to the window. Record the
-   child's wait status, the parent's signal disposition and mask, and
-   which event wakes the parent. SIGCLD is a hypothesis. Check the PTY
-   hangup and select path too.
-2. **Trace a foreground interrupt in a fresh shell.** Run the lines
-   below through `cat | cat`, type a line, then press Control-C. Record
-   which processes receive the interrupt on Q800, which terminal settings
-   apply, and how blocked reads and wait return. Capture the signal
-   frame and return stub if a handler runs. Repeat on Executor.
-3. **Check the shell survived.** Run the final two lines after the
-   interrupt. Compare the PID, variable and working directory with the
-   first output. Check that both children are reaped and a second
-   pipeline works. A new prompt alone does not prove this. Use
-   `aux-stop` only for cleanup.
+Private evidence under `build/pty-lifetime/` includes `exit2.log`,
+`qint.log`, `q5.log`, `native-exit.log`, `native-int.log` and `probe.log`.
+The isolated VM was stopped. Use a fresh disposable mount per native
+run. Type a line after starting the pipeline, interrupt, then check
+the shell state and a second pipeline. Use aux-stop only for cleanup.
 
 ```sh
 cd /tmp
@@ -119,6 +136,7 @@ cat | cat
 # Press Control-C after entering a line, then run the following.
 echo "$$ $marker"
 pwd
+echo again | cat
 ```
 
 **Where to look.** The private startup and keyboard traces are
