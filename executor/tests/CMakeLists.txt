@@ -169,6 +169,16 @@ else()
         PROPERTIES LABELS executor
         DISCOVERY_TIMEOUT 30)
 
+    # Private disk and a long run. Build only on explicit request.
+    add_executable(executor_aux_gcc EXCLUDE_FROM_ALL aux_gcc.cpp)
+    target_link_libraries(executor_aux_gcc executor-host executor_platform_glue)
+    phoenix_exempt_from_hardening(executor_aux_gcc)
+    if(EMSCRIPTEN)
+        # A single worker reads the supplied File. No browser disk upload.
+        target_link_options(executor_aux_gcc PRIVATE -lworkerfs.js
+            -sEXPORTED_RUNTIME_METHODS=FS,WORKERFS -sENVIRONMENT=worker)
+    endif()
+
     add_executable(executor_aux_tests aux68k.cpp)
     if(EXECUTOR_LWEXT4 AND NOT EMSCRIPTEN)
         target_compile_definitions(executor_aux_tests PRIVATE EXECUTOR_TEST_EXT2=1)
