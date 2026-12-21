@@ -1,0 +1,33 @@
+From 7faa66472cf9c9aeb72b58d577d41bdd673dd9d5 Mon Sep 17 00:00:00 2001
+From: Michael <sirmick@gmail.com>
+Date: Sun, 20 Dec 2026 23:07:43 +0000
+Subject: [PATCH 1/4] cpu/m68000: Mask odd PC-relative word reads to 16 bits
+
+m68k_read_pcrelative_16() builds a word at an odd address as
+(w0 << 8) | (w1 >> 8), unmasked: bits 16-23 carry w0's high byte into
+word operations. move.w (d16,pc),d0 over bytes AA 12 34 55 gave
+D0 = $00AA1234 for $00001234.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/devices/cpu/m68000/m68kcpu.h | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/devices/cpu/m68000/m68kcpu.h b/src/devices/cpu/m68000/m68kcpu.h
+index 8567952d..ff1b3f60 100644
+--- a/src/devices/cpu/m68000/m68kcpu.h
++++ b/src/devices/cpu/m68000/m68kcpu.h
+@@ -518,8 +518,8 @@ inline unsigned int m68k_read_pcrelative_16(unsigned int address)
+ {
+ 	if (!WORD_ALIGNED(address))
+ 		return
+-			(m_readimm16(address-1) << 8) |
+-			(m_readimm16(address+1) >> 8);
++			((m_readimm16(address-1) << 8) |
++			(m_readimm16(address+1) >> 8)) & 0xffff;
+ 
+ 	else
+ 		return
+-- 
+2.47.3
+

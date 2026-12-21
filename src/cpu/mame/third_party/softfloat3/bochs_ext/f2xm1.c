@@ -212,6 +212,15 @@ extFloat80_t extFloat80_2xm1(extFloat80_t a)
 //     e  = 1 + --- + --- + --- + --- + --- + ... + --- + ...
 //               1!    2!    3!    4!    5!          n!
 //
+// e^a, 2^a and 10^a of an argument this large overflow (a > 0) or
+// underflow (a < 0) whatever the rounding mode: round that result. The
+// loops below take |a| steps, and never end when rounding toward zero
+// keeps the product finite.
+static extFloat80_t overflow_or_underflow(int aSign)
+{
+	return softfloat_roundPackToExtF80(0, aSign ? -0x4000 : 0x7FFF, UINT64_C(0x8000000000000000), 0, extF80_roundingPrecision);
+}
+
 extFloat80_t extFloat80_etox(extFloat80_t a)
 {
 	// handle unsupported extended double-precision floating encodings
@@ -248,6 +257,8 @@ extFloat80_t extFloat80_etox(extFloat80_t a)
 		if (aSig) softfloat_exceptionFlags |= softfloat_flag_inexact;
 		return floatx80_posone;
 	}
+
+	if (aExp >= 0x400D) return overflow_or_underflow(aSign);
 
 	softfloat_exceptionFlags |= softfloat_flag_inexact;
 
@@ -342,6 +353,8 @@ extFloat80_t extFloat80_2tox(extFloat80_t a)
 		return floatx80_posone;
 	}
 
+	if (aExp >= 0x400E) return overflow_or_underflow(aSign);
+
 	softfloat_exceptionFlags |= softfloat_flag_inexact;
 
 	const extFloat80_t base = i32_to_extF80(2);
@@ -435,6 +448,8 @@ extFloat80_t extFloat80_10tox(extFloat80_t a)
 		if (aSig) softfloat_exceptionFlags |= softfloat_flag_inexact;
 		return floatx80_posone;
 	}
+
+	if (aExp >= 0x400C) return overflow_or_underflow(aSign);
 
 	softfloat_exceptionFlags |= softfloat_flag_inexact;
 

@@ -1,0 +1,67 @@
+From 63eb747701401ae39aff2f4240a5d7eede766b29 Mon Sep 17 00:00:00 2001
+From: Michael <sirmick@gmail.com>
+Date: Sun, 20 Dec 2026 23:07:43 +0000
+Subject: [PATCH 4/4] 3rdparty/softfloat3: e^x, 2^x, 10^x of huge arguments end
+
+The loops multiply by the base once per unit of the argument until the
+product is infinite: |x| steps, and no end when rounding toward zero or
+minus keeps it finite (FETOX of 1e30 with FPCR RZ hung the emulator).
+Past |x| = 16384 (2^x: 32768, 10^x: 8192) the result overflows or
+underflows in every rounding mode: round it with
+softfloat_roundPackToExtF80, which raises the flags.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ 3rdparty/softfloat3/bochs_ext/f2xm1.c | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/3rdparty/softfloat3/bochs_ext/f2xm1.c b/3rdparty/softfloat3/bochs_ext/f2xm1.c
+index 4ee025c2..7ed5d33f 100644
+--- a/3rdparty/softfloat3/bochs_ext/f2xm1.c
++++ b/3rdparty/softfloat3/bochs_ext/f2xm1.c
+@@ -212,6 +212,15 @@ extFloat80_t extFloat80_2xm1(extFloat80_t a)
+ //     e  = 1 + --- + --- + --- + --- + --- + ... + --- + ...
+ //               1!    2!    3!    4!    5!          n!
+ //
++// e^a, 2^a and 10^a of an argument this large overflow (a > 0) or
++// underflow (a < 0) whatever the rounding mode: round that result. The
++// loops below take |a| steps, and never end when rounding toward zero
++// keeps the product finite.
++static extFloat80_t overflow_or_underflow(int aSign)
++{
++	return softfloat_roundPackToExtF80(0, aSign ? -0x4000 : 0x7FFF, UINT64_C(0x8000000000000000), 0, extF80_roundingPrecision);
++}
++
+ extFloat80_t extFloat80_etox(extFloat80_t a)
+ {
+ 	// handle unsupported extended double-precision floating encodings
+@@ -249,6 +258,8 @@ extFloat80_t extFloat80_etox(extFloat80_t a)
+ 		return floatx80_posone;
+ 	}
+ 
++	if (aExp >= 0x400D) return overflow_or_underflow(aSign);
++
+ 	softfloat_exceptionFlags |= softfloat_flag_inexact;
+ 
+ 	const extFloat80_t base = f128_to_extF80(float128_e);
+@@ -342,6 +353,8 @@ extFloat80_t extFloat80_2tox(extFloat80_t a)
+ 		return floatx80_posone;
+ 	}
+ 
++	if (aExp >= 0x400E) return overflow_or_underflow(aSign);
++
+ 	softfloat_exceptionFlags |= softfloat_flag_inexact;
+ 
+ 	const extFloat80_t base = i32_to_extF80(2);
+@@ -436,6 +449,8 @@ extFloat80_t extFloat80_10tox(extFloat80_t a)
+ 		return floatx80_posone;
+ 	}
+ 
++	if (aExp >= 0x400C) return overflow_or_underflow(aSign);
++
+ 	softfloat_exceptionFlags |= softfloat_flag_inexact;
+ 
+ 	const extFloat80_t base = i32_to_extF80(10);
+-- 
+2.47.3
+

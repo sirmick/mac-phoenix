@@ -194,7 +194,8 @@ public:
      * line): the register file, flags, FPU, MMU and instruction cache. */
 #define MAME68K_CONTEXT_FIELDS(X)                                                                 \
     X(m_dar) X(m_ppc) X(m_pc) X(m_sp) X(m_vbr) X(m_sfc) X(m_dfc) X(m_cacr) X(m_caar) X(m_ir)      \
-    X(m_fpr) X(m_fpiar) X(m_fpsr) X(m_fpcr)                                                       \
+    X(m_fpr) X(m_fpiar) X(m_fpsr) X(m_fpcr) X(m_fpu_running_until) X(m_fpu_busy_pc)               \
+    X(m_fpu_busy_reg) X(m_fpu_command) X(m_fpu_exc_operand) X(m_fpu_ea)                           \
     X(m_t1_flag) X(m_t0_flag) X(m_s_flag) X(m_m_flag) X(m_x_flag) X(m_n_flag) X(m_not_z_flag)     \
     X(m_v_flag) X(m_c_flag) X(m_int_mask) X(m_int_level) X(m_stopped) X(m_pref_addr)             \
     X(m_pref_data) X(m_instr_mode) X(m_run_mode) X(m_pmmu_enabled) X(m_hmmu_enabled)             \
@@ -376,7 +377,7 @@ public:
             return true;
         if(!m68k::is_host_op(opcode))
         {
-            static int logged;
+            static thread_local int logged;
             if(logged < 20)
             {
                 logged++;

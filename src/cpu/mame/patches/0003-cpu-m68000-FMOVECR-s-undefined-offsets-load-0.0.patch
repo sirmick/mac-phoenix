@@ -1,0 +1,33 @@
+From 5d603e6baf1a5600f5ea35395f5a9bdb9018903d Mon Sep 17 00:00:00 2001
+From: Michael <sirmick@gmail.com>
+Date: Sun, 20 Dec 2026 23:07:43 +0000
+Subject: [PATCH 3/4] cpu/m68000: FMOVECR's undefined offsets load +0.0
+
+Undefined constant ROM offsets ended emulation with fatalerror(). The
+68040 has no constant ROM: Motorola's FPSP (smovecr) answers +0.0 for
+$01-$0A, $10-$2F and $40-$7F. The 6888x return undocumented values.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/devices/cpu/m68000/m68kfpu.cpp | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/src/devices/cpu/m68000/m68kfpu.cpp b/src/devices/cpu/m68000/m68kfpu.cpp
+index c41d5d4a..4c969040 100644
+--- a/src/devices/cpu/m68000/m68kfpu.cpp
++++ b/src/devices/cpu/m68000/m68kfpu.cpp
+@@ -2008,8 +2008,9 @@ void m68000_musashi_device::fpgen_execute(u16 w2)
+ 						source.signif = 0xc46052028a20979bU;
+ 						break;
+ 
+-					default:
+-						fatalerror("fmove_rm_reg: unknown constant ROM offset %x at %08x\n", w2&0x7f, m_pc-4);
++					default:    // undefined: +0.0, as the 68040 FPSP (smovecr)
++						source.signExp = 0;
++						source.signif = 0;
+ 						break;
+ 				}
+ 
+-- 
+2.47.3
+
