@@ -293,6 +293,91 @@ TEST(Aux68k, BlockAndResume)
     EXPECT_EQ(1, r.status()) << r.error();
 }
 
+// The parent waits for a byte on stdin before draining the pipe in
+// 257-byte reads. The child sends a marker only after its one write
+// has returned the full count. No host timing or private files needed.
+TEST(AuxScheduler, PipeBackpressure)
+{
+    for (bool vectored : {false, true})
+    {
+        SCOPED_TRACE(vectored);
+        auto image = program({
+            0x702a, 0x4e4f, 0x7002, 0x4e4f, 0x4a01, 0x6736, // pipe(3,4), fork
+            0x307c, 3, 0x7006, 0x4e4f, // child closes reader
+            0x307c, 4, 0x223c, 0, vectored ? 0x2000u : 0x3000u,
+            0x327c, vectored ? 2u : 0x4003u, vectored ? 0x706bu : 0x7004u, 0x4e4f,
+            0x0c80, 0, 0x4003, 0x6668, // require 16387 bytes
+            0x307c, 1, 0x223c, 0, 0x3000, 0x327c, 1, 0x7004, 0x4e4f, 0x604e, // marker
+            0x307c, 4, 0x7006, 0x4e4f, // parent closes writer
+            0x91c8, 0x223c, 0, 0x2010, 0x327c, 1, 0x7003, 0x4e4f, // read stdin
+            0x243c, 0, 0x8000, // destination
+            0x307c, 3, 0x2202, 0x327c, 257, 0x7003, 0x4e4f, 0x6526,
+            0xd480, 0x4a80, 0x66ea, // advance and loop to EOF
+            0x0c82, 0, 0xc003, 0x6618, // require exact end
+            0x307c, 1, 0x223c, 0, 0x8000, 0x327c, 0x4003, 0x7004, 0x4e4f,
+            0x91c8, 0x7001, 0x4e4f, 0x4afc // exit(0) or illegal
+        });
+        constexpr size_t vec = 88 + 0x2000 - 0xa8;
+        image.resize(vec + 0x1000);
+        // The first pipeful ends inside the second vector.
+        put(image, vec, 0x3000);
+        put(image, vec + 4, 8191);
+        put(image, vec + 8, 0x3000 + 8191);
+        put(image, vec + 12, 8196);
+        std::string payload;
+        for (int i = 0; i < 0x4003; ++i) payload += char(i + i / 257);
+        image += payload;
+        put(image, 24, image.size() - 88);
+        put(image, 64, image.size() - 88);
+        Runtime r;
+        ASSERT_TRUE(r.put("/test", image));
+        ASSERT_EQ("", r.start({"/test"}));
+        r.run(128);
+        ASSERT_TRUE(r.running());
+        EXPECT_FALSE(r.runnable());
+        ASSERT_TRUE(r.output().empty()) << "writer returned before the reader ran";
+        ASSERT_TRUE(r.input("x"));
+        for (int i = 0; i < 256 && r.runnable(); ++i) r.run(8, 1);
+        ASSERT_EQ(0, r.status()) << r.error();
+        EXPECT_EQ(payload.substr(0, 1) + payload, r.output());
+    }
+}
+
+TEST(AuxScheduler, PipeReaderExit)
+{
+    // With a SIGCLD handler, the signal interrupts the blocked write.
+    // Otherwise the retry sees the last reader has closed (EPIPE).
+    // A large request returns its accepted prefix. A two-byte write
+    // with only one byte free must park without transferring anything.
+    auto check = [](bool handler, bool large) {
+        SCOPED_TRACE(handler);
+        SCOPED_TRACE(large);
+        Runtime r;
+        ASSERT_TRUE(r.put("/test", program({
+            0x702a, 0x4e4f, 0x31fc, 0x4e75, 0x2100, // pipe, RTS handler
+            0x307c, 18, 0x223c, 0, handler ? 0x2100u : 0u, 0x7030, 0x4e4f,
+            0x7002, 0x4e4f, 0x4a01, 0x6716, // fork
+            0x91c8, 0x223c, 0, 0x2104, 0x327c, 1, 0x7003, 0x4e4f, // wait for stdin
+            0x91c8, 0x7001, 0x4e4f, // child exits
+            0x307c, 3, 0x7006, 0x4e4f, // parent closes reader
+            0x307c, 4, 0x223c, 0, 0x3000, 0x327c, large ? 8193u : 8191u, 0x7004, 0x4e4f,
+            0x6522, 0x0c80, 0, large ? 8192u : 8191u, 0x661a, // carry clear
+            0x307c, 4, 0x223c, 0, 0x3000, 0x327c, 2, 0x7004, 0x4e4f,
+            0x6406, 0x2040, 0x7001, 0x4e4f, 0x4afc // exit(errno)
+        })));
+        ASSERT_EQ("", r.start({"/test"}));
+        r.run(64);
+        ASSERT_TRUE(r.running());
+        ASSERT_FALSE(r.runnable());
+        ASSERT_TRUE(r.input("x"));
+        r.run(64);
+        EXPECT_EQ(handler && !large ? 4 : 32, r.status()) << r.error();
+    };
+    for (bool handler : {false, true})
+        for (bool large : {false, true})
+            check(handler, large);
+}
+
 // Four fork generations fill all 16 slots. Each task writes its own PID
 // once per syscall. After startup, every 16 writes must visit every task,
 // even if a budget ends part way through the list.

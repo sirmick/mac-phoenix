@@ -22,6 +22,7 @@ using namespace cpu::m68k;
 // A/UX errno values. A negative internal result becomes positive D0 + carry.
 constexpr int noEntry = -2, badFd = -9, badAddress = -14, invalid = -22, notImplemented = -102;
 constexpr size_t streamCapacity = 1 << 20;
+constexpr unsigned pipeCapacity = 8192; // Q800 fifoinfo and A/UX PIPE_BUF
 constexpr uint32_t killBit = 1u << (9 - 1); // SIGKILL cannot be blocked
 
 enum Kind
@@ -159,6 +160,7 @@ struct Process
     std::bitset<64> cloexec;
     std::string cwd = "/";
     int exitStatus = -1;
+    unsigned pipeWritten = 0; // prefix already queued by a parked write or writev
     uint32_t mask = 022, compat = 0, blocked = 0, pending = 0;
 
     struct Disposition
@@ -180,6 +182,12 @@ struct Process
                 return i;
             }
         return -24;
+    }
+
+    int interrupted(int error)
+    {
+        // A guest retry must not duplicate bytes already accepted.
+        return pipeWritten ? int(std::exchange(pipeWritten, 0)) : error;
     }
 
     bool ignored(unsigned number) const
@@ -423,7 +431,7 @@ struct Runtime::State : FileTree
         auto sig = p.signals[number];
         if (trace) fprintf(stderr, "%d signal %u handler=%08x mask=%08x\n", p.pid, number, sig.handler, p.blocked);
         if (p.ignored(number)) return;
-        if (m.trap >= 0) m.result(-4); // parked read, select or wait returns EINTR
+        if (m.trap >= 0) m.result(p.interrupted(-4)); // EINTR
         if (!sig.handler) return terminate(p, number);
         m.deliverSignal(number, sig.handler, p.blocked);
         p.blocked |= bit | (sig.mask & ~killBit);
@@ -606,7 +614,6 @@ struct Runtime::State : FileTree
                     if (task.machine && task.group == pair->foreground) task.post(2);
             return n;
         }
-        if (fd->kind == pipeWrite && fd->peer.expired()) return -32;
         if (fd->file)
         {
             auto pos = fd->flags & 8 ? fd->file->size : uint32_t(fd->offset);
@@ -764,16 +771,55 @@ struct Runtime::State : FileTree
             case 4:
             { // write
                 if (!fd || !(fd->flags & 3)) return done(badFd);
-                if (nr == 4) return done(write(m, fd, b, c));
-                if (c > 16) return done(invalid);
-                if (!m.valid(b, 8 * c)) return done(badAddress);
-                int total = 0;
-                for (unsigned i = 0; i < c; ++i)
+                if (nr == 107 && c > 16) return done(invalid);
+                if (nr == 107 && !m.valid(b, 8 * c)) return done(badAddress);
+                unsigned count = nr == 4 ? 1 : c;
+                auto part = [&](unsigned i) {
+                    return nr == 4 ? std::pair{b, c}
+                        : std::pair{mem.read32(b + 8 * i), mem.read32(b + 8 * i + 4)};
+                };
+                if (fd->kind == pipeWrite)
                 {
-                    int count = write(m, fd, mem.read32(b + i * 8), mem.read32(b + i * 8 + 4));
-                    if (count < 0) return done(total ? total : count);
-                    total += count;
-                    if (unsigned(count) < mem.read32(b + i * 8 + 4)) break;
+                    // Keep the original arguments on the exception frame.
+                    // The process cannot change its buffers while parked.
+                    unsigned length = 0;
+                    for (unsigned i = 0; i < count; ++i)
+                    {
+                        auto [addr, size] = part(i);
+                        if (!m.valid(addr, size)) return done(badAddress);
+                        length += size;
+                    }
+                    if (!length) return done(0);
+                    if (fd->peer.expired()) return done(p.interrupted(-32)); // EPIPE
+
+                    auto &queue = *fd->data;
+                    unsigned room = pipeCapacity - queue.size();
+                    unsigned remaining = length - p.pipeWritten;
+                    // Small writes (including the entire iovec) stay atomic.
+                    if (!room || (remaining <= pipeCapacity && remaining > room)) return false;
+                    unsigned skip = p.pipeWritten;
+                    for (unsigned i = 0; i < count && room; ++i)
+                    {
+                        auto [addr, size] = part(i);
+                        if (skip >= size) { skip -= size; continue; }
+                        unsigned n = std::min(room, size - skip);
+                        for (unsigned j = 0; j < n; ++j)
+                            queue.push_back(mem.read8(addr + skip + j));
+                        p.pipeWritten += n;
+                        room -= n;
+                        skip = 0;
+                    }
+                    if (p.pipeWritten < length) return true; // progress, still parked
+                    return done(std::exchange(p.pipeWritten, 0));
+                }
+                int total = 0;
+                for (unsigned i = 0; i < count; ++i)
+                {
+                    auto [addr, size] = part(i);
+                    int written = write(m, fd, addr, size);
+                    if (written < 0) return done(total ? total : written);
+                    total += written;
+                    if (unsigned(written) < size) break;
                 }
                 return done(total);
             }
