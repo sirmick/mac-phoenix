@@ -52,7 +52,7 @@ try {
             };
             const type = async (text, expected) => {
                 const keys = {
-                    ' ': 'Space', '$': 'Shift+Digit4', '|': 'Shift+Backslash', '>': 'Shift+Period',
+                    '!': 'Shift+Digit1', ' ': 'Space', '$': 'Shift+Digit4', '|': 'Shift+Backslash', '>': 'Shift+Period',
                     '(': 'Shift+Digit9', ')': 'Shift+Digit0', '{': 'Shift+BracketLeft',
                     '}': 'Shift+BracketRight', '"': 'Shift+Quote', '?': 'Shift+Slash',
                     ':': 'Shift+Semicolon', '&': 'Shift+Digit7', '#': 'Shift+Digit3', '<': 'Shift+Comma',
@@ -69,11 +69,14 @@ try {
             await type('marker=kept', '# marker=kept');
             await type('echo before $$ $marker', 'before 2 kept');
             await type('pwd', '/tmp');
+            await type('while :; do :; done &');
+            await type('b=$!');
             await type('cat | cat', '# cat | cat');
             await type('line', 'line');
             await page.keyboard.press('Control+c', { delay: 80 });
             await type('echo after $$ $marker `pwd`', 'after 2 kept /tmp');
             await type('echo again | cat', 'again');
+            await type('kill -0 $b; echo live=$?', 'live=0');
             await type('exit', '# exit');
             // The Mac app stays alive. Exercise its actual New command.
             for (let i = 0; i < 12; ++i) await poll();
@@ -81,6 +84,7 @@ try {
             await page.keyboard.press('Meta+n', { delay: 100 });
             for (let i = 0; i < 24; ++i) await poll();
             await type('echo reopened', 'reopened');
+            await type('kill -0 3', 'kill: 3: no such process');
             await type('cd /tmp');
             await type("echo 'int main() { return 42; }' > hello.c");
             await type('cc hello.c -o hello && ./hello; echo cc=$?', 'cc=42');
@@ -104,6 +108,30 @@ try {
             assert(last >= 0, JSON.stringify(lines.slice(-12)));
             const compiled = lines.slice(last).map(s => s.trim()).filter(s => s.startsWith('cc '));
             assert.deepEqual(compiled, ['cc -O -c value.c', 'cc main.o value.o -o sum']);
+            await type('echo alpha > note');
+            await type('vi note', '~');
+            await page.keyboard.press('Shift+KeyA');
+            await page.keyboard.type(' beta', { delay: 65 });
+            await page.keyboard.press('Escape');
+            await type(':wq');
+            await type('echo saved=`cat note`', 'saved=alpha beta');
+
+            await type('while :; do :; done &');
+            await type('b=$!');
+            for (const key of ['Meta+Period', 'Enter']) {
+                await page.keyboard.press('Meta+w', { delay: 100 });
+                assert(await until(async () => {
+                    await poll();
+                    return (await request(page, 'drawn')).slice(-5).includes('running?');
+                }, 5000, 50));
+                await page.keyboard.press(key, { delay: 80 });
+                for (let i = 0; i < 24; ++i) await poll();
+                if (key === 'Meta+Period')
+                    await type('kill -0 $b; echo still=$?', 'still=0');
+            }
+            await page.keyboard.press('Meta+n', { delay: 100 });
+            for (let i = 0; i < 32; ++i) await poll();
+            await type('echo fresh', 'fresh');
             assert.equal(await request(page, 'app'), 'CommandShell');
         }
         assert.equal(await request(page, 'aux-reset'), true);

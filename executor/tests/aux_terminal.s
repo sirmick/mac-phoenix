@@ -108,12 +108,20 @@
         lea 0x3600,%a0
         move.w #0x030a,(%a0)
         clr.w 2(%a0)
-        move.l #lineEnd-line,4(%a0)
+        move.l #split-line,4(%a0)
         lea line(%pc),%a1
         move.l %a1,8(%a0)
         move.l %d6,12(%a0)
+        .word 0xa08b              | cursor address split across TMStream calls
+        cmpi.l #split-line,%d0
+        bne fail
+        lea 0x3600,%a0
+        move.l #lineEnd-split,4(%a0)
+        lea split(%pc),%a1
+        move.l %a1,8(%a0)
+        move.l %d6,12(%a0)
         .word 0xa08b              | TMStream
-        cmpi.l #lineEnd-line,%d0
+        cmpi.l #lineEnd-split,%d0
         bne fail
         cmpa.l %sp,%a4
         bne fail
@@ -125,7 +133,8 @@ tmFile: .byte 3
 caption:.byte 4
         .ascii "Test"
 setting:.asciz "AutoWrap True"
-line:   .ascii "COFF terminal\r\nReady"
+line:   .ascii "discard\033[H\033[2JCOFF terminal\033[2;"
+split:  .ascii "1HReadyxx\010\010\033[K"
 lineEnd:
         .even
 smallView: .word 0,0,100,100

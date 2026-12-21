@@ -12,6 +12,7 @@
 #include <ToolboxUtil.h>
 #include <MemoryMgr.h>
 #include <MenuMgr.h>
+#include <Iconutil.h>
 #include <menu/menu.h>
 #include <OSUtil.h>
 #include <OSEvent.h>
@@ -267,6 +268,120 @@ struct Machine::Bridge
         if (!window(id) || qdGlobals().thePort != window(id)) return false;
         C_TextMode(mode);
         m.mem.write16(id + offsetof(GrafPort, txMode), mode);
+        return true;
+    }
+
+    bool doParamText(uint32_t a, uint32_t b, uint32_t c, uint32_t d)
+    {
+        Str255 args[4]{};
+        unsigned i = 0;
+        for (auto p : {a, b, c, d})
+        {
+            if (p && !read(p, args[i])) return false;
+            ++i;
+        }
+        C_ParamText(a ? args[0] : nullptr, b ? args[1] : nullptr,
+                    c ? args[2] : nullptr, d ? args[3] : nullptr);
+        return true;
+    }
+
+    uint32_t alert = 0;
+    int pressed = 0;
+    bool filtering = false;
+    uint16_t alertHit = 0;
+
+    // Pascal ModalFilter(dialog, event, &hit). The guest handles Return
+    // and Command-period and flashes the chosen button via HiliteControl.
+    bool filterKey(uint32_t filter, const EventRecord &event)
+    {
+        if (sending || nextDraw || picker.allocating) return false;
+        resumeSP = m.core->reg(USP);
+        auto frame = resumeSP - 36;
+        if (!m.valid(frame, 36)) return false;
+        auto sp = m.core->reg(A7);
+        resumePC = m.mem.read32(sp + 2);
+        saveRegisters(sp);
+        m.mem.write16(returnPC + 6, callbackReturn);
+        m.mem.write32(frame, returnPC + 6);
+        m.mem.write32(frame + 4, frame + 18);
+        m.mem.write32(frame + 8, frame + 20);
+        m.mem.write32(frame + 12, alert);
+        m.mem.write32(frame + 16, 0);
+        write(frame + 20, event);
+        m.core->set_reg(USP, frame);
+        m.mem.write32(sp + 2, filter);
+        filtering = retry = true;
+        m.trap = -1;
+        return true;
+    }
+
+    // CommandShell's close confirmation uses its own ALRT and DITL.
+    // Leave the Pascal call parked while the Mac waits for a response.
+    bool doCautionAlert(int16_t id, uint32_t filter, uint32_t &result)
+    {
+        if (!alert && trace) fprintf(stderr, "  CautionAlert id=%d filter=%08x\n", id, filter);
+        if (filtering || id != 130 || (filter & 1) || !m.valid(filter, 2)) return false;
+        if (!alert)
+        {
+            auto [h, size] = m.getResource(0x414c5254, id, alloc, false);
+            if (!h || size != 12 || m.mem.read32(h) != m.handles.at(h)) return false;
+            auto p = m.handles.at(h);
+            Rect bounds;
+            if (!read(p, bounds) || bounds.left >= bounds.right || bounds.top >= bounds.bottom ||
+                m.mem.read16(p + 10) != 0x5555) return false;
+            auto list = m.loadResource(0x4449544c, m.mem.read16(p + 8), alloc);
+            Str255 title{};
+            if (!list || !openDialog(bounds, title, false, 0, list, alert)) return false;
+            auto dp = dialogs.at(alert).ptr;
+            if (!Picker::control(dp, 1) || !Picker::control(dp, 2)) return false;
+            C_ShowWindow(dp);
+        }
+        auto dp = dialogs.at(alert).ptr;
+        EventRecord e{};
+        result = alertHit;
+        alertHit = 0;
+        if (!result && ROMlib_coff_event(everyEvent, &e))
+        {
+            ThePortGuard guard(dp);
+            if (e.what == updateEvt && guest_cast<WindowPtr>(e.message) == dp)
+            {
+                C_BeginUpdate(dp);
+                C_UpdateDialog(dp, dp->visRgn);
+                Rect icon{10, 20, 42, 52};
+                if (auto handle = C_GetIcon(cautionIcon)) C_PlotIcon(&icon, handle);
+                Rect r = (*Picker::control(dp, 1))->contrlRect;
+                C_InsetRect(&r, -4, -4);
+                C_PenSize(3, 3);
+                C_FrameRoundRect(&r, 16, 16);
+                C_PenNormal();
+                C_EndUpdate(dp);
+            }
+            else if (e.what == keyDown) return filterKey(filter, e);
+            else if (e.what == mouseDown || e.what == mouseUp)
+            {
+                GUEST<Point> pt = e.where;
+                C_GlobalToLocal(&pt);
+                int item = C_FindDialogItem(dp, pt.get()) + 1;
+                if (e.what == mouseDown && (item == 1 || item == 2))
+                {
+                    pressed = item;
+                    C_HiliteControl(Picker::control(dp, item), 10);
+                }
+                else if (e.what == mouseUp && pressed)
+                {
+                    C_HiliteControl(Picker::control(dp, pressed), 0);
+                    if (item == pressed) result = item;
+                    pressed = 0;
+                }
+            }
+        }
+        if (!result)
+        {
+            retry = m.yield = true;
+            return true;
+        }
+        if (!doDisposeDialog(alert)) return false;
+        pressed = alert = 0;
         return true;
     }
 
@@ -1522,8 +1637,8 @@ struct Machine::Bridge
         auto length = m.mem.read32(block + 4), src = m.mem.read32(block + 8);
         if (m.mem.read16(block + 2) || length > 32767) return false;
         std::vector<char> data;
-        if (!readText(src, 0, length, data) ||
-            !t.stream({data.data(), length}, (m.mem.read16(t.config + 12) & 0x40) != 0)) return false;
+        if (!readText(src, 0, length, data)) return false;
+        if (!t.stream({data.data(), length}, (m.mem.read16(t.config + 12) & 0x40) != 0)) return false;
         drawTerminal(t);
         return true;
     }
@@ -1545,6 +1660,13 @@ struct Machine::Bridge
                     C_MoveTo(t.view.left + 3, t.view.top + 12 + 11 * i);
                     C_DrawText(t.lines[i].data(), 0, t.lines[i].size());
                 }
+            if (t.keypad && t.active)
+            {
+                int x = t.view.left + 3 + 6 * std::min(t.col, t.cols - 1);
+                int y = t.view.top + 3 + 11 * t.row;
+                Rect cursor{int16_t(y), int16_t(x), int16_t(y + 11), int16_t(x + 6)};
+                C_InvertRect(&cursor);
+            }
             C_MoveTo(pen.h, pen.v);
             C_TextFont(font);
             C_TextSize(size);
@@ -1569,7 +1691,7 @@ struct Machine::Bridge
             case 0x030a: offset = 12; break;
             case 0x0303: case 0x0313: case 0x0314: case 0x031b: offset = 2; break;
             case 0x0307: offset = 4; break;
-            case 0x0305: case 0x031c: case 0x030e: case 0x032b: offset = 6; break;
+            case 0x030b: case 0x0305: case 0x031c: case 0x030e: case 0x032b: offset = 6; break;
             default: return false;
         }
         if (!m.valid(block, offset + 4)) return false;
@@ -1593,6 +1715,9 @@ struct Machine::Bridge
                 }
                 m.releaseHandle(h);
                 terminals.erase(h);
+                return true;
+            case 0x030b: // TMMenu: no terminal tool menus, let the application handle it
+                result = 0;
                 return true;
             case 0x0313: // TMIdle
                 m.mem.write32(p + 88, C_TickCount());
@@ -1719,6 +1844,21 @@ struct Machine::Bridge
     bool dispatch(uint16_t op, FileTree &tree)
     {
         auto usp = m.core->reg(USP);
+        if (filtering && op == callbackReturn)
+        {
+            auto sp = m.core->reg(A7);
+            if (m.mem.read32(sp + 2) != returnPC + 6 || usp != resumeSP - 20) return false;
+            if (m.mem.read8(usp)) alertHit = m.mem.read16(usp + 2);
+            if (alertHit > 2) return false;
+            restoreRegisters(sp);
+            m.core->set_reg(USP, resumeSP);
+            m.mem.write32(sp + 2, resumePC);
+            filtering = false;
+            m.trap = -1;
+            return true;
+        }
+        // A nested callback would overwrite the saved modal filter frame.
+        if (filtering && op != 0xa98d && op != 0xa95d && op != 0xa03b) return false;
         if (sending && op != callbackReturn) return false;
         if (op == callbackReturn && sending && m.mem.read32(m.core->reg(A7) + 2) == returnPC + 4)
         {

@@ -18,9 +18,11 @@ def line(text, polls=12):
                   '$': 21, 'n': 45, 'p': 35, 'i': 34, 'o': 31, 'u': 32})
     codes.update({'(': 25, ')': 29, '{': 33, '}': 30, ';': 41, ':': 41, '"': 39,
                   "'": 39, '.': 47, '>': 47, '?': 44, '#': 20, '<': 43})
+    codes.update({'&': 26, '!': 18, '`': 50})
     for ch in text:
-        request(f'aux-key {codes[ch]:02x}{ord(ch):02x}', 4)
-    request('aux-key return', polls)
+        request(f'aux-key {codes[ch.lower()]:02x}{ord(ch):02x}', 4)
+    if polls:
+        request('aux-key return', polls)
 
 
 desktop, system, disk = sys.argv[1:]
@@ -62,6 +64,29 @@ with tempfile.TemporaryDirectory() as work:
     line('echo sum=$?')
     line('make', 32)
     request('drawn')
+    # vi edits the guest file through the same PTY, then sh reads it.
+    line('echo alpha > note')
+    line('vi note', 48)
+    request('drawn')
+    line('A beta', 0)
+    request('aux-key 351b', 8)  # Escape
+    line(':wq', 48)
+    line('echo saved=`cat note`')
+    request('drawn')
+
+    line('while :; do :; done &')
+    line('b=$!')
+    request('aux-key command-w', 32)
+    request('drawn')
+    request('aux-key command-period', 48)
+    line('kill -0 $b')
+    line('echo live=$?')
+    request('drawn')
+    request('aux-key command-w', 32)
+    request('aux-key return', 64)
+    request('aux-key command-n', 64)
+    line('echo fresh')
+    request('drawn')
     result = subprocess.run(args, env=dict(os.environ, QT_QPA_PLATFORM='offscreen', EXECUTOR_AUX_TRACE='1'),
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=45)
     log = result.stdout
@@ -76,10 +101,22 @@ with tempfile.TemporaryDirectory() as work:
                     '# echo $$ $marker', '2 kept', '# pwd', '/tmp', '# echo again | cat', 'again']
         assert any(drawn[i:i + len(expected)] == expected for i in range(len(drawn))), drawn[-24:]
         assert 'reopened' in drawn
-        for screen, output in zip(screens[1:], ('cc=42', 'first', 'second', 'sum=42'), strict=True):
+        for screen, output in zip(screens[1:5], ('cc=42', 'first', 'second', 'sum=42'), strict=True):
             assert output in screen, screen[-16:]
-        assert "Make: `sum' is up to date." in screens[-1], screens[-1][-16:]
+        assert "Make: `sum' is up to date." in screens[4], screens[4][-16:]
         assert '  path /usr/include/stdio.h\n' in log
+        assert 'alpha' in screens[5] and '~' in screens[5]
+        assert 'saved=alpha beta' in screens[6], screens[6][-10:]
+        assert 'running?' in screens[7] and 'Cancel' in screens[7]
+        assert 'live=0' in screens[8] and 'fresh' in screens[9]
+        assert log.count('AUXDispatch selector=6 result=1') == 2
+        assert log.count(' signal 1 handler=') == 2
+        assert 'reaped orphan' in log.split(' signal 1 handler=', 1)[1]
+        # Keep raw input, arguments and file contents out of the coverage trace.
+        for record in log.splitlines():
+            if record.startswith(('  bridge ', '  path /mac/bin/%CommandShell')) or (
+                    record[:1].isdigit() and any(k in record for k in (' trap0 ', ' trap15 ', ' forked ', ' exec '))):
+                print(record)
     except Exception:
         print(log, file=sys.stderr)
         raise

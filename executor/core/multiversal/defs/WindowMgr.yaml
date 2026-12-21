@@ -513,11 +513,14 @@
 
 - function:
     name: GetWTitle
+    aux: direct
     args:
       - name: w
         type: WindowPtr
+        aux-sync: none
       - name: t
         type: StringPtr
+        direction: out
     trap: 0xA919
     executor: C_
 

@@ -379,6 +379,8 @@
 
 - function:
     name: CautionAlert
+    aux: custom
+    aux-retry: true
     return: INTEGER
     args:
       - name: id
@@ -644,6 +646,7 @@
 
 - function:
     name: ParamText
+    aux: custom
     args:
       - name: p0
         type: ConstStringPtr
