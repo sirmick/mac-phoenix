@@ -421,6 +421,7 @@ std::optional<std::string> aux_request(const std::string &op, const std::string 
         unsigned message = 0;
         if (arg == "return") message = 0x240d;
         else if (arg == "command-period") message = 0x2f2e;
+        else if (arg == "command-n") message = 0x2d6e;
         else
         {
             // ADB key code in the high byte, translated character in the low byte.
@@ -431,7 +432,7 @@ std::optional<std::string> aux_request(const std::string &op, const std::string 
         GUEST<EvQElPtr> event{};
         if (PPostEvent(keyDown, message, &event) != noErr)
             return failure("key not queued");
-        if (arg == "command-period") event->evtQModifiers |= cmdKey;
+        if (arg == "command-period" || arg == "command-n") event->evtQModifiers |= cmdKey;
         return "true";
     }
     if (op == "aux-load")

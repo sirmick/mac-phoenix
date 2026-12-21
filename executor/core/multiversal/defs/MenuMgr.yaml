@@ -449,6 +449,7 @@
 
 - function:
     name: HiliteMenu
+    aux: direct
     args:
       - name: mid
         type: INTEGER
@@ -480,6 +481,7 @@
 
 - function:
     name: MenuKey
+    aux: direct
     return: LONGINT
     args:
       - name: thec

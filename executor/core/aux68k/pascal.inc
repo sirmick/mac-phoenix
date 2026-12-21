@@ -762,6 +762,12 @@ case 0xa92c: // FindWindow
     m.mem.write16(usp + 8, result);
     return finish(8);
 }
+case 0xa92d: // CloseWindow
+{
+    if (!m.valid(usp, 4)) return false;
+    if (!doCloseWindow(m.mem.read32(usp + 0))) return false;
+    return finish(4);
+}
 case 0xa931: // NewMenu
 {
     if (!m.valid(usp, 10)) return false;
@@ -798,6 +804,12 @@ case 0xa937: // DrawMenuBar
     if (ROMlib_process_is_front()) C_DrawMenuBar();
     return finish(0);
 }
+case 0xa938: // HiliteMenu
+{
+    if (!m.valid(usp, 2)) return false;
+    C_HiliteMenu(int16_t(m.mem.read16(usp + 0)));
+    return finish(2);
+}
 case 0xa939: // EnableItem
 {
     if (!m.valid(usp, 6)) return false;
@@ -829,6 +841,13 @@ case 0xa93c: // SetMenuBar
     if (!m.valid(usp, 4)) return false;
     if (!doSetMenuBar(m.mem.read32(usp + 0))) return false;
     return finish(4);
+}
+case 0xa93e: // MenuKey
+{
+    if (!m.valid(usp, 6)) return false;
+    auto result = C_MenuKey(int16_t(m.mem.read16(usp + 0)));
+    m.mem.write32(usp + 2, result);
+    return finish(2);
 }
 case 0xa942: // SetItemStyle
 {

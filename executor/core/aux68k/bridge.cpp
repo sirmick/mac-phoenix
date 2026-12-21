@@ -181,6 +181,36 @@ struct Machine::Bridge
         return it == windows.end() ? nullptr : it->second;
     }
 
+    bool doCloseWindow(uint32_t id)
+    {
+        if (!windows.count(id) || updating == id) return false;
+        auto ptr = windows.at(id);
+        uint32_t link = 0x9d6;
+        for (size_t i = 0; m.mem.read32(link) != id; ++i)
+        {
+            auto prev = m.mem.read32(link);
+            if (i >= windows.size() || !windows.count(prev)) return false;
+            link = prev + offsetof(WindowRecord, nextWindow);
+        }
+        if (m.currentPort() == id && !doSetPort(0x8100)) return false;
+        m.mem.write32(link, m.mem.read32(id + offsetof(WindowRecord, nextWindow)));
+        for (auto it = controls.begin(); it != controls.end(); )
+        {
+            if ((*it->second)->contrlOwner != ptr) { ++it; continue; }
+            m.releaseHandle(it->first);
+            variants.erase(it->first);
+            it = controls.erase(it);
+        }
+        // Only the ROMlib copy was allocated by NewWindow. The guest
+        // retains its own (possibly embedded) record after CloseWindow.
+        C_DisposeWindow(ptr);
+        windows.erase(id);
+        m.releaseHandle(windowVis.at(id));
+        windowVis.erase(id);
+        m.pinned.erase(std::prev(m.blocks.upper_bound(id))->first);
+        return true;
+    }
+
     bool doNewWindow(uint32_t storage, uint32_t bounds, uint32_t title, bool visible,
                      int16_t proc, uint32_t behind, bool goAway, int32_t ref, uint32_t &id)
     {
@@ -1537,7 +1567,7 @@ struct Machine::Bridge
         switch (selector)
         {
             case 0x030a: offset = 12; break;
-            case 0x0313: case 0x0314: case 0x031b: offset = 2; break;
+            case 0x0303: case 0x0313: case 0x0314: case 0x031b: offset = 2; break;
             case 0x0307: offset = 4; break;
             case 0x0305: case 0x031c: case 0x030e: case 0x032b: offset = 6; break;
             default: return false;
@@ -1549,10 +1579,21 @@ struct Machine::Bridge
         auto p = m.handles.at(h);
         if (m.mem.read16(p) != vt102 || m.mem.read32(p + 60) != t.owner ||
             m.mem.read32(p + 20) != t.config || m.mem.read32(p + 24) != t.oldConfig) return false;
+        if (selector != 0x0303 && !windows.count(t.owner)) return false;
         auto cfg = t.config;
         auto flags = m.mem.read16(cfg + 12);
         switch (selector)
         {
+            case 0x0303: // TMDispose
+                for (auto address : {t.config, t.oldConfig})
+                {
+                    m.pinned.erase(address);
+                    m.zone.live.erase(address);
+                    m.blocks.erase(address);
+                }
+                m.releaseHandle(h);
+                terminals.erase(h);
+                return true;
             case 0x0313: // TMIdle
                 m.mem.write32(p + 88, C_TickCount());
                 return true;
@@ -1637,7 +1678,7 @@ struct Machine::Bridge
             !read(addr, event) || (event.what != keyDown && event.what != autoKey)) return false;
         auto p = m.handles.at(h);
         auto &term = terminals.at(h);
-        if (!term.active || term.invisible || m.mem.read32(p + 60) != term.owner) return false;
+        if (!windows.count(term.owner) || !term.active || term.invisible || m.mem.read32(p + 60) != term.owner) return false;
         auto code = m.mem.read32(p + 44);
         auto sp = m.core->reg(A7);
         resumeSP = m.core->reg(USP);

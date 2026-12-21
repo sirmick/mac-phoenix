@@ -686,6 +686,7 @@
 
 - function:
     name: CloseWindow
+    aux: custom
     args:
       - name: w
         type: WindowPtr
