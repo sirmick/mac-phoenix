@@ -271,11 +271,12 @@ bool stringsAt(Machine &m, uint32_t address, Args &out)
 // All symlink expansion stays within the session, including absolute links.
 std::string FileTree::resolve(std::string path, bool follow) const
 {
-    if (!base) return path;
+    if (!base && !volume) return path;
     if (!validPath(path) || path.front() != '/') return {};
     path = normalize("/", path);
     for (unsigned hops = 0; hops <= 16; ++hops)
     {
+        if (volume && (path == "/.aux-open" || path.starts_with("/.aux-open/"))) return {};
         size_t end = 0;
         for (;;)
         {
@@ -287,7 +288,8 @@ std::string FileTree::resolve(std::string path, bool follow) const
             {
                 if (node.size > 1024) return {};
                 std::string target(node.size, 0);
-                if (!base->read(node, 0, target.data(), target.size()) || !validPath(target)) return {};
+                bool read = volume ? volume->readlink(part, target) : base->read(node, 0, target.data(), target.size());
+                if (!read || !validPath(target)) return {};
                 path = normalize(part.substr(0, part.rfind('/')), target) +
                        (end == std::string::npos ? "" : path.substr(end));
                 path = normalize("/", path);
@@ -302,6 +304,7 @@ std::string FileTree::resolve(std::string path, bool follow) const
 
 Ufs::Node FileTree::lower(const std::string &path) const
 {
+    if (volume) return volume->lookup(path);
     if (!base || removed.count(path) || fs.count(path)) return {};
     if (!removed.empty())
         for (auto i = path.find('/', 1); i != path.npos; i = path.find('/', i + 1))
@@ -329,11 +332,13 @@ std::shared_ptr<RegularFile> FileTree::file(const std::string &path) const
     if (auto it = fs.find(name); it != fs.end()) return it->second;
     auto node = lower(name);
     if (node.kind != Ufs::regular || node.size > RegularFile::limit) return {};
-    if (auto it = readers.find(name); it != readers.end())
+    auto key = volume ? std::to_string(node.number) : name;
+    if (auto it = readers.find(key); it != readers.end())
         if (auto current = it->second.lock()) return current;
     auto file = std::make_shared<RegularFile>(used, base.get(), node);
     if (readers.size() >= 128) std::erase_if(readers, [](auto &i) { return i.second.expired(); });
-    readers[name] = file;
+    file->volume = volume.get();
+    readers[key] = file;
     return file;
 }
 
@@ -341,6 +346,11 @@ std::set<std::string> FileTree::children(const std::string &name) const
 {
     std::string prefix = name == "/" ? "/" : name + "/";
     std::set<std::string> children;
+    if (volume)
+    {
+        volume->list(name, children);
+        return children;
+    }
     auto node = lower(name);
     if (node.kind == Ufs::directory)
         if (auto entries = base->entries(node))
@@ -560,7 +570,7 @@ struct Runtime::State : FileTree
         {
             if (flags & 3) return -21;
             auto node = lower(name);
-            if (node.kind == Ufs::directory && !base->entries(node)) return -5;
+            if (base && node.kind == Ufs::directory && !base->entries(node)) return -5;
             fd->data = std::make_shared<std::string>(directoryData(name));
         }
         else
@@ -572,16 +582,21 @@ struct Runtime::State : FileTree
             if (exists && (flags & 0x500) == 0x500) return -17;
             if (!exists && (!(flags & 0x100) || name.empty() || !parentExists(name))) return noEntry;
             if (node.size > RegularFile::limit) return -27;
+            if (volume && !exists)
+            {
+                if (int e = volume->create(name, false)) return e;
+                exists = true;
+            }
             fd->file = exists ? file(name) : std::make_shared<RegularFile>(used, base.get(), Ufs::Node{});
             if (!fd->file) return -5;
             fd->mode = fd->file->original.mode;
-            if (!exists || (flags & 3))
+            if (!volume && (!exists || (flags & 3)))
             {
-                if (fs.size() >= 128 && !fs.count(name)) return -28;
+                if (fs.size() >= maxEntries() && !fs.count(name)) return -28;
                 fs[name] = fd->file;
-                if ((flags & 0x200) && (flags & 3)) fd->file->truncate();
                 dirty = true;
             }
+            if ((flags & 0x200) && (flags & 3) && !fd->file->truncate()) return -5;
         }
         fd->ino = ino(name);
         return 0;
@@ -667,6 +682,7 @@ struct Runtime::State : FileTree
             case 10:
             case 11:
             case 12:
+            case 30:
             case 33:
             case 59:
             case 108:
@@ -851,9 +867,16 @@ struct Runtime::State : FileTree
                 if (isDir(path)) return done(-21);
                 if (!fs.count(path) && lower(path).kind != Ufs::regular && lower(path).kind != Ufs::link)
                     return done(noEntry);
+                if (volume)
+                {
+                    auto node = lower(path);
+                    auto it = readers.find(std::to_string(node.number));
+                    auto open = it == readers.end() ? nullptr : it->second.lock();
+                    return done(volume->remove(path, false, open ? &open->held : nullptr));
+                }
                 if (base && !removed.count(path) && base->lookup(path).kind != Ufs::missing)
                 {
-                    if (removed.size() >= 4096) return done(-28);
+                    if (removed.size() >= maxDeletions()) return done(-28);
                     removed.insert(path);
                 }
                 readers.erase(path);
@@ -864,7 +887,8 @@ struct Runtime::State : FileTree
             case 108:
                 if (isDir(path) || fs.count(path) || lower(path).kind != Ufs::missing) return done(-17);
                 if (!parentExists(path)) return done(noEntry);
-                if (directories.size() >= 128) return done(-28);
+                if (volume) return done(volume->create(path, true));
+                if (directories.size() >= maxEntries()) return done(-28);
                 directories.insert(path);
                 dirty = true;
                 return done(0);
@@ -873,11 +897,18 @@ struct Runtime::State : FileTree
                 if (!isDir(path)) return done(noEntry);
                 if (path == "/" || path == "/dev" || path == "/tmp") return done(-16);
                 auto node = lower(path);
+                if (volume)
+                {
+                    std::set<std::string> contents;
+                    if (!volume->list(path, contents)) return done(-5);
+                    if (!contents.empty()) return done(-86);
+                    return done(volume->remove(path, true, nullptr));
+                }
                 if (node.kind == Ufs::directory && !base->entries(node)) return done(-5);
                 if (!children(path).empty()) return done(-86);
                 if (base && !removed.count(path) && base->lookup(path).kind == Ufs::directory)
                 {
-                    if (removed.size() >= 4096) return done(-28);
+                    if (removed.size() >= maxDeletions()) return done(-28);
                     removed.insert(path);
                 }
                 dirty = true;
@@ -957,6 +988,19 @@ struct Runtime::State : FileTree
             case 20: return done(p.pid, p.parent);
             case 24:
             case 47: return done(0, 0);
+            case 30: // utime: regular-file modification time
+            {
+                if (b && !m.valid(b, 8)) return done(badAddress);
+                auto target = file(path);
+                if (!target) return done(isDir(path) ? notImplemented : noEntry);
+                if (fs.size() >= maxEntries() && !fs.count(path)) return done(-28);
+                uint32_t time = b ? mem.read32(b + 4) : std::time(nullptr);
+                if (volume && !volume->touch(target->original.number, time)) return done(-5);
+                target->mtime = time;
+                if (volume) return done(0);
+                fs[path] = target;
+                return done(0);
+            }
             case 33: return done(ptyNumber(path) >= 0 || hasFile(path) || isDir(path) || path == "/dev/null" ||
                                  path == "/dev/console" ? 0 : noEntry);
             case 37: // kill, confined to guest tasks in this invocation
@@ -1210,7 +1254,7 @@ Runtime::Runtime(NewPtr allocate, Sample sample, InitManager initManager, Toolbo
 
 Runtime::~Runtime() = default;
 
-bool Runtime::mounted() const { return bool(state->base); }
+bool Runtime::mounted() const { return state->base || state->volume; }
 
 std::string Runtime::mount(const std::string &image, const std::string &overlay)
 {
@@ -1234,8 +1278,16 @@ bool Runtime::importFile(const std::string &path, std::istream &input)
 {
     if (running() || !validPath(path) || path[0] != '/' || normalize("/", path) != path) return false;
     auto name = state->resolve(path);
-    if (name.empty() || state->isDir(name) || (state->fs.size() >= 128 && !state->fs.count(name))) return false;
-    auto file = std::make_shared<RegularFile>(state->used, state->base.get(), Ufs::Node{});
+    if (name.empty() || state->isDir(name) ||
+        (state->fs.size() >= state->maxEntries() && !state->fs.count(name))) return false;
+    std::shared_ptr<RegularFile> file;
+    if (state->volume)
+    {
+        Fd fd;
+        if (state->openFile(name, 0x301, fd) || !fd->file) return false;
+        file = fd->file;
+    }
+    else file = std::make_shared<RegularFile>(state->used, state->base.get(), Ufs::Node{});
     char bytes[Ufs::block];
     do
     {
@@ -1245,7 +1297,7 @@ bool Runtime::importFile(const std::string &path, std::istream &input)
             return false;
     } while (!input.eof());
     state->dirty = true;
-    state->fs[name] = std::move(file);
+    if (!state->volume) state->fs[name] = std::move(file);
     return true;
 }
 

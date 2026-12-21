@@ -688,8 +688,8 @@ async function start(m) {
     }
 }
 
-// A local A/UX disk stays a File. Only the upper tree goes to IndexedDB,
-// separate from the Mac volume and the disposable disk block cache.
+// The base stays a local File. Save the upper tree in the same mode as
+// the Mac disks, under a separate key so it can never merge into an image.
 const auxReplies = new Map();
 let auxDisk, auxQueue = Promise.resolve();
 const auxDir = '/aux-ufs', auxChanges = '/aux-changes';
@@ -701,7 +701,39 @@ function auxCall(id, op, arg = '') {
     });
 }
 
-function auxStore(disk, bytes) {
+async function auxStore(disk, bytes) {
+    if (!disk.db) {
+        if (!bytes) {
+            const { version, size, reset, body } = await Sync.fetchBlocks(disk, 0);
+            disk.version = version;
+            // Revert clears the blocks but retains the previous size.
+            if (!body.length && (!size || reset)) return;
+            // The server returns sorted, contiguous records for a full
+            // replacement. Only the last record can have padding.
+            if (!Number.isSafeInteger(size) || size < 24 ||
+                Math.ceil(size / OVERLAY_BLOCK) * SYNC_RECORD !== body.length)
+                throw Error('invalid A/UX snapshot length');
+            const view = new DataView(body.buffer);
+            for (let i = 0; i * SYNC_RECORD < body.length; ++i) {
+                const at = i * SYNC_RECORD;
+                if (view.getUint32(at, true) !== i) throw Error('missing A/UX snapshot block');
+                body.copyWithin(i * OVERLAY_BLOCK, at + 4, at + SYNC_RECORD);
+            }
+            return body.subarray(0, size);
+        }
+        const blocks = Array.from({ length: Math.ceil(bytes.length / OVERLAY_BLOCK) }, (_, i) => i);
+        const snapshot = {
+            key: disk.key, name: 'A/UX changes', size: bytes.length,
+            getBlock: i => bytes.subarray(i * OVERLAY_BLOCK, (i + 1) * OVERLAY_BLOCK),
+        };
+        try {
+            disk.version = await Sync.upload(snapshot, blocks, disk.version, true);
+        } catch (e) {
+            if (e instanceof SyncConflict) throw Error('A/UX snapshot changed on the server');
+            throw e;
+        }
+        return;
+    }
     return new Promise((resolve, reject) => {
         const tx = disk.db.transaction('trees', bytes ? 'readwrite' : 'readonly');
         const store = tx.objectStore('trees');
@@ -713,21 +745,83 @@ function auxStore(disk, bytes) {
 
 function closeAux(disk) {
     clearInterval(disk.timer);
-    disk.db.close();
+    if (disk.blocks) {
+        disk.blocks.local?.file.close();
+        if (disk.attached) {
+            FS.destroyNode(OVERLAYFS.root.contents[disk.blocks.name]);
+            OVERLAYFS.remove(disk.blocks.name);
+        }
+    }
+    disk.db?.close();
     if (disk.mounted) FS.unmount(auxDir);
     if (FS.analyzePath(auxChanges).exists) FS.unlink(auxChanges);
     auxDisk = null;
 }
 
+// Keep the UNIX volume off the Mac drive list. Its ext2 UUID selects
+// the block overlay. Only the guest filesystem driver interprets its bytes.
+async function mountExt2(id, file) {
+    const uuid = new Uint8Array(await file.slice(1128, 1144).arrayBuffer());
+    if (uuid.length !== 16 || !uuid.some(Boolean)) throw Error('missing ext2 UUID');
+    const key = await Sync.digest(['aux-ext2', Sync.hex(uuid), file.size]);
+    const blocks = Overlay.open('aux.ext2', file, 'aux-ext2-' + key);
+    const disk = { blocks };
+    try {
+        if (local) await LocalDisks.open(blocks, key, false);
+        else if (Store.enabled) {
+            const { version, body } = await Sync.fetchBlocks(blocks, 0);
+            if (body.length % SYNC_RECORD) throw Error('incomplete ext2 overlay');
+            Sync.apply(blocks, body);
+            blocks.pending.clear();
+            blocks.sync.version = version;
+        } else throw Error('no ext2 storage backend');
+        OVERLAYFS.add(blocks);
+        disk.attached = true;
+        const result = await auxCall(id, 'aux-mount', '/uploads/' + blocks.name);
+        if (result === true) {
+            auxDisk = disk;
+            disk.timer = setInterval(() => queueAux({ id: -1, op: 'aux-sync' }), 2000);
+        }
+        return result;
+    } finally {
+        if (!auxDisk) closeAux(disk);
+    }
+}
+
+async function saveExt2(o) {
+    if (local) return LocalDisks.flush(o);
+    if (!o.pending.size) return;
+    // The guest may keep writing while a staged upload awaits its next
+    // request. Snapshot just this flush's blocks, and never rebase ext2
+    // metadata onto another writer's version.
+    const batch = new Map([...o.pending].map(i => [i, o.getBlock(i)]));
+    o.pending.clear();
+    try {
+        const snapshot = { name: o.name, key: o.key, size: o.size, getBlock: i => batch.get(i) };
+        o.sync.version = await Sync.upload(snapshot, [...batch.keys()], o.sync.version, false);
+    } catch (e) {
+        for (const i of batch.keys()) o.pending.add(i);
+        if (e instanceof SyncConflict) throw Error('ext2 volume changed on the server');
+        throw e;
+    }
+}
+
 async function mountAux(id, file) {
     if (auxDisk) return { error: 'use aux-reset before changing disks' };
-    const db = await new Promise((resolve, reject) => {
-        const req = indexedDB.open('executor-aux-ufs', 1);
-        req.onupgradeneeded = () => req.result.createObjectStore('trees');
-        req.onerror = () => reject(req.error);
-        req.onsuccess = () => resolve(req.result);
-    });
-    const disk = { db, key: [file.name, file.size, file.lastModified] };
+    if (file.name.endsWith('.ext2')) return mountExt2(id, file);
+    const disk = { key: [file.name, file.size, file.lastModified] };
+    if (Store.enabled) {
+        disk.key = 'aux-tree-' + await Sync.digest(disk.key);
+    } else if (local) {
+        disk.db = await new Promise((resolve, reject) => {
+            const req = indexedDB.open('executor-aux-ufs', 1);
+            req.onupgradeneeded = () => req.result.createObjectStore('trees');
+            req.onerror = () => reject(req.error);
+            req.onsuccess = () => resolve(req.result);
+        });
+    } else {
+        return { error: 'no A/UX storage backend' };
+    }
     try {
         const bytes = await auxStore(disk);
         FS.mkdirTree(auxDir);
@@ -749,6 +843,7 @@ async function mountAux(id, file) {
 }
 
 async function saveAux() {
+    if (auxDisk.blocks) return saveExt2(auxDisk.blocks);
     if (!FS.analyzePath(auxChanges).exists) return;
     // Each successful C++ snapshot replaces the file by rename.
     const ino = FS.stat(auxChanges).ino;
@@ -764,7 +859,7 @@ function queueAux({ id, op, arg }) {
             return mountAux(id, arg);
         }
         if (op === 'aux-reset' && auxDisk) {
-            // Quiesce before the IndexedDB transaction. Keep the tree mounted
+            // Quiesce before saving. Keep the tree mounted
             // on failure so aux-sync can retry it.
             const stopped = await auxCall(id, 'aux-stop');
             if (stopped !== true) return stopped;

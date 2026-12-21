@@ -30,6 +30,7 @@ const Sync = {
     async fetchBlocks(ov, since) {
         const res = await this.request('GET', `overlays/${ov.key}?since=${since}`, undefined, { raw: true });
         return { version: Number(res.headers.get('X-Sync-Version')),
+                 size: Number(res.headers.get('X-Sync-Size')),
                  reset: res.headers.get('X-Sync-Reset') === '1',
                  body: new Uint8Array(await res.arrayBuffer()) };
     },

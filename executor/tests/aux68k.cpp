@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <thread>
 #include <filesystem>
 #include <fstream>
 
@@ -93,6 +95,49 @@ std::string ufsFixture()
     return image;
 }
 
+#ifdef EXECUTOR_TEST_EXT2
+// A fresh native runtime per command, sharing only persisted block changes.
+TEST(Aux68k, Ext2DeveloperImage)
+{
+    const char *image = std::getenv("EXECUTOR_AUX_EXT2_IMAGE");
+    if (!image) GTEST_SKIP() << "Set EXECUTOR_AUX_EXT2_IMAGE to a private .ext2 developer image";
+    namespace fs = std::filesystem;
+    auto dir = fs::temp_directory_path() / ("aux-ext2-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(fs::create_directory(dir));
+    auto changes = (dir / "disk.overlay").string();
+    auto shell = [&](const std::string &cmd, const std::string &expected) {
+        Runtime r;
+        ASSERT_EQ("", r.mount(image, changes));
+        ASSERT_EQ("", r.start({"/bin/sh", "-c", "cd /tmp || exit 1; " + cmd}));
+        r.input("", true);
+        std::string out;
+        for (int i = 0; i < 1000 && r.runnable(); ++i)
+        {
+            r.run(256, 1024);
+            out += r.output();
+        }
+        ASSERT_EQ(0, r.status()) << cmd << " " << r.error() << out;
+        EXPECT_NE(out.npos, out.find(expected)) << cmd << " " << out;
+        ASSERT_EQ("", r.sync());
+        auto saved = fs::file_size(changes);
+        ASSERT_EQ("", r.sync());
+        EXPECT_EQ(saved, fs::file_size(changes));
+    };
+    shell("echo old >held; exec 3<held; rm held; echo new >held; cat <&3; cat held", "old\nnew\n");
+    shell("echo marker >word; dd if=word of=sparse bs=4096 seek=1536", "0+1 blocks out");
+    shell("dd if=sparse bs=4096 skip=1536", "marker\n");
+    EXPECT_LT(fs::file_size(changes), 1024u * 1024);
+    shell("echo 'int main(){return 42;}' >main.c; echo 'sum: main.c; cc main.c -o sum' >makefile; "
+          "make && ./sum; echo first=$?", "first=42");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    shell("echo 'int main(){return 43;}' >main.c", "");
+    shell("make && ./sum; echo edited=$?", "edited=43");
+    shell("make", "up to date");
+    shell("./sum; echo again=$?", "again=43");
+    fs::remove_all(dir);
+}
+#endif
+
 TEST(Aux68k, UfsOverlay)
 {
     namespace fs = std::filesystem;
@@ -127,6 +172,28 @@ TEST(Aux68k, UfsOverlay)
         })));
         run(r, "/times", 0);
         EXPECT_EQ("\x12\x34\x56\x78", r.output());
+        // touch uses utime(path, NULL). Also check the second long of
+        // struct utimbuf and that a failed update doesn't change the file.
+        auto touch = [&](unsigned addr, int status) {
+            ASSERT_TRUE(r.put("/touch", program({
+                0x21fc, 0x2f6f, 0x6c64, 0x2000, // "/old"
+                0x21fc, 0x2345, 0x6789, 0x2104, // modtime
+                0x307c, 0x2000, 0x223c, addr >> 16, addr & 65535, 0x701e, 0x4e4f,
+                0x2040, 0x7001, 0x4e4f // exit(result or errno)
+            })));
+            run(r, "/touch", status);
+            run(r, "/times", 0);
+        };
+        touch(0x2100, 0);
+        EXPECT_EQ("\x23\x45\x67\x89", r.output());
+        touch(0xfffffffc, 14);
+        EXPECT_EQ("\x23\x45\x67\x89", r.output());
+        touch(0, 0);
+        auto now = r.output();
+        EXPECT_EQ(4u, now.size());
+        EXPECT_NE(std::string(4, 0), now);
+        EXPECT_NE("\x23\x45\x67\x89", now);
+        run(r, "/old", 42);
         ASSERT_TRUE(r.put("/old", program({0x4878, 7, 0x42a7, 0x7001, 0x4e40})));
         run(r, "/times", 0);
         auto mtime = r.output();
@@ -149,6 +216,8 @@ TEST(Aux68k, UfsOverlay)
             0x2f00, 0x42a7, 0x7001, 0x4e40, 0x2f6e, 0x6577, 0})));
         run(r, "/unlink", 0);
         run(r, "/mkdir", 0);
+        for (int i = 0; i < 300; ++i)
+            ASSERT_TRUE(r.put("/tmp/tool" + std::to_string(i), program({0x4878, 42, 0x42a7, 0x7001, 0x4e40})));
         ASSERT_EQ("", r.sync());
     }
     {
@@ -157,6 +226,7 @@ TEST(Aux68k, UfsOverlay)
         EXPECT_FALSE(r.start({"/old"}).empty());
         EXPECT_FALSE(r.start({"/alias"}).empty());
         EXPECT_FALSE(r.put("/new", "file"));
+        run(r, "/tmp/tool299", 42);
     }
     std::ifstream in(disk, std::ios::binary);
     EXPECT_EQ(image, std::string(std::istreambuf_iterator<char>(in), {}));

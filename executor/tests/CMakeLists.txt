@@ -170,6 +170,9 @@ else()
         DISCOVERY_TIMEOUT 30)
 
     add_executable(executor_aux_tests aux68k.cpp)
+    if(EXECUTOR_LWEXT4 AND NOT EMSCRIPTEN)
+        target_compile_definitions(executor_aux_tests PRIVATE EXECUTOR_TEST_EXT2=1)
+    endif()
     target_link_libraries(executor_aux_tests gtest executor-host executor_platform_glue)
     phoenix_exempt_from_hardening(executor_aux_tests)
     gtest_discover_tests(executor_aux_tests TEST_PREFIX "executor."

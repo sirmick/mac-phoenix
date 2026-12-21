@@ -18,7 +18,7 @@ func TestOverlayFromTheDesktop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, _, blocks, places := o.since(0)
+	v, _, blocks, places, _ := o.since(0)
 	defer o.done()
 	if v != 2 || len(blocks) != 2 || blocks[0] != 2 || blocks[1] != 9 {
 		t.Fatalf("version %d blocks %v", v, blocks)

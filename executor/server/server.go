@@ -12,7 +12,7 @@ package main
 //	/api/settings     GET the settings; POST some of them (settings.go)
 //	/api/sync/...     overlays (overlay.go) and volumes (volumes.go):
 //	    GET    overlays/KEY?since=V   records (u32 LE block, 4 KB) newer than V;
-//	                                  X-Sync-Version, X-Sync-Reset
+//	                                  X-Sync-Version, X-Sync-Reset, X-Sync-Size
 //	    POST   overlays/KEY?stage=T   records kept for a commit with T
 //	    POST   overlays/KEY?base=V[&stage=T][&replace=1][&name=&size=] -> { version }
 //	    DELETE overlays/KEY           Revert -> { version }

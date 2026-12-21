@@ -1,7 +1,7 @@
 #pragma once
 #include "cpu_core.h"
 #include "runtime.h"
-#include "ufs.h"
+#include "ext2.h"
 #include <ctime>
 #include <map>
 #include <memory>
@@ -18,20 +18,32 @@ namespace aux68k
 struct RegularFile
 {
     static constexpr uint32_t block = Ufs::block, limit = 0x7fffffff;
-    static constexpr size_t maxBlocks = (128 << 20) / block;
+    // A mounted tree can dirty the entire partition. Keep the original
+    // allowance for temporary sessions and overlays made on tiny images.
+    uint64_t maxBlocks() const
+    {
+        constexpr uint64_t temporary = (128 << 20) / block;
+        return disk ? std::max(temporary, disk->partitionBytes() / block) : temporary;
+    }
     using Blocks = std::map<uint32_t, std::string>;
     std::shared_ptr<size_t> used;
     Ufs *disk;
     Ufs::Node original;
     uint32_t size, mtime;
     Blocks blocks;
+    WritableVolume *volume = nullptr;
+    std::string held;
 
     RegularFile(std::shared_ptr<size_t> used, Ufs *disk, Ufs::Node node)
         : used(used), disk(disk), original(node), size(node.size),
           mtime(node.number ? node.mtime : std::time(nullptr)) {}
     RegularFile(const RegularFile &) = delete;
-    ~RegularFile() { *used -= blocks.size(); }
-    void truncate();
+    ~RegularFile()
+    {
+        if (!held.empty()) volume->remove(held, false, nullptr);
+        *used -= blocks.size();
+    }
+    bool truncate();
     bool read(uint32_t pos, char *out, size_t count) const;
     int write(uint32_t pos, const char *in, size_t count);
 };
@@ -41,6 +53,7 @@ using Files = std::map<std::string, std::shared_ptr<RegularFile>>;
 // One session tree shared by getdirentries and the Toolbox picker.
 struct FileTree
 {
+    std::unique_ptr<WritableVolume> volume;
     Files fs;
     std::shared_ptr<size_t> used = std::make_shared<size_t>(0);
     mutable std::map<std::string, std::weak_ptr<RegularFile>> readers;
@@ -48,6 +61,9 @@ struct FileTree
     std::set<std::string> removed;
     std::string overlay;
     bool dirty = false;
+
+    uint64_t maxEntries() const { return base ? base->inodeCount() : 128; }
+    uint64_t maxDeletions() const { return std::max<uint64_t>(4096, maxEntries()); }
 
     bool isDir(const std::string &path) const;
     bool hasFile(const std::string &path) const;
@@ -63,6 +79,8 @@ struct FileTree
 
     unsigned ino(const std::string &name)
     {
+        if (volume)
+            if (auto n = lower(name).number) return n;
         auto [it, inserted] = numbers.emplace(name, nextIno);
         if (inserted) ++nextIno;
         return it->second;
