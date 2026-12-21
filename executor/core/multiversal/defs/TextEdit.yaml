@@ -474,13 +474,16 @@
 
 - function:
     name: TESetText
+    aux: direct
     args:
       - name: p
         type: Ptr
+        aux-buffer: [ln]
       - name: ln
         type: LONGINT
       - name: teh
         type: TEHandle
+        aux-sync: replace-text
     trap: 0xA9CF
     executor: C_
 
@@ -511,11 +514,13 @@
 
 - function:
     name: TEUpdate
+    aux: direct
     args:
       - name: r
         type: const Rect*
       - name: teh
         type: TEHandle
+        aux-sync: selection
     trap: 0xA9D3
     executor: C_
 
@@ -523,9 +528,12 @@
 
 - function:
     name: TETextBox
+    aux: direct
+    aux-port: drawing
     args:
       - name: p
         type: Ptr
+        aux-buffer: [ln]
       - name: ln
         type: LONGINT
       - name: r
@@ -553,11 +561,13 @@
 
 - function:
     name: TEKey
+    aux: direct
     args:
       - name: thec
         type: CharParameter
       - name: teh
         type: TEHandle
+        aux-sync: text
     trap: 0xA9DC
     executor: C_
 
@@ -595,9 +605,11 @@
 
 - function:
     name: TEDelete
+    aux: direct
     args:
       - name: teh
         type: TEHandle
+        aux-sync: text
     trap: 0xA9D7
     executor: C_
 
@@ -643,11 +655,13 @@
 
 - function:
     name: TEAutoView
+    aux: direct
     args:
       - name: autoflag
         type: Boolean
       - name: teh
         type: TEHandle
+        aux-sync: selection
     trap: 0xA813
     executor: C_
 
@@ -904,6 +918,7 @@
 
 - function:
     name: TENew
+    aux: custom
     return: TEHandle
     args:
       - name: dst
@@ -927,9 +942,11 @@
 
 - function:
     name: TEIdle
+    aux: direct
     args:
       - name: teh
         type: TEHandle
+        aux-sync: selection
     trap: 0xA9DA
     executor: C_
 
@@ -951,6 +968,7 @@
 
 - function:
     name: TESetSelect
+    aux: direct
     args:
       - name: start
         type: LONGINT
@@ -958,6 +976,7 @@
         type: LONGINT
       - name: teh
         type: TEHandle
+        aux-sync: selection
     trap: 0xA9D1
     executor: C_
 
@@ -965,9 +984,11 @@
 
 - function:
     name: TEActivate
+    aux: direct
     args:
       - name: teh
         type: TEHandle
+        aux-sync: selection
     trap: 0xA9D8
     executor: C_
 
@@ -975,9 +996,11 @@
 
 - function:
     name: TEDeactivate
+    aux: direct
     args:
       - name: teh
         type: TEHandle
+        aux-sync: selection
     trap: 0xA9D9
     executor: C_
 

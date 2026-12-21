@@ -114,6 +114,11 @@
             "type": "object",
             "properties": {
                 "name": { "type": "string" },
+                "aux": { "enum": ["direct", "custom", "guest"] },
+                "aux-port": { "enum": ["metrics", "drawing"] },
+                "aux-front": { "type": "boolean" },
+                "aux-result": { "enum": ["window"] },
+                "aux-retry": { "type": "boolean" },
                 "return": { "type": "string" },
                 "args": { 
                     "type": "array",
@@ -122,6 +127,11 @@
                         "properties": {
                             "name": { "type": "string" },
                             "type": { "type": "string" },
+                            "direction": { "enum": ["in", "out", "inout"] },
+                            "aux-buffer": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 2 },
+                            "aux-bytes": { "enum": [16] },
+                            "aux-sync": { "enum": ["none", "menu", "selection", "text", "replace-text", "region", "control", "window", "idle-window"] },
+                            "aux-range": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 },
                             "register": { "$ref": "#/definitions/reg" }
                         },
                         "required": [ "type" ]

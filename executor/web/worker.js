@@ -28,6 +28,8 @@ const IMAGE = /\.(img|image|dsk|hfs|iso|toast|cdr)$/i;
 const CD = /\.(iso|toast|cdr)$/i;
 
 self.Module = {
+    // Emscripten pthreads must load the module, not this page's bootstrap.
+    mainScriptUrlOrBlob: new URL('executor-web.js', self.location.href).href,
     // Drawing: frames, pixels drawn, ms in the front end (web_main.cpp)
     // and here; the page's 'stats' request.
     stats: { frames: 0, pixels: 0, hostMs: 0, drawMs: 0 },
@@ -93,6 +95,11 @@ self.Module = {
         postMessage({ type: 'audio', samples: out }, [out.buffer]);
     },
     onReply(id, result) {
+        if (auxReplies.has(id)) {
+            auxReplies.get(id)(result);
+            auxReplies.delete(id);
+            return;
+        }
         // An eject that went (or had no volume to unmount): the image out too.
         const name = ejecting.get(id);
         ejecting.delete(id);
@@ -681,18 +688,119 @@ async function start(m) {
     }
 }
 
+// A local A/UX disk stays a File. Only the upper tree goes to IndexedDB,
+// separate from the Mac volume and the disposable disk block cache.
+const auxReplies = new Map();
+let auxDisk, auxQueue = Promise.resolve();
+const auxDir = '/aux-ufs', auxChanges = '/aux-changes';
+
+function auxCall(id, op, arg = '') {
+    return new Promise(resolve => {
+        auxReplies.set(id, resolve);
+        Module.requests.push([id, op, arg]);
+    });
+}
+
+function auxStore(disk, bytes) {
+    return new Promise((resolve, reject) => {
+        const tx = disk.db.transaction('trees', bytes ? 'readwrite' : 'readonly');
+        const store = tx.objectStore('trees');
+        const req = bytes ? store.put(bytes, disk.key) : store.get(disk.key);
+        tx.oncomplete = () => resolve(req.result);
+        tx.onabort = () => reject(tx.error);
+    });
+}
+
+function closeAux(disk) {
+    clearInterval(disk.timer);
+    disk.db.close();
+    if (disk.mounted) FS.unmount(auxDir);
+    if (FS.analyzePath(auxChanges).exists) FS.unlink(auxChanges);
+    auxDisk = null;
+}
+
+async function mountAux(id, file) {
+    if (auxDisk) return { error: 'use aux-reset before changing disks' };
+    const db = await new Promise((resolve, reject) => {
+        const req = indexedDB.open('executor-aux-ufs', 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('trees');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => resolve(req.result);
+    });
+    const disk = { db, key: [file.name, file.size, file.lastModified] };
+    try {
+        const bytes = await auxStore(disk);
+        FS.mkdirTree(auxDir);
+        FS.mount(FS.filesystems.WORKERFS, { blobs: [{ name: 'disk', data: file }] }, auxDir);
+        disk.mounted = true;
+        if (bytes) {
+            FS.writeFile(auxChanges, bytes);
+            disk.saved = FS.stat(auxChanges).ino;
+        }
+        const result = await auxCall(id, 'aux-mount', auxDir + '/disk\n' + auxChanges);
+        if (result === true) {
+            auxDisk = disk;
+            disk.timer = setInterval(() => queueAux({ id: -1, op: 'aux-sync' }), 2000);
+        }
+        return result;
+    } finally {
+        if (!auxDisk) closeAux(disk);
+    }
+}
+
+async function saveAux() {
+    if (!FS.analyzePath(auxChanges).exists) return;
+    // Each successful C++ snapshot replaces the file by rename.
+    const ino = FS.stat(auxChanges).ino;
+    if (ino === auxDisk.saved) return;
+    await auxStore(auxDisk, FS.readFile(auxChanges));
+    auxDisk.saved = ino;
+}
+
+function queueAux({ id, op, arg }) {
+    auxQueue = auxQueue.then(async () => {
+        if (op === 'aux-mount') {
+            if (!(arg instanceof File)) return { error: 'select a local A/UX disk File' };
+            return mountAux(id, arg);
+        }
+        if (op === 'aux-reset' && auxDisk) {
+            // Quiesce before the IndexedDB transaction. Keep the tree mounted
+            // on failure so aux-sync can retry it.
+            const stopped = await auxCall(id, 'aux-stop');
+            if (stopped !== true) return stopped;
+            await saveAux();
+        }
+        const result = await auxCall(id, op, arg);
+        if (auxDisk) {
+            await saveAux();
+            if (op === 'aux-reset' && result === true) closeAux(auxDisk);
+        }
+        return result;
+    }).catch(e => ({ error: 'A/UX storage: ' + e.message })).then(result => {
+        if (id !== -1) postMessage({ type: 'reply', id, result });
+        else if (result !== true) console.warn(result);
+        return result;
+    });
+}
+
 self.onmessage = (e) => {
     const m = e.data;
     if (m.type === 'start') {
         start(m).catch((e) => stopped(e.message || String(e)));
     } else if (m.type === 'save') {
         // The page is going away, or restarting (it waits for the reply).
-        saveVolume().then((ok) => postMessage({ type: 'saved', failed: ok === false }));
+        const save = saveVolume();
+        const savingAux = !!auxDisk;
+        if (savingAux) queueAux({ id: -1, op: 'aux-sync' });
+        Promise.all([save, savingAux ? auxQueue : true]).then(([ok, synced]) =>
+            postMessage({ type: 'saved', failed: ok === false || synced !== true }));
     } else if (m.type === 'input') {
         Module.input.push(...m.events);
     } else if (m.type === 'request') {
         // Files are the Worker's: answered at once, Executor running or not.
-        if (m.op === 'insert') {
+        if (m.op.startsWith('aux-')) {
+            queueAux(m);
+        } else if (m.op === 'insert') {
             insert(m.id, m.arg);
         } else if (m.op === 'eject') {
             ejecting.set(m.id, m.arg);

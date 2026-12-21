@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <iosfwd>
 #include <string>
 #include <vector>
 
@@ -36,13 +37,21 @@ class Runtime
     // When nonempty, advance the job in its own Mac process at event boundaries.
     const std::string &coffName() const;
     ~Runtime();
+    // A read-only UFS base and a file-level overlay, both owned by the front end.
+    std::string mount(const std::string &image, const std::string &overlay);
+    bool mounted() const;
+    std::string sync();
+    bool importFile(const std::string &path, std::istream &input);
     bool put(const std::string &path, std::string bytes);
     // Empty error on success. argv[0] names the executable.
     std::string start(const std::vector<std::string> &argv);
     // Abandon the job, retaining the imported tools and session files.
     void stop();
     bool input(const std::string &bytes, bool eof = false);
-    void run(unsigned rounds);
+    // Guest slices, shared across every process in this session.
+    void run(unsigned rounds, unsigned budget = 128);
+    // Can the UNIX worker advance this job without touching the Mac?
+    bool runnable() const;
     bool running() const;
     int status() const;
     std::string output(size_t limit = std::string::npos);

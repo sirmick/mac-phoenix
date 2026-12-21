@@ -42,6 +42,59 @@ try {
     await screen.click({position:{x:100,y:100}});
     await command('uname -a');
     await expect('A/UX executor 3.1.1 SVR2 mc68040');
+    // The optional Commando image advertises its extra guest resources.
+    if ((await ask('drawn')).some(s => s.startsWith('Try cmdo ls'))) {
+        await command('echo shared >/tmp/mick');
+        await command('cmdo ls');
+        assert(await app('cmdo'));
+        await expect('ls Options');
+        await page.waitForTimeout(400);
+        const frame = await screen.boundingBox();
+        const at = (x, y) => [frame.x + x * frame.width / 640, frame.y + y * frame.height / 480];
+        await page.mouse.click(...at(495, 254), { delay: 100 });
+        await expect('Continue');
+        await page.mouse.move(...at(150, 145));
+        await page.mouse.down();
+        await page.waitForTimeout(300);
+        await page.mouse.move(...at(150, 161));
+        await page.waitForTimeout(150);
+        await page.mouse.up();
+        await expect('Redirect to:');
+        await page.keyboard.type('result', { delay: 100 });
+        await page.keyboard.press('Enter');
+        await expect('ls >/result');
+        await page.mouse.click(...at(503, 263), { delay: 100 });
+        await page.waitForTimeout(350);
+        await page.keyboard.press('Enter');
+        assert(await app('Terminal'));
+        await page.waitForTimeout(450);
+        await command('cat /result');
+        await expect('shlib'); // a directory entry printed by cat
+        await command('cmdo wc');
+        assert(await app('cmdo'));
+        await expect('wc Options');
+        await page.waitForTimeout(300);
+        await page.keyboard.press('Meta+Period');
+        assert(await app('Terminal'));
+        // Cancellation must leave both Terminal and its UNIX files alive.
+        await command('echo cancel-ok');
+        await expect('cancel-ok');
+        await command('cmdo grep');
+        assert(await app('cmdo'));
+        await expect('grep Options');
+        await page.keyboard.type('har', { delay: 100 });
+        await page.mouse.click(...at(185, 182), { delay: 100 });
+        await expect('Selected files');
+        await page.keyboard.type('tmp', { delay: 80 });
+        await page.mouse.click(...at(437, 322), { delay: 100 });
+        await page.mouse.click(...at(437, 322), { delay: 100 });
+        await page.mouse.click(...at(437, 219), { delay: 100 });
+        await expect('grep har /tmp/mick');
+        await page.keyboard.press('Enter');
+        assert(await app('Terminal'));
+        await page.waitForTimeout(700);
+        await expect('shared');
+    }
     await command('echo hello | cat');
     await expect('hello');
     await command('expr 6 + 7');

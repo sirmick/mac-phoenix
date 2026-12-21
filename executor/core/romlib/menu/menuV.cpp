@@ -75,7 +75,6 @@ LONGINT Executor::C_PopUpMenuSelect(MenuHandle mh, INTEGER top, INTEGER left,
 {
     Point p;
     Rect saver;
-    GUEST<INTEGER> tempi;
     LONGINT where;
     int count;
 
@@ -112,11 +111,18 @@ LONGINT Executor::C_PopUpMenuSelect(MenuHandle mh, INTEGER top, INTEGER left,
     }
 
     ThePortGuard guard(wmgr_port);
-    tempi = item;
+    where = ROMlib_draw_popup(mh, p, item, saver);
+    return ROMlib_menuhelper(mh, &saver, where, true, 1);
+}
+
+LONGINT Executor::ROMlib_draw_popup(MenuHandle mh, Point p, INTEGER item, Rect &saver)
+{
+    ThePortGuard guard(wmgr_port);
+    GUEST<INTEGER> tempi = item;
     MENUCALL(mPopUpRect, mh, &saver, p, &tempi);
     ROMlib_rootless_openmenu(saver);
     LM(TopMenuItem) = tempi;
-    where = ROMlib_mentosix((*mh)->menuID);
+    LONGINT where = ROMlib_mentosix((*mh)->menuID);
 
     MBDFCALL(mbSave, where, ptr_to_longint(&saver));
 
@@ -127,6 +133,20 @@ LONGINT Executor::C_PopUpMenuSelect(MenuHandle mh, INTEGER top, INTEGER left,
     DisposeRgn(PORT_CLIP_REGION(qdGlobals().thePort));
     PORT_CLIP_REGION(qdGlobals().thePort) = saveclip;
     MBDFCALL(mbSaveAlt, 0, where);
-    
-    return ROMlib_menuhelper(mh, &saver, where, true, 1);
+    return where;
+}
+
+INTEGER Executor::ROMlib_choose_popup(MenuHandle mh, Rect bounds, Point mouse, INTEGER old)
+{
+    ThePortGuard guard(wmgr_port);
+    GUEST<INTEGER> item = old;
+    MENUCALL(mChooseMsg, mh, &bounds, mouse, &item);
+    return item;
+}
+
+void Executor::ROMlib_close_popup()
+{
+    ThePortGuard guard(wmgr_port);
+    MBDFCALL(mbRestore, 0, 0L);
+    ROMlib_rootless_closemenu();
 }

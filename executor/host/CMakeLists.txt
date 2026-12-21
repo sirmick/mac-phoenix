@@ -14,6 +14,9 @@ add_library(executor-host STATIC
     ../core/aux68k/machine.cpp
     ../core/aux68k/resources.cpp
     ../core/aux68k/runtime.cpp
+    ../core/aux68k/ufs.cpp
+    ../core/aux68k/volume.cpp
+    ../core/aux68k/worker.cpp
     frames.cpp
     overlay.h
     overlay.cpp

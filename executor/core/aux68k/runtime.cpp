@@ -1,5 +1,6 @@
 #include "runtime.h"
 #include "machine.h"
+#include <sstream>
 #include <algorithm>
 #include <array>
 #include <bitset>
@@ -19,7 +20,7 @@ using namespace cpu::m68k;
 
 // A/UX errno values. A negative internal result becomes positive D0 + carry.
 constexpr int noEntry = -2, badFd = -9, badAddress = -14, invalid = -22, notImplemented = -102;
-constexpr size_t capacity = 1 << 20;
+constexpr size_t streamCapacity = 1 << 20;
 
 enum Kind
 {
@@ -29,18 +30,106 @@ enum Kind
     directory,
     userInterface,
     console,
+    nullDevice,
+    ptyMaster,
+    ptySlave,
     pipeRead,
     pipeWrite
 };
+
+// In-memory A/UX ptyC0..9 and ttyC0..9. Each open description owns
+// its read queue. The session and opposite endpoint hold weak references.
+struct Pty
+{
+    std::weak_ptr<std::string> master, slave;
+    bool connected = false, eof = false;
+    // A/UX termio is a big-endian 18-byte record. Seed the console with
+    // the settings read on the Q800, including canonical mode and echo.
+    std::string line;
+    std::array<uint8_t, 18> termio{5, 0x26, 0, 5, 0, 0xbd, 0, 0x3b, 0, 3, 28, 127, 21, 4};
+    std::array<uint8_t, 6> local{255, 255, 255, 255, 255, 255};
+    std::array<uint8_t, 8> winsize{0, 24, 0, 80};
+
+    int send(bool input, Machine &m, uint32_t addr, uint32_t size)
+    {
+        auto to = (input ? slave : master).lock();
+        if (!to) return -5;
+        auto echo = master.lock();
+        auto flags = termio[7];
+        bool canon = flags & 2;
+        bool crlf = (termio[3] & 5) == 5; // OPOST | ONLCR
+        for (uint32_t i = 0; i < size; ++i)
+        {
+            if (to->size() + (input ? line.size() : 0) + 3 > streamCapacity ||
+                (input && echo && echo->size() + 3 > streamCapacity)) return i ? int(i) : -27;
+            auto ch = m.mem.read8(addr + i);
+            if (!input)
+            {
+                if (ch == '\n' && crlf) *to += '\r';
+                *to += ch;
+                continue;
+            }
+            if (ch == '\r' && (termio[0] & 1)) ch = '\n';
+            if (canon && (ch == termio[11] || ch == 8))
+            {
+                if (!line.empty())
+                {
+                    line.pop_back();
+                    if (echo && (flags & 8)) *echo += "\b \b";
+                }
+                continue;
+            }
+            if (canon && ch == termio[12])
+            {
+                line.clear();
+                if (echo && (flags & 0x28) == 0x28) *echo += crlf ? "\r\n" : "\n";
+                continue;
+            }
+            if (canon && ch == termio[13])
+            {
+                if (line.empty()) eof = true;
+                else { *to += line; line.clear(); }
+                continue;
+            }
+            if (echo && (flags & 8))
+            {
+                if (ch == '\n' && crlf) *echo += '\r';
+                *echo += ch;
+            }
+            if (!canon) *to += ch;
+            else
+            {
+                line += ch;
+                if (ch == '\n') { *to += line; line.clear(); }
+            }
+        }
+        return int(size);
+    }
+};
+
+int ptyNumber(std::string_view path)
+{
+    if (path.size() != 10 || (path.substr(0, 9) != "/dev/ptyC" && path.substr(0, 9) != "/dev/ttyC")
+        || path[9] < '0' || path[9] > '9') return -1;
+    return path[9] - '0';
+}
 
 struct File
 {
     Kind kind;
     int flags = 0;
     size_t offset = 0;
+    unsigned mode = 0, diskSize = 0;
     unsigned ino = 0;
     std::shared_ptr<std::string> data;
+    std::shared_ptr<RegularFile> file;
     std::weak_ptr<File> peer;
+    std::shared_ptr<Pty> pty;
+
+    bool hungUp() const
+    {
+        return pty && (kind == ptyMaster ? pty->connected && pty->slave.expired() : pty->master.expired());
+    }
 
     File(Kind k, int f = 0) : kind(k), flags(f) {}
 };
@@ -146,10 +235,84 @@ bool stringsAt(Machine &m, uint32_t address, Args &out)
 }
 } // namespace
 
+// All symlink expansion stays within the session, including absolute links.
+std::string FileTree::resolve(std::string path, bool follow) const
+{
+    if (!base) return path;
+    if (!validPath(path) || path.front() != '/') return {};
+    path = normalize("/", path);
+    for (unsigned hops = 0; hops <= 16; ++hops)
+    {
+        size_t end = 0;
+        for (;;)
+        {
+            end = path.find('/', end + 1);
+            if (end == std::string::npos && !follow) return path;
+            auto part = path.substr(0, end);
+            auto node = lower(part);
+            if (node.kind == Ufs::link)
+            {
+                if (node.size > 1024) return {};
+                std::string target(node.size, 0);
+                if (!base->read(node, 0, target.data(), target.size()) || !validPath(target)) return {};
+                path = normalize(part.substr(0, part.rfind('/')), target) +
+                       (end == std::string::npos ? "" : path.substr(end));
+                path = normalize("/", path);
+                if (!validPath(path)) return {};
+                break;
+            }
+            if (end == std::string::npos) return path;
+        }
+    }
+    return {};
+}
+
+Ufs::Node FileTree::lower(const std::string &path) const
+{
+    if (!base || removed.count(path) || fs.count(path)) return {};
+    if (!removed.empty())
+        for (auto i = path.find('/', 1); i != path.npos; i = path.find('/', i + 1))
+            if (removed.count(path.substr(0, i))) return {};
+    return base->lookup(path);
+}
+
+bool FileTree::isDir(const std::string &path) const
+{
+    if (directories.count(path)) return true;
+    auto it = fs.lower_bound(path + "/");
+    if (it != fs.end() && it->first.compare(0, path.size() + 1, path + "/") == 0) return true;
+    return lower(path).kind == Ufs::directory;
+}
+
+bool FileTree::hasFile(const std::string &path) const
+{
+    auto name = resolve(path);
+    return fs.count(name) || lower(name).kind == Ufs::regular;
+}
+
+std::shared_ptr<RegularFile> FileTree::file(const std::string &path) const
+{
+    auto name = resolve(path);
+    if (auto it = fs.find(name); it != fs.end()) return it->second;
+    auto node = lower(name);
+    if (node.kind != Ufs::regular || node.size > RegularFile::limit) return {};
+    if (auto it = readers.find(name); it != readers.end())
+        if (auto current = it->second.lock()) return current;
+    auto file = std::make_shared<RegularFile>(used, base.get(), node);
+    if (readers.size() >= 128) std::erase_if(readers, [](auto &i) { return i.second.expired(); });
+    readers[name] = file;
+    return file;
+}
+
 std::set<std::string> FileTree::children(const std::string &name) const
 {
     std::string prefix = name == "/" ? "/" : name + "/";
     std::set<std::string> children;
+    auto node = lower(name);
+    if (node.kind == Ufs::directory)
+        if (auto entries = base->entries(node))
+            for (auto &[leaf, number] : *entries)
+                if (leaf != "." && leaf != ".." && !removed.count(prefix + leaf)) children.insert(leaf);
     for (const auto &dir : directories)
         if (dir != name && dir.compare(0, prefix.size(), prefix) == 0)
             children.insert(dir.substr(prefix.size(), dir.find('/', prefix.size()) - prefix.size()));
@@ -173,9 +336,36 @@ struct Runtime::State : FileTree
     // The front process owns this invocation. Children are reaped by wait,
     // and the entire job is discarded on exit of the front process.
     std::list<Process> tasks;
-    int nextPid = 1;
+    int nextPid = 1, lastPid = 0;
     std::string in, out, error;
-    bool eof = false;
+    bool eof = false, blocked = false;
+    // Keep the session on the Mac through the ExitToShell handler.
+    // Only exec or exit releases the old Machine's ROMlib allocations.
+    int macPid = 0;
+    std::array<std::weak_ptr<Pty>, 10> ptys;
+    std::weak_ptr<Pty> consolePty;
+    Pty consoleDefaults;
+    uint32_t uiReadMask = 0;
+
+    int ready(Process &p, uint32_t mask, uint32_t &bits)
+    {
+        bits = 0;
+        int count = 0;
+        for (unsigned i = 0; i < 32; ++i)
+        {
+            if (!(mask & (1u << i))) continue;
+            auto &fd = p.files[i];
+            if (!fd) return badFd;
+            if (fd->pty && fd->data->empty() && !fd->hungUp() &&
+                !(fd->kind == ptySlave && fd->pty->eof)) continue;
+            if (fd->kind == inputFile && in.empty() && !eof) continue;
+            if (fd->kind == pipeRead && fd->data->empty() && !fd->peer.expired()) continue;
+            if (fd->kind == userInterface || fd->kind == outputFile || fd->kind == pipeWrite) continue;
+            bits |= 1u << i;
+            ++count;
+        }
+        return count;
+    }
 
     // A/UX getdirentries uses BSD variable-length records and 512-byte blocks.
     std::string directoryData(const std::string &name)
@@ -225,9 +415,9 @@ struct Runtime::State : FileTree
                                                                         : 0020600;
         mem.write16(addr, 1);
         mem.write16(addr + 2, fd->ino);
-        mem.write16(addr + 4, mode);
+        mem.write16(addr + 4, fd->mode ? fd->mode : mode);
         mem.write16(addr + 6, 1);
-        unsigned size = fd->data ? fd->data->size() : 0;
+        unsigned size = fd->file ? fd->file->size : fd->data ? fd->data->size() : fd->diskSize;
         mem.write32(addr + 14, size);
         mem.write32(addr + 22, fd->ino);
         mem.write32(addr + 42, 4096);
@@ -244,26 +434,62 @@ struct Runtime::State : FileTree
     int openFile(const std::string &name, int flags, Fd &fd)
     {
         if ((flags & 3) == 3) return invalid;
+        // Commando's Console and Null Device are guest endpoints. Neither
+        // creates a regular file in /dev or opens a host descriptor.
+        if (name == "/dev/null" || name == "/dev/console")
+        {
+            fd = std::make_shared<File>(name == "/dev/null" ? nullDevice : console, flags);
+            fd->ino = ino(name);
+            return 0;
+        }
+        if (int n = ptyNumber(name); n >= 0)
+        {
+            bool master = name[5] == 'p';
+            auto pair = ptys[n].lock();
+            if (master)
+            {
+                if (pair) return -16;
+                pair = std::make_shared<Pty>();
+                ptys[n] = pair;
+            }
+            else if (!pair || pair->master.expired()) return -6;
+            fd = std::make_shared<File>(master ? ptyMaster : ptySlave, flags);
+            fd->pty = pair;
+            auto &queue = master ? pair->master : pair->slave;
+            fd->data = queue.lock();
+            if (!fd->data) queue = fd->data = std::make_shared<std::string>();
+            if (!master) pair->connected = true;
+            fd->ino = ino(name);
+            return 0;
+        }
         bool dir = isDir(name);
         fd = std::make_shared<File>(dir ? directory : regular, flags);
         if (dir)
         {
             if (flags & 3) return -21;
+            auto node = lower(name);
+            if (node.kind == Ufs::directory && !base->entries(node)) return -5;
             fd->data = std::make_shared<std::string>(directoryData(name));
         }
         else
         {
-            auto it = fs.find(name);
-            if (it == fs.end())
+            auto node = lower(name);
+            if (node.kind == Ufs::error) return -5;
+            if (node.kind == Ufs::special) return -6;
+            bool exists = fs.count(name) || node.kind == Ufs::regular;
+            if (exists && (flags & 0x500) == 0x500) return -17;
+            if (!exists && (!(flags & 0x100) || name.empty() || !parentExists(name))) return noEntry;
+            if (node.size > RegularFile::limit) return -27;
+            fd->file = exists ? file(name) : std::make_shared<RegularFile>(used, base.get(), Ufs::Node{});
+            if (!fd->file) return -5;
+            fd->mode = fd->file->original.mode;
+            if (!exists || (flags & 3))
             {
-                if (!(flags & 0x100) || name.empty() || !parentExists(name)) return noEntry;
-                if (fs.size() >= 128) return -28;
-                it = fs.emplace(name, std::make_shared<std::string>()).first;
+                if (fs.size() >= 128 && !fs.count(name)) return -28;
+                fs[name] = fd->file;
+                if ((flags & 0x200) && (flags & 3)) fd->file->truncate();
+                dirty = true;
             }
-            else if ((flags & 0x500) == 0x500)
-                return -17;
-            fd->data = it->second;
-            if ((flags & 0x200) && (flags & 3)) fd->data->clear();
         }
         fd->ino = ino(name);
         return 0;
@@ -279,17 +505,36 @@ struct Runtime::State : FileTree
 
     int write(Machine &m, const Fd &fd, uint32_t addr, uint32_t size)
     {
-        if (fd->kind == userInterface || fd->kind == console) return badFd;
+        if (fd->kind == userInterface) return badFd;
         if (!size) return 0;
         if (!m.valid(addr, size)) return badAddress;
+        if (fd->kind == nullDevice) return size;
+        if (fd->pty) return fd->pty->send(fd->kind == ptyMaster, m, addr, size);
+        if (fd->kind == console)
+            if (auto pair = consolePty.lock()) return pair->send(false, m, addr, size);
         if (fd->kind == pipeWrite && fd->peer.expired()) return -32;
-        auto &bytes = fd->kind == outputFile ? out : *fd->data;
-        size_t pos = fd->kind == regular && !(fd->flags & 8) ? fd->offset : bytes.size();
-        if (pos + uint64_t(size) > capacity) return -27;
-        if (bytes.size() < pos + size) bytes.resize(pos + size);
-        for (unsigned i = 0; i < size; ++i)
-            bytes[pos + i] = m.mem.read8(addr + i);
-        if (fd->kind == regular) fd->offset = pos + size;
+        if (fd->file)
+        {
+            auto pos = fd->flags & 8 ? fd->file->size : uint32_t(fd->offset);
+            if (size > RegularFile::limit - pos) return -27;
+            char buffer[Ufs::block];
+            uint32_t done = 0;
+            while (done < size)
+            {
+                auto n = std::min(size - done, Ufs::block - pos % Ufs::block);
+                for (unsigned i = 0; i < n; ++i) buffer[i] = m.mem.read8(addr + done + i);
+                int written = fd->file->write(pos, buffer, n);
+                if (written < 0) return done ? int(done) : written;
+                done += written;
+                pos += written;
+                fd->offset = pos;
+                dirty = true;
+            }
+            return done;
+        }
+        auto &bytes = (fd->kind == outputFile || fd->kind == console) ? out : *fd->data;
+        if (bytes.size() + uint64_t(size) > streamCapacity) return -27;
+        for (unsigned i = 0; i < size; ++i) bytes.push_back(m.mem.read8(addr + i));
         return size;
     }
 
@@ -332,6 +577,8 @@ struct Runtime::State : FileTree
                 if (path.empty()) return done(noEntry);
                 path = normalize(p.cwd, path);
                 if (!validPath(path)) return done(-83);
+                path = resolve(path, nr != 10 && nr != 108 && nr != 109 && nr != 111 && nr != 166);
+                if (path.empty()) return done(-90);
                 if (trace) fprintf(stderr, "  path %s\n", path.c_str());
         }
         switch (nr)
@@ -341,10 +588,12 @@ struct Runtime::State : FileTree
                 return true;
             case 2:
             { // fork
-                if (m.ui >= Machine::UI::attached) return done(notImplemented);
+                if (m.ui >= Machine::UI::attached && macPid != p.pid) return done(notImplemented);
                 if (tasks.size() >= 16) return done(-11);
+                auto copy = m.fork();
+                if (!copy) return done(-12);
                 auto &child = tasks.emplace_back(++nextPid, p.pid);
-                child.machine = m.fork();
+                child.machine = std::move(copy);
                 child.cwd = p.cwd;
                 child.signals = p.signals;
                 child.mask = p.mask;
@@ -365,13 +614,45 @@ struct Runtime::State : FileTree
             { // read
                 if (!fd || (fd->flags & 3) == 1) return done(badFd);
                 if (fd->kind == userInterface || fd->kind == console) return done(badFd);
-                if (!c) return done(0);
+                if (!c || fd->kind == nullDevice) return done(0);
+                if (fd->file)
+                {
+                    if (fd->offset >= fd->file->size) return done(0);
+                    auto length = std::min(c, fd->file->size - uint32_t(fd->offset));
+                    if (!m.valid(b, length)) return done(badAddress);
+                    char buffer[Ufs::block];
+                    unsigned copied = 0;
+                    while (copied < length)
+                    {
+                        auto n = std::min(length - copied, Ufs::block - uint32_t(fd->offset) % Ufs::block);
+                        if (!fd->file->read(fd->offset, buffer, n)) return done(copied ? int(copied) : -5);
+                        for (unsigned i = 0; i < n; ++i) m.mem.write8(b + copied + i, buffer[i]);
+                        fd->offset += n;
+                        copied += n;
+                    }
+                    return done(copied);
+                }
                 auto &bytes = fd->kind == inputFile ? in : *fd->data;
-                bool stream = fd->kind == inputFile || fd->kind == pipeRead;
+                bool stream = fd->kind == inputFile || fd->kind == pipeRead || fd->pty;
+                if (fd->pty && bytes.empty() && !fd->hungUp())
+                {
+                    if (fd->kind == ptySlave && fd->pty->eof)
+                    {
+                        fd->pty->eof = false;
+                        return done(0);
+                    }
+                    if (fd->flags & 4) return done(0);
+                    return false;
+                }
                 if (bytes.empty() &&
                     ((fd->kind == inputFile && !eof) || (fd->kind == pipeRead && !fd->peer.expired())))
                     return false;
                 size_t n = std::min<size_t>(c, bytes.size() - std::min(fd->offset, bytes.size()));
+                if (fd->kind == ptySlave && (fd->pty->termio[7] & 2))
+                {
+                    auto newline = bytes.find('\n');
+                    if (newline != std::string::npos) n = std::min(n, newline + 1);
+                }
                 if (!m.valid(b, n)) return done(badAddress);
                 for (size_t i = 0; i < n; ++i)
                     mem.write8(b + i, bytes[fd->offset + i]);
@@ -394,12 +675,13 @@ struct Runtime::State : FileTree
                     int count = write(m, fd, mem.read32(b + i * 8), mem.read32(b + i * 8 + 4));
                     if (count < 0) return done(total ? total : count);
                     total += count;
+                    if (unsigned(count) < mem.read32(b + i * 8 + 4)) break;
                 }
                 return done(total);
             }
             case 5:
-                if (allocatePtr && (path == "/dev/uinter0" || path == "/dev/console"))
-                    return done(p.install(std::make_shared<File>(path == "/dev/uinter0" ? userInterface : console, b)));
+                if (allocatePtr && path == "/dev/uinter0")
+                    return done(p.install(std::make_shared<File>(userInterface, b)));
                 return done(open(p, path, b));
             case 6:
                 if (!fd) return done(badFd);
@@ -421,24 +703,39 @@ struct Runtime::State : FileTree
             }
             case 8: return done(open(p, path, 0x301));
             case 10:
-                if (!fs.erase(path)) return done(noEntry);
+                if (isDir(path)) return done(-21);
+                if (!fs.count(path) && lower(path).kind != Ufs::regular && lower(path).kind != Ufs::link)
+                    return done(noEntry);
+                if (base && !removed.count(path) && base->lookup(path).kind != Ufs::missing)
+                {
+                    if (removed.size() >= 4096) return done(-28);
+                    removed.insert(path);
+                }
+                readers.erase(path);
+                fs.erase(path);
+                dirty = true;
                 numbers.erase(path);
                 return done(0);
             case 108:
-                if (isDir(path) || fs.count(path)) return done(-17);
+                if (isDir(path) || fs.count(path) || lower(path).kind != Ufs::missing) return done(-17);
                 if (!parentExists(path)) return done(noEntry);
                 if (directories.size() >= 128) return done(-28);
                 directories.insert(path);
+                dirty = true;
                 return done(0);
             case 109:
             {
-                if (!directories.count(path)) return done(noEntry);
+                if (!isDir(path)) return done(noEntry);
                 if (path == "/" || path == "/dev" || path == "/tmp") return done(-16);
-                auto prefix = path + "/";
-                for (auto &[key, data] : fs)
-                    if (!key.compare(0, prefix.size(), prefix)) return done(-86);
-                for (auto &key : directories)
-                    if (!key.compare(0, prefix.size(), prefix)) return done(-86);
+                auto node = lower(path);
+                if (node.kind == Ufs::directory && !base->entries(node)) return done(-5);
+                if (!children(path).empty()) return done(-86);
+                if (base && !removed.count(path) && base->lookup(path).kind == Ufs::directory)
+                {
+                    if (removed.size() >= 4096) return done(-28);
+                    removed.insert(path);
+                }
+                dirty = true;
                 directories.erase(path);
                 numbers.erase(path);
                 return done(0);
@@ -446,22 +743,27 @@ struct Runtime::State : FileTree
             case 11:
             case 59:
             { // exec / execve
-                if (!fs.count(path)) return done(noEntry);
+                if (!hasFile(path)) return done(noEntry);
                 Args args, env;
                 if (!stringsAt(m, b, args) || (nr == 59 && !stringsAt(m, c, env))) return done(badAddress);
                 if (args.empty()) args.push_back(path);
                 auto image = std::make_unique<Machine>();
-                std::string err = image->load(fs, path, args, env);
+                std::string err = image->load(*this, path, args, env);
                 if (!err.empty()) return done(-8);
                 for (unsigned i = 0; i < p.files.size(); ++i)
                     if (p.cloexec[i]) p.files[i].reset();
                 for (auto &sig : p.signals)
                     if (sig.handler != 1) sig = {};
                 p.machine = std::move(image);
+                if (macPid == p.pid)
+                {
+                    macPid = 0;
+                    coffName.clear();
+                }
                 return true;
             }
             case 12:
-                if (!isDir(path)) return done(fs.count(path) ? -20 : noEntry);
+                if (!isDir(path)) return done(hasFile(path) ? -20 : noEntry);
                 p.cwd = path;
                 return done(0);
             case 13: return done(std::time(nullptr));
@@ -472,6 +774,22 @@ struct Runtime::State : FileTree
             case 166:
             {
                 Fd object;
+                if (ptyNumber(path) >= 0)
+                {
+                    object = std::make_shared<File>(console);
+                    object->ino = ino(path);
+                    return done(stat(m, b, object, nr >= 162));
+                }
+                auto node = lower(path);
+                if (node.kind == Ufs::error) return done(-5);
+                if (node.kind != Ufs::missing)
+                {
+                    object = std::make_shared<File>(regular);
+                    object->mode = node.mode;
+                    object->diskSize = node.size;
+                    object->ino = ino(path);
+                    return done(stat(m, b, object, nr >= 162));
+                }
                 int err = openFile(path, 0, object);
                 return done(err ? err : stat(m, b, object, nr >= 162));
             }
@@ -484,7 +802,7 @@ struct Runtime::State : FileTree
                 if (c > 2) return done(invalid);
                 int64_t pos = int32_t(b);
                 if (c == 1) pos += int64_t(fd->offset);
-                if (c == 2) pos += int64_t(fd->data->size());
+                if (c == 2) pos += fd->file ? fd->file->size : fd->data->size();
                 if (pos < 0 || pos > 0x7fffffff) return done(invalid);
                 fd->offset = pos;
                 return done(pos);
@@ -492,7 +810,8 @@ struct Runtime::State : FileTree
             case 20: return done(p.pid, p.parent);
             case 24:
             case 47: return done(0, 0);
-            case 33: return done(fs.count(path) || isDir(path) ? 0 : noEntry);
+            case 33: return done(ptyNumber(path) >= 0 || hasFile(path) || isDir(path) || path == "/dev/null" ||
+                                 path == "/dev/console" ? 0 : noEntry);
             case 39: return a == 0 ? done(1) : done(notImplemented);
             case 41:
             {
@@ -540,7 +859,35 @@ struct Runtime::State : FileTree
                 return done(0);
             case 54:
                 if (!fd) return done(badFd);
-                if (fd->kind != userInterface) return done(-25);
+                if (fd->pty || fd->kind == console)
+                {
+                    auto &tty = fd->pty ? *fd->pty : consoleDefaults;
+                    auto transfer = [&](auto &data, bool set) {
+                        if (!m.valid(c, data.size())) return done(badAddress);
+                        for (unsigned i = 0; i < data.size(); ++i)
+                            if (set) data[i] = mem.read8(c + i);
+                            else mem.write8(c + i, data[i]);
+                        return done(0);
+                    };
+                    switch (b)
+                    {
+                        case 0x40125401: return transfer(tty.termio, false);
+                        case 0x80125402: case 0x80125403: case 0x80125404: return transfer(tty.termio, true);
+                        case 0x40067474: return transfer(tty.local, false);
+                        case 0x80067475: return transfer(tty.local, true);
+                        case 0x80087467: return transfer(tty.winsize, true);
+                        case 0x40087468: return transfer(tty.winsize, false);
+                        case 0x80047469: // TIOCSETCONS, confined to this session
+                            if (fd->kind != ptySlave || !m.valid(c, 4)) return done(invalid);
+                            consolePty = fd->pty;
+                            return done(0);
+                        case 0x2000746a: // Console setup accepts TIOCSETRDSIG.
+                            // Readiness is polled. No asynchronous signal delivery yet.
+                            return done(fd->pty && consolePty.lock() == fd->pty ? 0 : -25);
+                        default: return done(-25);
+                    }
+                }
+                if (fd->kind != userInterface || (macPid && macPid != p.pid)) return done(-25);
                 switch (b)
                 {
                     case 0x20005100: return done(5); // UI_GETVERSION
@@ -555,12 +902,12 @@ struct Runtime::State : FileTree
                         if (!stringAt(m, mem.read32(c + 4), path)) return done(badAddress);
                         if (path.size() != mem.read16(c + 8)) return done(invalid);
                         if (m.ui != Machine::UI::attached) return done(invalid);
-                        m.setApplication(fs, normalize(p.cwd, path));
+                        m.setApplication(*this, normalize(p.cwd, path));
                         if (trace) fprintf(stderr, "  UI_SETCOFFNAME %s length %u\n", path.c_str(), mem.read16(c + 8));
                         return done(0);
                     case 0x800a5125: // UI_ATTACHLAYER
                         if (!m.valid(c, 10)) return done(badAddress);
-                        if (initManager && !coffName.empty()) return done(-16);
+                        if (macPid) return done(-16);
                         if (m.ui != Machine::UI::attached || mem.read32(c) != 0) return done(invalid);
                         mem.write32(0x118, 0x8800); // TheZone, guest application heap
                         mem.write32(0x2aa, 0x8800); // ApplZone
@@ -570,14 +917,22 @@ struct Runtime::State : FileTree
                         mem.write16(0x900, !m.hasApplicationFork() ? 0 : 2);
                         if (trace) fprintf(stderr, "  UI_ATTACHLAYER CurApRefNum=%u fork=%zu\n",
                                            mem.read16(0x900), m.applicationSize());
-                        if (sample) mem.write32(0x16a, sample().ticks);
+                        // A worker can reach attach. Defer sampling Mac low
+                        // memory until the Process Manager owns this task.
+                        if (sample && !initManager) mem.write32(0x16a, sample().ticks);
                         if (initManager)
                         {
                             for (unsigned i = 0; i < mem.read8(0x910); ++i)
                                 coffName += char(mem.read8(0x911 + i));
                             if (coffName.empty()) coffName = "COFF";
+                            macPid = p.pid;
                         }
                         m.ui = Machine::UI::layer;
+                        return done(0);
+                    case 0x80105128: // UI_SELECT, 32-bit read mask
+                        if (!m.valid(c, 16)) return done(badAddress);
+                        if (mem.read32(c) != 32 || mem.read32(c + 8) || mem.read32(c + 12)) return done(invalid);
+                        uiReadMask = mem.read32(c + 4);
                         return done(0);
                     case 0x20005101: // UI_SET
                         if (m.ui != Machine::UI::layer || c != 1) return done(invalid);
@@ -585,6 +940,22 @@ struct Runtime::State : FileTree
                         return done(0);
                     default: return done(-25);
                 }
+            case 82: // select, read side
+            {
+                if (a > 32 || !b || c || m.arg(3)) return done(invalid);
+                auto timeout = m.arg(4);
+                if (!m.valid(b, 4) || (timeout && !m.valid(timeout, 8))) return done(badAddress);
+                // A null timeout parks on the syscall. CommandShell polls
+                // with a zero timeval after returning from WaitNextEvent.
+                if (timeout && (mem.read32(timeout) || mem.read32(timeout + 4))) return done(notImplemented);
+                uint32_t mask = mem.read32(b), bits;
+                if (a < 32) mask &= (1u << a) - 1;
+                int n = ready(p, mask, bits);
+                if (n < 0) return done(n);
+                if (!n && !timeout) return false;
+                mem.write32(b, bits);
+                return done(n);
+            }
             case 57:
             { // utssys: uname, five 9-byte fields
                 if (c) return done(notImplemented);
@@ -611,10 +982,15 @@ struct Runtime::State : FileTree
                     return done(0);
                 }
                 if (b == 3) return done(fd->flags);
+                if (b == 4 && fd->pty)
+                {
+                    fd->flags = (fd->flags & 3) | (c & ~3u);
+                    return done(0);
+                }
                 return done(invalid);
             case 104: return done(p.files.size());
             case 63: // ulimit: file size (512-byte units) or maximum break
-                if (a == 1) return done(capacity / 512);
+                if (a == 1) return done(RegularFile::limit / 512);
                 if (a == 3) return done(m.heap + (2 << 20));
                 return done(invalid);
             case 129:
@@ -657,12 +1033,42 @@ Runtime::Runtime(NewPtr allocate, Sample sample, InitManager initManager, Toolbo
 
 Runtime::~Runtime() = default;
 
+bool Runtime::mounted() const { return bool(state->base); }
+
+std::string Runtime::mount(const std::string &image, const std::string &overlay)
+{
+    if (running() || mounted() || !state->fs.empty() || state->directories.size() != 3)
+        return "mount before loading files or starting a job, or use aux-reset";
+    FileTree tree;
+    auto err = tree.mount(image, overlay);
+    if (err.empty()) static_cast<FileTree &>(*state) = std::move(tree);
+    return err;
+}
+
+std::string Runtime::sync() { return state->sync(); }
+
 bool Runtime::put(const std::string &path, std::string bytes)
 {
-    if (running() || !validPath(path) || path[0] != '/' || bytes.size() > capacity || state->isDir(path) ||
-        normalize("/", path) != path || state->fs.size() >= 128)
-        return false;
-    state->fs[path] = std::make_shared<std::string>(std::move(bytes));
+    std::istringstream input(std::move(bytes));
+    return importFile(path, input);
+}
+
+bool Runtime::importFile(const std::string &path, std::istream &input)
+{
+    if (running() || !validPath(path) || path[0] != '/' || normalize("/", path) != path) return false;
+    auto name = state->resolve(path);
+    if (name.empty() || state->isDir(name) || (state->fs.size() >= 128 && !state->fs.count(name))) return false;
+    auto file = std::make_shared<RegularFile>(state->used, state->base.get(), Ufs::Node{});
+    char bytes[Ufs::block];
+    do
+    {
+        input.read(bytes, sizeof bytes);
+        auto n = input.gcount();
+        if (input.bad() || (!input.eof() && input.fail()) || file->write(file->size, bytes, n) != n)
+            return false;
+    } while (!input.eof());
+    state->dirty = true;
+    state->fs[name] = std::move(file);
     return true;
 }
 
@@ -672,16 +1078,22 @@ std::string Runtime::start(const Args &args)
     if (args.empty()) return "missing program";
     auto &s = *state;
     s.tasks.clear();
+    s.uiReadMask = 0;
+    s.consoleDefaults = {};
+    s.consolePty.reset();
     s.coffName.clear();
     s.in.clear();
     s.out.clear();
     s.error.clear();
+    s.macPid = 0;
+    s.blocked = false;
     s.eof = false;
     auto m = std::make_unique<Machine>();
-    auto err = m->load(s.fs, args.front(), args, {"PATH=/bin:/usr/bin", "HOME=/", "TERM=dumb", "SHELL=/bin/sh"});
+    auto err = m->load(s, args.front(), args, {"PATH=/bin:/usr/bin:/mac/bin", "HOME=/", "TERM=dumb", "SHELL=/bin/sh"});
     if (!err.empty()) return err;
     auto &p = s.tasks.emplace_back(1, 0);
     s.nextPid = 1;
+    s.lastPid = 0;
     p.machine = std::move(m);
     p.install(std::make_shared<File>(inputFile));
     p.install(std::make_shared<File>(outputFile, 1));
@@ -694,11 +1106,14 @@ std::string Runtime::start(const Args &args)
 void Runtime::stop()
 {
     state->tasks.clear();
+    state->coffName.clear();
+    state->macPid = 0;
 }
 
 bool Runtime::input(const std::string &bytes, bool eof)
 {
-    if (state->eof || bytes.size() > capacity - state->in.size()) return false;
+    if (state->eof || bytes.size() > streamCapacity - state->in.size()) return false;
+    state->blocked = false;
     state->in += bytes;
     state->eof = eof;
     return true;
@@ -709,29 +1124,37 @@ const std::string &Runtime::coffName() const
     return state->coffName;
 }
 
-void Runtime::run(unsigned rounds)
+bool Runtime::runnable() const
+{
+    return running() && !state->blocked && !state->macPid;
+}
+
+void Runtime::run(unsigned rounds, unsigned budget)
 {
     auto &s = *state;
-    // A tight guest loop must not monopolise the browser's worker or the
-    // desktop emulator thread. Short syscalls can still finish in one poll.
-    bool attached = !s.coffName.empty();
-    unsigned quanta = 0;
+    const int owner = s.macPid;
+    int parked = 0;
+    // One budget across all tasks, including slices ending in traps.
+    // PIDs increase in list order. Save a PID, not an iterator that
+    // wait() can invalidate, when stopping part way through a round.
+    s.blocked = false;
     while (rounds-- && running())
     {
-        bool progress = false;
+        bool progress = s.lastPid != 0;
         for (auto &p : s.tasks)
         {
-            if (!p.machine) continue;
+            if (!p.machine || p.pid <= s.lastPid || p.pid == parked) continue;
+            if (!budget) return;
+            s.lastPid = p.pid;
             auto &m = *p.machine;
             if (m.trap < 0)
             {
-                if (m.ui >= Machine::UI::timer && s.sample)
+                if (m.ui >= Machine::UI::layer && s.sample)
                 {
                     m.event = s.sample();
                     m.mem.write32(0x16a, m.event.ticks);
                 }
-                m.run();
-                if (m.trap < 0) ++quanta;
+                budget -= m.run(budget);
                 progress = true;
             }
             if (m.trap == 10 && m.fault.empty())
@@ -740,6 +1163,8 @@ void Runtime::run(unsigned rounds)
                 unsigned op = m.mem.read16(m.mem.read32(m.core->reg(A7) + 2)), selector = 0;
                 if (s.trace)
                 {
+                    if (op == 0xa08b && m.valid(m.core->reg(A0), 2))
+                        selector = m.mem.read16(m.core->reg(A0));
                     if (op == 0xa260) selector = m.core->reg(D0);
                     if (op == 0xabf9 || op == 0xa88f)
                     {
@@ -747,11 +1172,17 @@ void Runtime::run(unsigned rounds)
                         if (m.valid(addr, 2)) selector = m.mem.read16(addr);
                     }
                 }
+                if (op == 0xa860)
+                {
+                    uint32_t bits;
+                    m.ioReady = s.ready(p, s.uiReadMask, bits) > 0;
+                }
                 if (op == 0xa9f4 && m.ui == Machine::UI::started)
                 {
                     if (s.trace) fprintf(stderr, "  ExitToShell SIGTERM handler=%08x\n", p.signals[15].handler);
                     m.exitToShell(p.signals[15].handler);
-                    if (m.fault.empty()) s.coffName.clear();
+                    // The handler can still reference Toolbox allocations.
+                    // Hand back only when exec or exit destroys this Machine.
                 }
                 else m.toolbox(s.allocatePtr, s.initManager, s.toolbox, s, p.pid, s.trace);
                 if (s.trace && (m.trap != 10 || !m.fault.empty()))
@@ -760,7 +1191,15 @@ void Runtime::run(unsigned rounds)
             if (m.yield && m.fault.empty())
             {
                 m.yield = false;
-                return;
+                // A suspended Toolbox frame belongs to this task. Its
+                // UNIX siblings can still use the rest of this turn.
+                if (!s.macPid || s.tasks.size() == 1)
+                {
+                    s.lastPid = 0;
+                    return;
+                }
+                parked = p.pid;
+                continue;
             }
             if (!m.fault.empty())
             {
@@ -771,14 +1210,31 @@ void Runtime::run(unsigned rounds)
                 progress = true;
             // Finish the attach syscall first. Stop before returning to
             // user code so the host can switch the Macintosh world.
-            if (!attached && !s.coffName.empty()) return;
+            if (s.macPid == p.pid && !p.machine)
+            {
+                s.macPid = 0;
+                s.coffName.clear();
+            }
+            if (running() && owner != s.macPid)
+            {
+                if (s.tasks.size() == 1) s.lastPid = 0;
+                return;
+            }
             if (!running())
             {
                 s.tasks.erase(std::next(s.tasks.begin()), s.tasks.end());
+                s.macPid = 0;
+                s.coffName.clear();
                 break;
             }
         }
-        if (!progress || quanta >= 16) break;
+        s.lastPid = 0;
+        if (!progress)
+        {
+            s.blocked = true;
+            break;
+        }
+        if (!budget) break;
     }
 }
 

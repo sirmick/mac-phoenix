@@ -432,6 +432,7 @@
 
 - function:
     name: NewDialog
+    aux: custom
     return: DialogPtr
     args:
       - name: dst
@@ -484,6 +485,7 @@
 
 - function:
     name: DisposeDialog
+    aux: custom
     args:
       - name: dp
         type: DialogPtr
@@ -506,10 +508,12 @@
 
 - function:
     name: IsDialogEvent
+    aux: direct
     return: Boolean
     args:
       - name: evt
         type: EventRecord*
+        direction: in
     trap: 0xA97F
     executor: C_
 
@@ -527,10 +531,12 @@
 
 - function:
     name: FindDialogItem
+    aux: direct
     return: INTEGER
     args:
       - name: dp
         type: DialogPtr
+        aux-sync: none
       - name: pt
         type: Point
     trap: 0xA984
@@ -540,6 +546,7 @@
 
 - function:
     name: UpdateDialog
+    aux: custom
     args:
       - name: dp
         type: DialogPtr
@@ -552,6 +559,8 @@
 
 - function:
     name: DialogSelect
+    aux: custom
+    aux-retry: true
     return: Boolean
     args:
       - name: evt
@@ -651,6 +660,7 @@
 
 - function:
     name: GetDialogItem
+    aux: custom
     args:
       - name: dp
         type: DialogPtr
@@ -669,6 +679,7 @@
 
 - function:
     name: SetDialogItem
+    aux: custom
     args:
       - name: dp
         type: DialogPtr

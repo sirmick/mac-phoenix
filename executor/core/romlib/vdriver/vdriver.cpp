@@ -95,10 +95,13 @@ class VideoDriver::ThreadPool
 public:
     ThreadPool()
     {
+#ifdef __EMSCRIPTEN__
+        // Reserve the prestarted pthread (if any) for A/UX. Waiting for
+        // more Workers here blocks the event loop that starts them.
+        constexpr int nThreads = 0;
+#else
         int nThreads = std::thread::hardware_concurrency() ? std::max(0, (int)std::thread::hardware_concurrency() - 2) : 4;
-        
-        /* MacPhoenix: where threads can't start (wasm), none: run() then
-           does the work on the caller's. */
+#endif
         for(int i = 0; i < nThreads; i++)
         try
         {

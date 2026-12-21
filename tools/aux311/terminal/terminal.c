@@ -129,7 +129,7 @@ static void shell(void) {
 }
 
 static void start(void) {
-    int n = Count1Resources('UXbn');
+    int n = Count1Resources('UXbn'), commando = 0;
     live = length = cursor = previous = 0;
     clear();
     call(termOpen, 0, 0, 0);
@@ -143,6 +143,7 @@ static void start(void) {
         ResType type;
         Str255 name;
         GetResInfo(h, &id, &type, name);
+        if (name[0] == 13 && !memcmp(name + 1, "/mac/bin/cmdo", 13)) commando = 1;
         HLock(h);
         long result = call(termLoad, *h, GetHandleSize(h), name);
         HUnlock(h);
@@ -153,6 +154,7 @@ static void start(void) {
         }
     }
     print("Executor   A/UX 3.1.1   /bin/sh\n");
+    if (commando) print("Try cmdo ls or cmdo grep. Type cat /commands for the list.\n");
     shell();
 }
 

@@ -68,7 +68,7 @@ bool Machine::resize(uint32_t end)
     return true;
 }
 
-std::string Machine::load(const Files &files, const std::string &program, const Args &argv, const Args &env)
+std::string Machine::load(const FileTree &files, const std::string &program, const Args &argv, const Args &env)
 {
     if (argv.empty()) return "missing executable";
     uint32_t entry = 0;
@@ -80,18 +80,18 @@ std::string Machine::load(const Files &files, const std::string &program, const 
     {
         const auto name = todo[index];
         if (!loaded.insert(name).second) continue;
-        auto it = files.find(name);
-        if (it == files.end()) return "missing file: " + name;
-        const std::string &file = *it->second;
-        const char *p = file.data();
+        auto contents = files.file(name);
+        if (!contents) return "missing file: " + name;
+        char header[48 + 64 * 40];
+        const char *p = header;
         // Motorola COFF: 20-byte file header, 28-byte a.out header,
         // 40 bytes per section. Shared images can lack F_EXEC.
-        if (file.size() < 48 || word(p) != 0x150 || word(p + 16) != 28 ||
+        if (!contents->read(0, header, 48) || word(p) != 0x150 || word(p + 16) != 28 ||
             (word(p + 20) != 0x10b && word(p + 20) != 0x108 && word(p + 20) != 0x107) ||
             (index == 0 && !(word(p + 18) & 2)))
             return "not executable 68k COFF: " + name;
         unsigned sections = word(p + 2);
-        if (!sections || sections > 64 || 48 + 40 * sections > file.size())
+        if (!sections || sections > 64 || !contents->read(48, header + 48, 40 * sections))
             return "invalid COFF section table";
         if (!index) entry = longword(p + 36);
         for (unsigned i = 0; i < sections; ++i)
@@ -100,20 +100,23 @@ std::string Machine::load(const Files &files, const std::string &program, const 
             uint32_t addr = longword(s + 12), len = longword(s + 16);
             uint32_t off = longword(s + 20), flags = longword(s + 36);
             if (!len || (flags & 2)) continue; // NOLOAD, including shared-library placeholders
-            if (flags != 0x80 && (off < 48 + 40 * sections || off > file.size() || len > file.size() - off))
+            if (flags != 0x80 && (off < 48 + 40 * sections || off > contents->size || len > contents->size - off))
                 return "truncated COFF section";
             // A/UX .lib contains NUL-padded absolute pathnames.
             if (flags == 0x200)
             {
-                for (size_t j = off; j < size_t(off) + len;)
+                if (len > 32 * 1024) return "invalid COFF library list";
+                std::string file(len, 0);
+                if (!contents->read(off, file.data(), len)) return "cannot read COFF library list";
+                for (size_t j = 0; j < len;)
                 {
-                    if (!p[j])
+                    if (!file[j])
                     {
                         ++j;
                         continue;
                     }
                     size_t end = file.find('\0', j);
-                    if (end >= size_t(off) + len || p[j] != '/' || todo.size() >= 32)
+                    if (end >= len || file[j] != '/' || todo.size() >= 32)
                         return "invalid COFF library list";
                     todo.push_back(file.substr(j, end - j));
                     j = end + 1;
@@ -129,8 +132,15 @@ std::string Machine::load(const Files &files, const std::string &program, const 
             ranges.emplace(addr, addr + len);
             if (!allocate(addr, len)) return "COFF image too large";
             if (flags != 0x80)
-                for (uint32_t j = 0; j < len; ++j)
-                    mem.write8(addr + j, p[off + j]);
+            {
+                char buffer[Ufs::block];
+                for (uint32_t j = 0; j < len; j += Ufs::block)
+                {
+                    auto n = std::min(Ufs::block, len - j);
+                    if (!contents->read(off + j, buffer, n)) return "cannot read COFF section";
+                    for (unsigned k = 0; k < n; ++k) mem.write8(addr + j + k, buffer[k]);
+                }
+            }
             if (!index)
             {
                 heap = std::max(heap, addr + len);
@@ -183,6 +193,14 @@ std::unique_ptr<Machine> Machine::fork() const
     child->pages = pages;
     for (auto &[addr, bytes] : child->pages)
         child->mem.map(addr, page, bytes.data());
+    // The attached parent owns ROMlib's blocks. Snapshot their guest bytes
+    // into ordinary child RAM for the UNIX code between fork and exec.
+    if (!blocks.empty())
+    {
+        if (!child->allocate(toolboxBase, page)) return nullptr;
+        for (auto &[address, data] : blocks)
+            std::copy_n(data.data.get(), data.size, child->pages.at(toolboxBase).data() + (address - toolboxBase));
+    }
     // Called only after run() returned. No active host stack pointer to clone.
     std::vector<uint8_t> context(core->context_size());
     core->save_context(context.data());
@@ -231,18 +249,20 @@ int Machine::workingDirectory(uint32_t pb, unsigned selector, bool trace)
     if (!valid(pb, 52)) return paramErr;
     auto name = mem.read32(pb + 18);
     int err = paramErr;
-    // The private volume has only the root. Refnums are local to the
-    // process, never usable as ROMlib descriptors.
+    // A single temporary working directory carries a Pack3 reply into
+    // PBGetWDInfo. These refnums are never ROMlib descriptors.
     auto ref = mem.read16(pb + 22);
     if (selector == 7)
     {
-        if (!mem.read16(pb + 26) && (!ref || (rootOpen && ref == rootWD)) && (!name || valid(name, 2)))
+        bool redirect = redirectDir && (ref == 0xffff || ref == redirectWD);
+        if (!mem.read16(pb + 26) && (!ref || (rootOpen && ref == rootWD) || redirect) &&
+            (!name || (ref != redirectWD && valid(name, 2))))
         {
             if (name) mem.write16(name, 0x012f); // Pascal "/"
             mem.write16(pb + 22, 0xffff);
             mem.write32(pb + 28, 0);
             mem.write16(pb + 32, 0xffff);
-            mem.write32(pb + 48, 2);
+            mem.write32(pb + 48, redirect && ref == redirectWD ? redirectDir : 2);
             err = 0;
         }
         if (trace) fprintf(stderr, "  PBGetWDInfo ref=%04x result=%d\n", ref, err);
@@ -274,20 +294,60 @@ int Machine::workingDirectory(uint32_t pb, unsigned selector, bool trace)
     return err;
 }
 
+// AUX_ID_TO_PATH uses the A/UX IDToPathRec, with a C leaf name.
+// Resolve only directory identities in this session's UNIX tree.
+bool Machine::idToPath(uint32_t record, const FileTree &tree)
+{
+    if (!valid(record, 16)) return false;
+    auto buf = mem.read32(record), name = mem.read32(record + 4);
+    auto size = mem.read32(record + 8), id = mem.read32(record + 12);
+    std::string path;
+    if (!name || !size || size > 1024) return false;
+    if (id != 2)
+    {
+        for (const auto &[dir, ino] : tree.numbers)
+            if (ino == id && tree.isDir(dir)) path = dir;
+        if (path.empty()) return false;
+    }
+    path += '/';
+    for (unsigned i = 0; i <= 63 && valid(name + i, 1); ++i)
+    {
+        char ch = mem.read8(name + i);
+        if (!ch)
+        {
+            if (size <= path.size() || !valid(buf, path.size() + 1)) return false;
+            for (size_t j = 0; j <= path.size(); ++j) mem.write8(buf + j, path[j]);
+            return true;
+        }
+        if (ch == '/') return false;
+        path += ch;
+    }
+    return false;
+}
+
 // Pascal traps leave their result in the caller's reserved slot. The
 // exception frame lives on the supervisor stack until RTE.
-bool Machine::startupTrap(uint16_t op, uint32_t pc, int pid, bool trace)
+bool Machine::startupTrap(uint16_t op, uint32_t pc, int pid, bool trace, const FileTree &tree)
 {
     auto usp = core->reg(USP);
     auto sp = core->reg(A7);
     uint32_t d0 = core->reg(A5), a0 = pc + 2;
     unsigned pop;
-    bool zero = true;
+    uint16_t flags = 4; // Z
     if (op == 0xabf9) // AUXDispatch(short selector, Ptr p)
     {
-        if (!valid(usp, 10) || mem.read32(usp)) return false;
+        if (!valid(usp, 10)) return false;
+        auto param = mem.read32(usp);
         auto selector = mem.read16(usp + 4);
-        if (selector == 47 && ui == UI::enabled)
+        int32_t result = 0;
+        if (selector == 28 && ui == UI::started)
+        {
+            if (!idToPath(param, tree)) return false;
+        }
+        else if (param) return false;
+        else if (selector == 25 && ui == UI::started)
+            result = -1; // AUX_VFS_VREFNUM, the private "/" volume
+        else if (selector == 47 && ui == UI::enabled)
             ui = UI::timer;
         else if (selector == 46 && ui == UI::timer)
         {
@@ -296,8 +356,9 @@ bool Machine::startupTrap(uint16_t op, uint32_t pc, int pid, bool trace)
         }
         else return false;
         pop = 6;
-        mem.write32(usp + pop, 0);
-        if (trace) fprintf(stderr, "  AUXDispatch selector=%u result=0\n", selector);
+        mem.write32(usp + pop, result);
+        flags = result < 0 ? 8 : 4;
+        if (trace) fprintf(stderr, "  AUXDispatch selector=%u result=%d\n", selector, result);
     }
     else if (op == 0xa88f && ui == UI::started && valid(usp, 4))
     {
@@ -309,7 +370,7 @@ bool Machine::startupTrap(uint16_t op, uint32_t pc, int pid, bool trace)
             pop = 2;
             a0 = uint16_t(pid);
             mem.write16(usp + pop, a0);
-            zero = false;
+            flags = 0;
         }
         else if (selector == 0x11 && mem.read16(usp + 2) == uint16_t(pid) && valid(usp, 8))
         {
@@ -335,7 +396,7 @@ bool Machine::startupTrap(uint16_t op, uint32_t pc, int pid, bool trace)
         pop = 6;
         mem.write8(usp + pop, suspend);
         d0 = (d0 & 0xffff0000) | (suspend ? 0x100 : 0);
-        zero = !suspend;
+        flags = suspend ? 0 : 4;
         if (trace) fprintf(stderr, "  EventAvail what=%d ticks=%u\n", suspend ? 15 : 0, event.ticks);
     }
     else return false;
@@ -343,7 +404,7 @@ bool Machine::startupTrap(uint16_t op, uint32_t pc, int pid, bool trace)
     core->set_reg(USP, usp + pop);
     core->set_reg(D0, d0);
     core->set_reg(A0, a0);
-    mem.write16(sp, (mem.read16(sp) & ~0xf) | (zero ? 4 : 0));
+    mem.write16(sp, (mem.read16(sp) & ~0xf) | flags);
     mem.write32(sp + 2, pc + 2);
     trap = -1;
     return true;
@@ -516,6 +577,15 @@ void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitManager initMana
         trap = -1;
         return;
     }
+    else if (op == 0xa015 && windowsReady && rootOpen && valid(a0, 24) &&
+             mem.read32(a0 + 18) == 0 && mem.read16(a0 + 22) == rootWD)
+    {
+        // PBSetVol reselects the guest's already active root working directory.
+        mem.write16(a0 + 4, 5);
+        mem.write16(a0 + 6, op);
+        mem.write16(a0 + 16, 0);
+        err = 0;
+    }
     else if (op == 0xa260 && (d0 == 1 || d0 == 7))
         err = workingDirectory(a0, d0, trace);
     else if (op == 0xa01f) // DisposePtr accepts only a live allocation base
@@ -560,10 +630,16 @@ void Machine::toolbox(Runtime::NewPtr allocatePtr, Runtime::InitManager initMana
     }
     else
     {
-        if (startupTrap(op, pc, pid, trace)) return;
-        if (windowsReady && (resourceTrap(op, tree.fs, allocatePtr, initManager, trace) ||
-                             (call && call(*this, op, allocatePtr, trace, tree)) ||
-                             graphicsTrap(op, allocatePtr, initManager, trace))) return;
+        if (startupTrap(op, pc, pid, trace, tree)) return;
+        if (windowsReady && (resourceTrap(op, tree, allocatePtr, initManager, trace) ||
+                             (call && call(*this, op, allocatePtr, trace, tree)))) return;
+        if (windowsReady && op == 0xa86f && openGuestPort(allocatePtr, initManager, trace))
+        {
+            core->set_reg(USP, core->reg(USP) + 4);
+            mem.write32(sp + 2, pc + 2);
+            trap = -1;
+            return;
+        }
         char message[80];
         snprintf(message, sizeof message, "unsupported Toolbox trap %04x at %08x D0=%08x A0=%08x",
                  op, pc, d0, a0);
@@ -611,13 +687,17 @@ uint32_t Machine::read(uint32_t addr, int size)
 
 void Machine::slice_end(cpu::Core &c)
 {
-    if (trap < 0 && fault.empty() && --slices == 0) c.request_stop();
+    // A syscall can arrive on the last instruction of any slice.
+    // Charge even a partial slice before testing why we stopped.
+    if (--slices == 0 && trap < 0 && fault.empty()) c.request_stop();
 }
 
-void Machine::run()
+unsigned Machine::run(unsigned budget)
 {
-    slices = 8;
+    const unsigned quantum = std::min(budget, 8u);
+    slices = quantum;
     core->run();
+    return quantum - slices;
 }
 
 uint32_t Machine::arg(unsigned index) const

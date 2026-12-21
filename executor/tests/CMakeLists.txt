@@ -170,10 +170,22 @@ else()
         DISCOVERY_TIMEOUT 30)
 
     add_executable(executor_aux_tests aux68k.cpp)
-    target_link_libraries(executor_aux_tests gtest gtest_main executor-host executor_platform_glue)
+    target_link_libraries(executor_aux_tests gtest executor-host executor_platform_glue)
     phoenix_exempt_from_hardening(executor_aux_tests)
     gtest_discover_tests(executor_aux_tests TEST_PREFIX "executor."
         PROPERTIES LABELS executor TIMEOUT 15 DISCOVERY_TIMEOUT 30)
+
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME executor.aux_bridge
+            COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_SOURCE_DIR}/tools/aux311/test_bridge.py)
+        set_tests_properties(executor.aux_bridge PROPERTIES SKIP_RETURN_CODE 77 LABELS executor)
+        add_test(NAME executor.AuxScheduler.FpuSliceOverrun
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/aux_watchdog.py
+                    ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:executor_aux_tests>)
+        set_tests_properties(executor.AuxScheduler.FpuSliceOverrun PROPERTIES
+            LABELS "executor;xfail" TIMEOUT 15 SKIP_RETURN_CODE 77)
+    endif()
 
     # executor/host's overlays against executor/server's (host/overlay.h)
     add_executable(executor_overlay_tests overlay.cpp)
@@ -200,7 +212,6 @@ else()
     # The HFS+ reader against hfsfuse's hfsdump, and the short names
     # against Mac OS 9.0.4's (docs/executor/HFSPlus.md); 77 without hfsdump.
     if(TARGET hfsplus_dump)
-        find_package(Python3 COMPONENTS Interpreter)
         add_test(NAME executor.hfsplus_reader
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_hfsplus_reader.py
                     --dump $<TARGET_FILE:hfsplus_dump>)

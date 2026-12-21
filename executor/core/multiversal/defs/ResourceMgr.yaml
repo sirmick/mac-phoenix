@@ -328,6 +328,7 @@
 
 - function:
     name: DetachResource
+    aux: custom
     args:
       - name: res
         type: Handle

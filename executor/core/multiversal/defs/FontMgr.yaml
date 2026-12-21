@@ -541,11 +541,13 @@
 
 - function:
     name: GetFNum
+    aux: direct
     args:
       - name: fnam
         type: ConstStringPtr
       - name: fnum
         type: INTEGER*
+        direction: out
     trap: 0xA900
     executor: C_
 
@@ -553,6 +555,7 @@
 
 - function:
     name: RealFont
+    aux: direct
     return: Boolean
     args:
       - name: fnum

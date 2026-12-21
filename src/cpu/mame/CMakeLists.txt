@@ -41,6 +41,9 @@ target_include_directories(mame_softfloat3 PRIVATE
 target_compile_definitions(mame_softfloat3 PRIVATE
     SOFTFLOAT_ROUND_ODD INLINE_LEVEL=5 SOFTFLOAT_FAST_DIV32TO16
     SOFTFLOAT_FAST_DIV64TO32 SOFTFLOAT_FAST_INT64 LSB_FIRST LITTLEENDIAN=1)
+# The Mac and UNIX cores can run concurrently. Match SoftFloat's
+# rounding and exception state declarations in its consumers too.
+target_compile_definitions(mame_softfloat3 PUBLIC THREAD_LOCAL=thread_local)
 target_compile_options(mame_softfloat3 PRIVATE -w -O2)
 target_compile_features(mame_softfloat3 PRIVATE cxx_std_20)
 

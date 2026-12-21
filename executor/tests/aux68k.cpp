@@ -1,7 +1,12 @@
 // Tiny big-endian COFF images. No System, Apple binaries, guest compiler or ROM.
 #include "../core/aux68k/runtime.h"
+#include "../core/aux68k/worker.h"
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
 
 namespace
 {
@@ -39,6 +44,188 @@ std::string program(std::initializer_list<unsigned> words)
         file.push_back(w);
     }
     return file;
+}
+
+// A single A/UX cylinder group, root inode 2, one COFF program and an alias.
+std::string ufsFixture()
+{
+    constexpr unsigned base = 4096, sb = base + 8192;
+    std::string image(base + 280 * 1024, 0);
+    image.replace(512, 2, "PM");
+    put(image, 516, 1);
+    put(image, 520, base / 512);
+    put(image, 524, 560);
+    image.replace(528, 13, "UNIX Root&Usr");
+    image.replace(560, 15, "Apple_UNIX_SVR2");
+    put(image, sb + 16, 24);
+    put(image, sb + 20, 264);
+    put(image, sb + 24, 16);
+    put(image, sb + 28, 0xfffffff0);
+    put(image, sb + 36, 280);
+    put(image, sb + 44, 1);
+    put(image, sb + 48, 8192);
+    put(image, sb + 52, 1024);
+    put(image, sb + 184, 1920);
+    put(image, sb + 188, 4096);
+    put(image, sb + 1372, 0x11954);
+    auto inode = [&](unsigned n, unsigned mode, const std::string &data) {
+        unsigned at = base + 24 * 1024 + n * 128, block = 264 + n;
+        put(image, at, mode, 2);
+        put(image, at + 12, data.size());
+        put(image, at + 40, block);
+        image.replace(base + block * 1024, data.size(), data);
+    };
+    std::string dir(512, 0);
+    auto entry = [&](unsigned offset, unsigned n, unsigned len, const std::string &name) {
+        put(dir, offset, n);
+        put(dir, offset + 4, len, 2);
+        put(dir, offset + 6, name.size(), 2);
+        dir.replace(offset + 8, name.size(), name);
+    };
+    entry(0, 2, 12, ".");
+    entry(12, 2, 12, "..");
+    entry(24, 3, 12, "old");
+    entry(36, 4, 476, "alias");
+    inode(2, 0040755, dir);
+    inode(3, 0100755, program({0x4878, 42, 0x42a7, 0x7001, 0x4e40}));
+    inode(4, 0120777, "old");
+    return image;
+}
+
+TEST(Aux68k, UfsOverlay)
+{
+    namespace fs = std::filesystem;
+    auto dir = fs::temp_directory_path() / ("aux-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(fs::create_directory(dir));
+    auto disk = (dir / "disk").string(), changes = (dir / "save" / "changes").string();
+    auto image = ufsFixture();
+    auto run = [](Runtime &r, const std::string &name, int expected) {
+        ASSERT_EQ("", r.start({name}));
+        r.run(16);
+        EXPECT_EQ(expected, r.status());
+    };
+    {
+        Runtime r;
+        std::ofstream(disk, std::ios::binary) << image.substr(0, 16384);
+        EXPECT_FALSE(r.mount(disk, changes).empty());
+        std::ofstream(disk, std::ios::binary) << image;
+        ASSERT_EQ("", r.mount(disk, changes));
+        run(r, "/alias", 42);
+        ASSERT_EQ("", r.sync());
+        EXPECT_FALSE(fs::exists(changes));
+        ASSERT_TRUE(r.put("/old", program({0x4878, 7, 0x42a7, 0x7001, 0x4e40})));
+        run(r, "/alias", 7);
+        EXPECT_FALSE(r.sync().empty());
+        ASSERT_TRUE(fs::create_directory(dir / "save"));
+        ASSERT_EQ("", r.sync());
+    }
+    {
+        Runtime r;
+        ASSERT_EQ("", r.mount(disk, changes));
+        run(r, "/old", 7);
+        // unlink("/old"), then mkdir("/new"). Exit with the syscall result.
+        ASSERT_TRUE(r.put("/unlink", program({0x4878, 0xba, 0x42a7, 0x700a, 0x4e40,
+            0x2f00, 0x42a7, 0x7001, 0x4e40, 0x2f6f, 0x6c64, 0})));
+        ASSERT_TRUE(r.put("/mkdir", program({0x4878, 0xba, 0x42a7, 0x706c, 0x4e40,
+            0x2f00, 0x42a7, 0x7001, 0x4e40, 0x2f6e, 0x6577, 0})));
+        run(r, "/unlink", 0);
+        run(r, "/mkdir", 0);
+        ASSERT_EQ("", r.sync());
+    }
+    {
+        Runtime r;
+        ASSERT_EQ("", r.mount(disk, changes));
+        EXPECT_FALSE(r.start({"/old"}).empty());
+        EXPECT_FALSE(r.start({"/alias"}).empty());
+        EXPECT_FALSE(r.put("/new", "file"));
+    }
+    std::ifstream in(disk, std::ios::binary);
+    EXPECT_EQ(image, std::string(std::istreambuf_iterator<char>(in), {}));
+    in.close();
+    Runtime r;
+    image[4096 + 8192 + 144] ^= 1;
+    std::ofstream(disk, std::ios::binary) << image;
+    EXPECT_FALSE(r.mount(disk, changes).empty());
+    image[4096 + 8192 + 144] ^= 1;
+    std::ofstream(disk, std::ios::binary) << image;
+    std::ofstream(changes, std::ios::binary | std::ios::app) << "broken";
+    EXPECT_FALSE(r.mount(disk, changes).empty());
+    EXPECT_FALSE(r.mounted());
+    fs::remove_all(dir);
+}
+
+TEST(Aux68k, LargeUfsFiles)
+{
+    namespace fs = std::filesystem;
+    auto dir = fs::temp_directory_path() / ("large-aux-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(fs::create_directory(dir));
+    auto disk = (dir / "disk").string(), changes = (dir / "changes").string();
+    // Sparse executable. The last single-indirect block and the first
+    // double-indirect block contain the sentinel. Everything else is a hole.
+    auto image = ufsFixture();
+    constexpr unsigned base = 4096, inode = base + 24 * 1024 + 3 * 128;
+    constexpr unsigned boundary = (12 + 2048) * 8192;
+    image.resize(base + 320 * 1024);
+    put(image, 524, 640);
+    put(image, base + 8192 + 36, 320);
+    put(image, inode + 12, boundary + 8192);
+    put(image, inode + 88, 280);
+    put(image, inode + 92, 288);
+    put(image, base + 280 * 1024 + 2047 * 4, 304);
+    put(image, base + 288 * 1024, 296);
+    put(image, base + 296 * 1024, 312);
+    image.replace(base + 312 * 1024 - 3, 6, "abcdef");
+    std::ofstream(disk, std::ios::binary) << image;
+
+    // open("/old", flags), seek, read or write, echo the read buffer, exit.
+    auto io = [](Runtime &r, unsigned pos, unsigned flags, bool write) {
+        auto code = program({
+            0x4878, flags, 0x4878, 0x2000, 0x42a7, 0x7005, 0x4e40,
+            0x42a7, 0x2f3c, pos >> 16, pos & 65535, 0x2f00, 0x42a7, 0x7013, 0x4e40,
+            0x4878, write ? 2u : 6u, 0x4878, 0x2010, 0x4878, 3, 0x42a7,
+            write ? 0x7004u : 0x7003u, 0x4e40,
+            0x2f7c, 0, 1, 4, 0x7004, 0x4e40,
+            0x42a7, 0x42a7, 0x7001, 0x4e40});
+        code.resize(88 + 0x2020 - 0xa8);
+        put(code, 24, code.size() - 88);
+        put(code, 64, code.size() - 88);
+        code.replace(88 + 0x2000 - 0xa8, 4, "/old");
+        code.replace(88 + 0x2010 - 0xa8, 2, "XY");
+        EXPECT_TRUE(r.put("/io", code));
+        EXPECT_EQ("", r.start({"/io"}));
+        r.run(64);
+        EXPECT_EQ(0, r.status()) << r.error();
+        return r.output();
+    };
+    {
+        Runtime r;
+        ASSERT_EQ("", r.mount(disk, changes));
+        ASSERT_EQ("", r.start({"/old"}));
+        r.run(16);
+        EXPECT_EQ(42, r.status());
+        EXPECT_EQ("abcdef", io(r, boundary - 3, 0, false));
+        EXPECT_EQ(std::string(6, 0), io(r, 2 << 20, 0, false));
+        io(r, boundary - 1, 2, true);
+        ASSERT_EQ("", r.sync());
+        EXPECT_LT(fs::file_size(changes), 3 * 8192 + 512);
+    }
+    {
+        Runtime r;
+        ASSERT_EQ("", r.mount(disk, changes));
+        EXPECT_EQ("abXYef", io(r, boundary - 3, 0, false));
+        io(r, 0x70000000, 0x201, true); // truncate, then seek and extend
+        ASSERT_EQ("", r.sync());
+        EXPECT_LT(fs::file_size(changes), 9000u);
+    }
+    {
+        Runtime r;
+        ASSERT_EQ("", r.mount(disk, changes));
+        EXPECT_EQ(std::string(6, 0), io(r, boundary - 3, 0, false));
+        EXPECT_EQ(std::string("\0\0\0\0XY", 6), io(r, 0x70000000 - 4, 0, false));
+        io(r, 0, 9, true); // append even though the offset is zero
+        EXPECT_EQ(std::string("\0\0XYXY", 6), io(r, 0x70000000 - 2, 0, false));
+    }
+    fs::remove_all(dir);
 }
 
 TEST(Aux68k, RejectInvalidImages)
@@ -86,6 +273,184 @@ TEST(Aux68k, BlockAndResume)
     EXPECT_EQ("Q", r.output());
     EXPECT_EQ(1, r.status()) << r.error();
 }
+
+// Four fork generations fill all 16 slots. Each task writes its own PID
+// once per syscall. After startup, every 16 writes must visit every task,
+// even if a budget ends part way through the list.
+TEST(AuxScheduler, FullTableFairness)
+{
+    Runtime r;
+    ASSERT_TRUE(r.put("/writers", program({
+        0x7603, 0x7002, 0x4e40, 0x51cb, 0xfffa, // fork four times
+        0x4878, 1, 0x4878, 0x2000, 0x4878, 1, 0x42a7,
+        0x7014, 0x4e40, 0x11c0, 0x2000,         // getpid, save byte
+        0x7004, 0x4e40, 0x60fa})));              // write(1,buf,1), repeat
+    ASSERT_EQ("", r.start({"/writers"}));
+    r.run(256);
+    ASSERT_TRUE(r.running()) << r.error();
+    r.output(); // discard uneven startup rounds
+    std::string cycle;
+    for (unsigned i = 0; i < 32; ++i)
+        for (unsigned budget : {1, 7, 8, 9, 15, 16, 17, 127, 128, 129})
+        {
+            r.run(256, budget);
+            auto bytes = r.output();
+            ASSERT_EQ(budget, bytes.size()) << r.error();
+            for (unsigned char pid : bytes)
+            {
+                ASSERT_GE(pid, 1);
+                ASSERT_LE(pid, 16);
+                ASSERT_EQ(std::string::npos, cycle.find(char(pid))) << "duplicate PID " << int(pid);
+                cycle += char(pid);
+                if (cycle.size() == 16) cycle.clear();
+            }
+        }
+}
+
+// Stop at write before FSINH. The next run gets exactly one slice, with
+// no disk access, startup or logging inside the measured guest work.
+int fpuSlice(bool large)
+{
+    Runtime r;
+    auto guest = program({
+        0x7000, 0x103c, 0x00a0, 0xf200, 0x9000, // FPCR $A0, round down
+        0xf23c, 0x5400, large ? 0x4247u : 0x3ff0u, large ? 0x4876u : 0u,
+        large ? 0xe800u : 0u, 0,                 // FMOVE.D #2e11 or #1,FP0
+        0x11fc, 'F', 0x2000, 0x4878, 1, 0x4878, 0x2000, 0x4878, 1, 0x42a7,
+        0x7004, 0x4e40,                         // write marker
+        0xf200, 0x0082,                         // FSINH.X FP0,FP1
+        0x307c, 42, 0x7001, 0x4e4f});           // exit(42)
+    if (!r.put("/fpu", guest) || !r.start({"/fpu"}).empty()) return 1;
+    r.run(1, 1);
+    if (r.output() != "F" || !r.running()) return 2;
+    if (large)
+    {
+        std::puts("ENTER FSINH 2e11");
+        std::fflush(stdout);
+    }
+    r.run(1, 1);
+    if (large)
+    {
+        std::puts("RETURN FSINH");
+        std::fflush(stdout);
+    }
+    return r.status() == 42 ? 0 : 3;
+}
+
+TEST(AuxScheduler, FpuSliceControl)
+{
+    EXPECT_EQ(0, fpuSlice(false));
+}
+
+// Neither the syscall nor the number of children buys another budget.
+// The first turn ends just after fork. The next single slice belongs
+// to the child, even though the parent remains runnable.
+TEST(Aux68k, SharedSliceBudget)
+{
+    Runtime r;
+    ASSERT_TRUE(r.put("/fork", program({
+        0x7002, 0x4e40, 0x4a01, 0x6700, 0x001c,
+        0x11fc, 'X', 0x2000, // child writes a marker
+        0x4878, 1, 0x4878, 0x2000, 0x4878, 1, 0x42a7, 0x7004, 0x4e40,
+        0x60fe, 0x7014, 0x4e40, 0x60fa})));
+    ASSERT_EQ("", r.start({"/fork"}));
+    r.run(256, 1);
+    EXPECT_EQ("", r.output());
+    r.run(256, 1);
+    EXPECT_EQ("X", r.output());
+    EXPECT_TRUE(r.running());
+    EXPECT_TRUE(r.error().empty());
+}
+
+std::string busyWriter()
+{
+    return program({
+        0x11fc, 'X', 0x2000,
+        0x4878, 1, 0x4878, 0x2000, 0x4878, 1, 0x42a7,
+        0x343c, 6000, 0x51ca, 0xfffe, // DBRA before every write
+        0x7004, 0x4e40, 0x60f2});
+}
+
+TEST(Aux68k, SyscallsCannotEvadeSliceBudget)
+{
+    Runtime r;
+    ASSERT_TRUE(r.put("/test", busyWriter()));
+    ASSERT_EQ("", r.start({"/test"}));
+    r.run(256);
+    auto bytes = r.output();
+    EXPECT_FALSE(bytes.empty());
+    EXPECT_LT(bytes.size(), 128u);
+    EXPECT_TRUE(r.running());
+}
+
+#if !defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__)
+// The echo machine parks on an empty read after every byte. Withdraw
+// and resubmit its CPU-bound peer while the same worker serves both.
+TEST(AuxScheduler, RepeatedHandoffAndWakeup)
+{
+    Runtime busy, echo;
+    ASSERT_TRUE(busy.put("/busy", busyWriter()));
+    ASSERT_TRUE(echo.put("/echo", program({
+        0x4878, 1, 0x4878, 0x2000, 0x42a7, 0x42a7,
+        0x42af, 4, 0x7003, 0x4e40, 0x4a80, 0x670a, // read, exit on EOF
+        0x52af, 4, 0x7004, 0x4e40, 0x60ea,         // write, repeat
+        0x91c8, 0x7001, 0x4e4f})));
+    ASSERT_EQ("", echo.start({"/echo"}));
+    aux68k::Worker worker;
+    for (unsigned i = 0; i <= 64; ++i)
+    {
+        SCOPED_TRACE(i);
+        if (!busy.running())
+            ASSERT_EQ("", busy.start({"/busy"}));
+        worker.submit(busy);
+        const bool eof = i == 64;
+        const std::string input = eof ? "" : std::string(1, char(i));
+        ASSERT_TRUE(echo.input(input, eof));
+        worker.submit(echo);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (worker.owns(echo) && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        ASSERT_FALSE(worker.owns(echo)) << "echo starved";
+        ASSERT_EQ(input, echo.output());
+        ASSERT_EQ(!eof, echo.running()) << echo.error();
+        ASSERT_FALSE(echo.runnable());
+        worker.take(busy);
+        ASSERT_FALSE(worker.owns(busy));
+        ASSERT_TRUE(busy.running()) << busy.error();
+        ASSERT_FALSE(busy.output().empty()) << "writer starved";
+        if (i % 4 == 0) busy.stop();
+    }
+    EXPECT_EQ(0, echo.status());
+}
+
+TEST(Aux68k, WorkerWhileCallerBlocked)
+{
+    Runtime spin, job;
+    ASSERT_TRUE(spin.put("/spin", program({0x60fe})));
+    ASSERT_TRUE(job.put("/read", program({
+        0x4878, 1, 0x4878, 0x2000, 0x42a7, 0x42a7, 0x7003, 0x4e40,
+        0x2040, 0x7001, 0x4e4f})));
+    ASSERT_EQ("", spin.start({"/spin"}));
+    ASSERT_EQ("", job.start({"/read"}));
+    aux68k::Worker worker;
+    worker.submit(spin);
+    worker.submit(job);
+    // No CPU slice hook, event pump or poll request on the calling thread.
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    EXPECT_FALSE(worker.owns(job));
+    worker.take(job);
+    EXPECT_TRUE(job.running());
+    EXPECT_FALSE(job.runnable());
+    ASSERT_TRUE(job.input("X"));
+    worker.submit(job);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    worker.take(job);
+    EXPECT_EQ(1, job.status());
+    worker.take(spin);
+    EXPECT_TRUE(spin.running());
+    spin.stop();
+}
+#endif
 
 TEST(Aux68k, ChildRunsWhileParentSpins)
 {
@@ -151,6 +516,64 @@ TEST(Aux68k, MissingLibraryAndRetry)
     EXPECT_EQ(23, r.status()) << r.error();
 }
 
+// The guest sees a character device, not a regular file in the session.
+// Place the fixture strings at fixed addresses in this tiny COFF text section.
+static std::string ptyProgram(std::initializer_list<unsigned> words)
+{
+    auto image = program(words);
+    auto fixture = [&](size_t addr, const std::string &bytes) {
+        image.resize(88 + addr - 0xa8);
+        image += bytes;
+    };
+    fixture(0x400, "/dev/ptyC1");
+    fixture(0x410, "/dev/ttyC1");
+    fixture(0x420, "ab\177c\rd\r");
+    put(image, 24, image.size() - 88);
+    put(image, 64, image.size() - 88);
+    return image;
+}
+
+TEST(Aux68k, PtyLineEditingAndHangup)
+{
+    Runtime r;
+    ASSERT_TRUE(r.put("/test", ptyProgram({
+        0x42a7, 0x4878, 2, 0x4878, 0x0400, 0x42a7, 0x7005, 0x4e40, // open master = 3
+        0x42a7, 0x4878, 2, 0x4878, 0x0410, 0x42a7, 0x7005, 0x4e40, // slave = 4
+        0x4878, 7, 0x4878, 0x0420, 0x4878, 3, 0x42a7, 0x7004, 0x4e40,
+        0x4878, 32, 0x4878, 0x2000, 0x4878, 4, 0x42a7, 0x7003, 0x4e40, // one cooked line
+        0x2f00, 0x4878, 0x2000, 0x4878, 1, 0x42a7, 0x7004, 0x4e40, // to stdout
+        0x4878, 3, 0x4878, 0x2000, 0x4878, 4, 0x42a7, 0x7004, 0x4e40, // to master
+        0x4878, 4, 0x42a7, 0x7006, 0x4e40, // close slave before draining master
+        0x4878, 32, 0x4878, 0x2000, 0x4878, 3, 0x42a7, 0x7003, 0x4e40,
+        0x2f00, 0x4878, 0x2000, 0x4878, 1, 0x42a7, 0x7004, 0x4e40,
+        0x4878, 1, 0x4878, 0x2000, 0x4878, 3, 0x42a7, 0x7003, 0x4e40, // EOF
+        0x2f00, 0x42a7, 0x7001, 0x4e40
+    })));
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        ASSERT_EQ("", r.start({"/test"}));
+        r.run(64);
+        EXPECT_EQ(0, r.status()) << r.error();
+        EXPECT_EQ("ac\nab\b \bc\r\nd\r\nac\r\n", r.output());
+    }
+}
+
+TEST(Aux68k, PtySelectDoesNotExposeAnUnfinishedLine)
+{
+    Runtime r;
+    ASSERT_TRUE(r.put("/test", ptyProgram({
+        0x42a7, 0x4878, 2, 0x4878, 0x0400, 0x42a7, 0x7005, 0x4e40,
+        0x42a7, 0x4878, 2, 0x4878, 0x0410, 0x42a7, 0x7005, 0x4e40,
+        0x4878, 2, 0x4878, 0x0420, 0x4878, 3, 0x42a7, 0x7004, 0x4e40,
+        0x21fc, 0, 24, 0x2000, // both descriptors in the read mask
+        0x4878, 0x2010, 0x42a7, 0x42a7, 0x4878, 0x2000, 0x4878, 5, 0x42a7, 0x7052, 0x4e40,
+        0x2f38, 0x2000, 0x42a7, 0x7001, 0x4e40
+    })));
+    ASSERT_EQ("", r.start({"/test"}));
+    r.run(32);
+    EXPECT_EQ(8, r.status()) << r.error(); // master echo only
+}
+
 TEST(Aux68k, ForkSharesOpenFilePosition)
 {
     Runtime r;
@@ -198,6 +621,33 @@ static std::string hybrid(std::initializer_list<unsigned> body)
     put(image, 24, image.size() - 88);
     return image;
 }
+
+#if !defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__)
+TEST(Aux68k, WorkerStopsBeforeMacCallbacks)
+{
+    static std::thread::id sampled;
+    sampled = {};
+    Runtime job([](uint32_t size) {
+        return std::shared_ptr<uint8_t>(new uint8_t[size](), std::default_delete<uint8_t[]>());
+    }, [] {
+        sampled = std::this_thread::get_id();
+        return Runtime::EventState{};
+    }, [](uint16_t, uint8_t (&)[Runtime::qdSize]) { return true; });
+    ASSERT_TRUE(job.put("/hybrid", hybrid({0x91c8, 0x7001, 0x4e4f})));
+    ASSERT_EQ("", job.start({"/hybrid"}));
+    aux68k::Worker worker;
+    worker.submit(job);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    worker.take(job);
+    ASSERT_TRUE(job.running());
+    ASSERT_EQ("COFF", job.coffName());
+    EXPECT_FALSE(job.runnable());
+    EXPECT_EQ(std::thread::id{}, sampled);
+    job.run(32);
+    EXPECT_EQ(std::this_thread::get_id(), sampled);
+    EXPECT_EQ(0, job.status()) << job.error();
+}
+#endif
 
 TEST(Aux68k, HybridMemory)
 {
@@ -489,10 +939,14 @@ TEST(Aux68k, HybridResources)
         0x4267, 0x4879, 0x1000, 0x0117, 0xa997, 0x548f, // OpenResFile
         0x42a7, 0x2f3c, 0x5445, 0x5354, 0x3f3c, 7, 0xa81f, // Get1Resource
         0x201f, 0x6608, 0x3078, 0x0a60, 0x7001, 0x4e4f, // exit(ResErr) if nil
-        0x2440, 0x4878, 4, 0x2f12, 0x4878, 1, 0x42a7, 0x7004, 0x4e40, // write(1,*h,4)
-        0x2f0a, 0xa9a3, 0x2052, 0x7001, 0x4e4f // release, exit(*h)
+        0x2440, // save master in A2. GetNamedResource("TEST","hi") must return it too.
+        0x42a7, 0x2f3c, 0x5445, 0x5354, 0x4879, 0x1000, 0x011b, 0xa9a1,
+        0xb5df, 0x6708, 0x307c, 1, 0x7001, 0x4e4f, // fail via exit(nonzero) if different
+        0x4878, 4, 0x2f12, 0x4878, 1, 0x42a7, 0x7004, 0x4e40, // write(1,*h,4)
+        0x2f0a, 0xa9a3, // ReleaseResource
+        0x2052, 0x7001, 0x4e4f // exit(*oldMaster)
     });
-    image.append("\003/:R", 4);
+    image.append("\003/:R\002hi", 7);
     put(image, 24, image.size() - 88);
     put(image, 64, image.size() - 88);
     ASSERT_TRUE(r.put("/read", image));
@@ -600,3 +1054,16 @@ TEST(Aux68k, HybridOpenPort)
     }
 }
 } // namespace
+
+// Only the watchdog invokes the pathological input. Running the gtests
+// directly, even with a wildcard filter, must always be safe.
+int main(int argc, char **argv)
+{
+    if (argc == 2 && std::string(argv[1]) == "--probe-fsinh")
+    {
+        if (fpuSlice(false) != 0) return 1;
+        return fpuSlice(true);
+    }
+    testing::InitGoogleTest(&argc, argv);
+    return RUN_ALL_TESTS();
+}

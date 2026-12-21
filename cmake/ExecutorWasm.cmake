@@ -22,6 +22,11 @@ endfunction()
 # C++ exceptions (ExitToShell unwinds a process) and Asyncify (minicoro's
 # Emscripten backend: processes and threads are fibers). JS-based
 # exceptions: Asyncify does not take -fwasm-exceptions.
+option(EXECUTOR_AUX_THREADS "Run UNIX on a pthread (requires cross-origin isolation)" OFF)
+if(EXECUTOR_AUX_THREADS)
+    add_compile_options(-pthread)
+    add_link_options(-pthread -sPTHREAD_POOL_SIZE=1)
+endif()
 add_compile_options(-fexceptions)
 add_link_options(
     -fexceptions

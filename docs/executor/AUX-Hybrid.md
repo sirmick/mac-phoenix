@@ -5,7 +5,7 @@ reach `open("/dev/uinter0", 2)`. Executor reports ENOENT and exits 1.
 On the Q800 it returns fd 3. Apple then attaches shared Macintosh low
 memory and calls NewPtr. The unmodified program displayed **ls Options**
 under QEMU, accepted Return, printed the directory in CommandShell and
-returned to its prompt. See [grep](#h3--grep) for current behavior.
+returned to its prompt. See [redirection](#h4--output-and-error) for current behavior.
 
 ## Replay
 
@@ -23,7 +23,7 @@ manifest=$PWD/tools/aux311/hybrid.sha256
 executor/tests/desktop_hybrid.sh build/executor-desktop "$root"
 ```
 
-The last command checks CommandShell at CommToolboxDispatch, then
+The last command checks CommandShell through the interactive prompt and echo, then
 brings cmdo forward, sends Return and checks execution and exit.
 Prefix it with `AUX_KEY=command-period` for the cancellation path.
 Use `AUX_ALL=1` to select List all files first or `AUX_COMMAND=grep` for the search field. Add an Apple System
@@ -310,10 +310,9 @@ four-byte Pascal result slot. The bridge copies only a verified empty
 ROMlib menu bar. A populated menu contains nested Mac pointers and
 still needs translation.
 
-CommandShell reaches CommToolboxDispatch (A08B at 1002825a) after
-MaxApplZone, MoreMasters and manager initialization. Identify its selector
-from its own stack before assuming the same issue as MacX. The reference
-tracer currently follows cmdo only.
+The original CommandShell stop at 1002825a was InitCTBUtilities.
+[CommandShell startup](AUX-Coverage.md#commandshell-startup) now covers
+the Q800 trace, three CTB initialization calls, menu setup and the interactive pseudo-terminal path.
 
 ### Measurements and implementation
 
@@ -443,7 +442,7 @@ HLock and MoveHHi only validate a live handle. The initial PixPat
 models the pattern bytes, not nested color handles. StringWidth uses
 a temporary ROMlib port with guest font and size. The port snapshot
 and rectangle operations remain private to the COFF process. The
-StringWidth adapter currently accepts up to 201 text bytes. Only
+generated StringWidth adapter accepts all 255 Pascal string bytes. Only
 uncompressed short-format segment tables have been exercised.
 
 HybridResources covers reading through a handle, clearing the master
@@ -565,8 +564,8 @@ lookups. Chromium runs cmdo twice around CommandShell, then a shell pipeline.
 
 ## H2 — Foreground dialog
 
-The unmodified cmdo ls shows its first dialog in [Qt](http://devel.home.arpa:8313/cmdo-qt.png)
-and [Chromium](http://devel.home.arpa:8313/cmdo.png). The other two stay
+The unmodified cmdo ls shows its first dialog in [Qt](http://devel.home.arpa:8311/cmdo-qt.png)
+and [Chromium](http://devel.home.arpa:8311/cmdo.png). The other two stay
 hidden. Finder returns after aux-stop. This is a host cancellation.
 Return, Cancel, clicking a control and executing ls are still open.
 
@@ -672,9 +671,9 @@ is needed for this Executor replay. The original A/UX files are required.
 
 ## H3 — Mouse and callbacks
 
-[Qt checkbox](http://devel.home.arpa:8313/cmdo-qt-all.png) ·
-[Chromium checkbox](http://devel.home.arpa:8313/cmdo-all.png) ·
-[Chromium radio](http://devel.home.arpa:8313/cmdo-long.png)
+[Qt checkbox](http://devel.home.arpa:8311/cmdo-qt-all.png) ·
+[Chromium checkbox](http://devel.home.arpa:8311/cmdo-all.png) ·
+[Chromium radio](http://devel.home.arpa:8311/cmdo-long.png)
 
 The isolated Q800 observer followed a click at global (387,441).
 FindWindow returned inContent. GlobalToLocal produced (51,146).
@@ -724,7 +723,7 @@ host accounts and packaged filesystem are unchanged.
 
 ## H3 — grep
 
-[Browser screenshot](http://devel.home.arpa:8313/cmdo-grep.png) ·
+[Browser screenshot](http://devel.home.arpa:8311/cmdo-grep.png) ·
 [Combined coverage](AUX-Coverage.md) · [Retro](AUX-Retro.md)
 
 The second definition is /mac/lib/cmdo/g/grep. Extract a fresh
@@ -761,8 +760,8 @@ region mutation have not been verified.
 
 ## H3 — Files to search
 
-[Picker](http://devel.home.arpa:8313/cmdo-files.png) ·
-[Command preview](http://devel.home.arpa:8313/cmdo-selected.png)
+[Picker](http://devel.home.arpa:8311/cmdo-files.png) ·
+[Command preview](http://devel.home.arpa:8311/cmdo-selected.png)
 
 On the isolated Q800 snapshot, grep item 19 opened dialog 4000.
 The CODE 1 stub at offset 6772 executed ADEA with the return address
@@ -809,3 +808,65 @@ grep et /tmp/lines '/tmp/two words'
 
 The Q800 reference covers single selection. Multiple selection and
 cancellation are Executor tests. The disposable reference VM is stopped.
+
+## H4 — Output and Error
+
+**Verified on the Q800 reference, Qt and Chromium.** In Commando ls,
+open Output & Error, hold Output, drag to New File and release. Enter
+h4out in the private root. Do the same with Error and h4err. Continue
+and run. The preview and the command passed to Apple's sh agree.
+
+```sh
+ls >/h4out 2>/h4err
+```
+
+On Q800, wc reported 30 lines in h4out and zero bytes in h4err. The
+Executor fixture has different files. Chromium read both files back
+with Apple's cat and checked the exact listing, including the two files
+created by the shell before ls ran. Invalid grep pattern `[` exited 2
+and wrote the bracket diagnostic only to the selected error file.
+Existing File plus append kept the original line. Same as Stdout
+generated `2>&1`. Null Device discards writes and reads EOF. Console
+writes go to the session output. Reading the console is still unsupported.
+
+### How the call returns
+
+* HandToHand copies guest handles in the UNIX machine. The temporary
+  screen port used for the opening animation has its own ROMlib port
+  and clip region. FixRatio, FixMul and FixRound use the existing Toolbox.
+* DialogSelect sends testCntl and autoTrack to the guest CDEF 257 on
+  the UNIX CPU. The reference showed InsertMenu with −1, PopUpMenuSelect,
+  DeleteMenu and SetItemMark. The original CDEF applies the result.
+  ROMlib draws the flat menu and tracks mouse positions across host
+  turns. Stop while held restores the saved screen and removes the menu.
+  Arbitrary hierarchical tracking and other CDEF actions remain open.
+* Pack3 selector 3 at A9EA returns in place after 28 bytes. Selector 4
+  at ADEA pops the glue return and arguments, 38 bytes total. Commando
+  uses DITL 4006 for a new file and 4003 for an existing one. Both
+  return one 74-byte SFReply. Only DITL 4000 calls the guest allocator
+  for a multi-file list. New File rejects an existing name. Use Existing
+  File for the explicit truncate or append choice. Leaf names are limited
+  to 63 bytes and these pickers limit the complete path to 255 bytes.
+* PBGetWDInfo returns the directory ID. AUXDispatch 25 returns the
+  private root volume reference −1 and 28 resolves a directory ID and
+  C leaf to a UNIX path. Only the session tree participates. A single
+  temporary working directory serves the current non-root selection.
+  Commando constructs the quoted shell command itself.
+
+### Evidence
+
+The private logs are in `build/h4`. `post.log` contains the h4out
+and h4err shell arguments. `red.log` captures both Pack3 frames and
+the IDToPathRec. In the complete census trace `first-full.log`, one
+keystroke was dropped, giving h4ot. The Qt coverage replay uses that
+same spelling. See [coverage regeneration](AUX-Coverage.md#regenerate).
+The reference VM is stopped.
+
+For the Qt replay use `AUX_REDIRECT=1` with desktop_hybrid.sh. The
+aux-drag request queues down and release at separate global coordinates.
+The browser test uses real pointer events and checks cancellation,
+release outside the menu, stopping with a menu open, file contents,
+diagnostics and return to Finder. Both WASM configurations passed
+on the configured test image and 7.6.1. The unrelated intermittent
+Finder fault at 00004d76 occurred on one plain grep replay. That
+replay passed on retry.

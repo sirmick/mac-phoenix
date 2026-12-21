@@ -5,41 +5,340 @@ Open **Libraries → A/UX API coverage** in MacDecode or open the generated
 the gaps in the successful Q800 workload in order of first use. Select a
 row for its sources, aliases, Qt hits, Q800 PC, matching CFM-68K exports
 and limitations. Filter by family, search a wrapper name, or export the
-filtered list as CSV. **Generated Pascal** lists the 83 adapters,
-including 65 whose trap words Qt reached on cmdo. **New in grep**
+filtered list as CSV. **Generated Pascal** lists 153 adapters. Qt reached 85 in cmdo and 111 across both programs. **New in grep**
 shows the 13 entries added by grep with stdin and selected files.
+**New in redirection** shows 15 additional Q800 entries.
 
-## Combined ls -a and grep et runs
+## Missing APIs by program
+
+[Program gaps](http://devel.home.arpa:8311/#apps) attributes calls to
+executables in the four Qt replays. Select a program to filter the register.
+Open a row for per-program call counts. The CSV includes the same counts.
+
+| Program | Routed / observed | Stopped at | Continued after calling |
+|---|---:|---|---|
+| CommandShell | 125 / 129 | — | setregid, setreuid, getdomainname, setsid |
+| cmdo | 169 / 171 | — | getdomainname, _gettimeofday |
+| sh | 19 / 19 | — | — |
+| ls | 12 / 12 | — | — |
+| grep | 9 / 9 | — | — |
+
+Five distinct gaps appeared in the successful Qt replays. The other 1,016
+unrouted entries were absent from these workloads. A route can be partial.
+For instance, TCGETA works on the console and pseudo-terminals. Other
+descriptors can return ENOTTY. The 562 definitions share cmdo, and opening
+a definition does not launch its utility.
+
+The Qt trace follows the initial job and known exec paths. Each measured
+job forks a single child, whose setup calls count against the forking
+image until exec. Other guest paths stay private.
+The existing cmdo and CommandShell columns keep counting PID 1 across exec
+for comparability. The per-program view includes identified child calls,
+including gtime, getdirentries and lstat seen only from ls. The Q800
+reference uses a different process and address filter.
+
+## CommandShell startup
+
+[Startup evidence](http://devel.home.arpa:8311/#commandshell) ·
+[Entries not reached by CommandShell on Qt](http://devel.home.arpa:8311/#view=CommandShell+unreached)
+
+The extended Q800 startup sample contains 620 outer A-lines. All 87
+distinct entries have a route, and the Qt CommandShell replay exercised
+85. The Q800 also used SetControlValue and SetControlMaximum. The sample
+excludes UNIX and device calls, which appear in the program table.
+
+### Terminal Manager
+
+GetString and DetachResource supply CommandShell VT102. The guest opens
+the console pair C0 and forks a UNIX child for C1. The child opens the
+slave and execs /bin/sh. The parent watches the master with UI_SELECT
+and select. It follows the private WindowList to process output. The
+keyboard replay runs echo pty and observes the next prompt.
+[Launch and limits](AUX311.md#apple-commandshell).
+
+All 14 Communications Toolbox selectors in this Q800 startup sample
+returned in the Qt replay. TMKey ($0304) was also observed in a separate
+Q800 keyboard trace. It runs CommandShell's Pascal sendProc on the guest
+68040. Only its guest write syscall feeds the PTY. TMStream draws the
+returning bytes. The bridge keeps guest TermRecords and configurations
+separate from ROMlib. Text rendering is limited to a nine-point Monaco
+grid and plain text controls.
+
+The fixture checks that reloading STR 1003 yields a distinct handle,
+resizes to 80 columns by 24 rows with 6 × 11 cells and draws two lines.
+Another run changes the config address and must stop. To regenerate the
+optional positive Qt trace from the repository root, use a private build
+directory and pass the resulting file to the report as `--terminal-probe`
+alongside `--commandshell`.
+
+```sh
+t=build/scroll/shell/tm
+mkdir -p "$t"
+m68k-linux-gnu-as -I executor/tests --defsym truncate=10 executor/tests/aux_dialog.s -o "$t/tool.o"
+m68k-linux-gnu-objcopy -O binary -j .text "$t/tool.o" "$t/program"
+m68k-linux-gnu-objcopy -O binary -j .tool "$t/tool.o" "$t/T"
+QT_QPA_PLATFORM=offscreen EXECUTOR_AUX_TRACE=1 build/executor-desktop \
+  --data "$t/data" --timeout 30 --screenshot "$t/probe.png" --screenshot-delay 1 --quit \
+  --request "aux-load /T $t/T" --request "aux-load /term $t/program" \
+  --request 'aux-exec /term' --request aux-poll --request drawn >"$t/probe.log" 2>&1
+```
+
+### CommandShell menus
+
+CommandShell setupMenus loads MENU 128, adds DRVR entries with AddResMenu,
+loads 129 through 134 and inserts FONT resources at the start of menu
+132. It measures fonts with GetFNum, RealFont and CharWidth and removes
+items with DeleteMenuItem. It inserts all seven menus in order with
+beforeID zero. DrawMenuBar still requires the foreground. This checkpoint
+exercises construction and teardown in the background. Interactive
+menu selection in a running CommandShell is untested.
+
+Both systems started with nine items in MENU 132. The Q800 added 14
+and removed 11, leaving 12. Executor on System 7.6.1 added nine and
+removed seven, leaving 11. The font environments differ. The traces do
+not isolate the reason for each individual choice.
+
+GetMenu reuses the guest Resource Manager's master. The bridge validates
+the variable-length MENU, builds a private ROMlib menu with the standard
+text definition and copies back flags, title and item records. The Mac
+definition handle stays private. Custom MDEFs, malformed item records
+and resource menu types outside the measured cases are rejected. The
+synthetic COFF fixture also covers AppendMenu and SetItemCmd, which
+CommandShell calls later in the Q800 trace.
+
+### Communications Toolbox
+
+CommandShell initWorld calls three Communications Toolbox initialization
+routines. In the Q800 observation A0 points at the big-endian selector
+word. Each trap leaves A0 and USP unchanged and returns with Z set.
+The caller removes the selector and takes the result from D0.
+
+| Selector | Call | Trap PC | D0 before | D0 after |
+|---|---|---|---|---|
+| $0401 | InitCTBUtilities | 1002825a | 100271e0 | 10020000 |
+| $0501 | InitCRM | 100280f2 | 10027390 | 10020000 |
+| $0301 | InitTM | 100278d6 | 10026aa4 | 00000000 |
+
+The bridge calls ROMlib's existing InitCRM and reproduces the other two
+startup replies. The A08B inventory row counts once. Expand its selector
+table to distinguish application calls from the separate guest probe.
+The synthetic guest checks register, stack and flag results, and rejects
+an invalid TMNew block and a wrapping address.
+
+To reproduce, boot the isolated [Q800 snapshot](AUX-Hybrid.md#replay).
+Quit the existing CommandShell so the Apple menu will launch a fresh
+process. Run the GDB command there with `AUX_COMMANDSHELL=1 AUX_CENSUS=1` in its
+environment and then open CommandShell from the Apple menu. Save the log
+privately. Use `--commandshell build/pty/q.log` when generating
+the report. The observer stops after the startup sample. The private key trace is in build/pty/keys.log.
+
+## Where manual work remains
+
+The 225 routed Toolbox words split into three groups.
+
+| Report filter | Count | Who handles the call |
+|---|---:|---|
+| [Direct ROMlib](http://devel.home.arpa:8311/#view=Direct+ROMlib) | 123 | Generated stack or register access, checked arguments, ROMlib call and return, with shared conversion helpers |
+| [Custom handlers](http://devel.home.arpa:8311/#view=Custom+handlers) | 50 | Generated stack or register access and return, handwritten behaviour for object lifetimes, private state, callbacks or waits |
+| [Handwritten Toolbox](http://devel.home.arpa:8311/#view=Handwritten+Toolbox) | 52 | Guest memory, resource files, startup, trap patches, register calls, file pickers and exit |
+
+The other 69 routed entries cover UNIX, uinter0 and selector dispatch.
+The bridge generator covers none of those. Eleven handwritten Toolbox
+words have simple Pascal signatures, but call private services. For example,
+CurResFile reads the COFF process's resource map. Calling the Mac Resource
+Manager directly would query the wrong map.
+
+The cleanup moved ten custom handlers and three handwritten calls to
+direct generation. Four more handwritten calls gained generated Pascal
+wrappers around guest font and cursor operations. Both TENew modes now
+share a single adapter. All 6,182 bridge trace entries matched in order
+across the four Qt replays. This compares dispatch and outcomes. The
+synthetic COFF test also checks results, including a 255-byte string,
+a nonzero text offset and rejection of address wraparound.
+
+## Register calls
+
+[Generated registers](http://devel.home.arpa:8311/#view=Generated+registers)
+covers 20 traps. The four Qt workloads exercised 11 formerly handwritten
+routes. Eight were added in the first register batch and GetPtrSize followed for terminal configuration. The then-existing 128 Pascal cases stayed
+byte-identical. The four Qt replays again matched all 6,182 bridge events
+in sequence. [Register gaps](http://devel.home.arpa:8311/#view=Register+gaps)
+shows 47 unrouted signatures. Of 72 ordinary register registrations in
+the report, five routed ones still use hand-written dispatch. Flag traps
+and aliases with special entry points are outside this count.
+
+[The generator](../../tools/aux311/registers.py) checks register metadata
+against the generated ROMlib header. Only explicitly enabled entries emit
+code. Arguments come from the UNIX CPU. A pointer in A0 requires a checked
+guest copy or a private handler. Out and InOut designate register results.
+Only declared registers change. RTE restores condition codes from the saved
+status word. No arguments are popped from USP.
+
+* Six direct calls cover ReadDateTime, SetDateTime, SecondsToDate,
+  DateToSeconds, StripAddress and SwapMMUMode. DateToSeconds rejects a
+  month outside 1–12. SetDateTime returns the existing ROMlib clock-write
+  error. The host clock stays unchanged.
+* Delay retains its scheduler deadline across yields. D0 changes only on
+  completion. Like the direct adapters, it requires the host callback.
+* Thirteen private heap calls use the guest allocator. PtrToXHand, PtrAndHand
+  and HandAndHand snapshot the source before resizing, including self-append.
+  Existing size limits and pinned-handle checks apply. HLock, HUnlock and
+  MoveHHi still only validate a live handle. GetHandleSize returns its size
+  in D0 on success and MemErr on failure.
+
+## Signature review
+
+[Review signatures](http://devel.home.arpa:8311/#view=Review+signatures)
+lists 102 unrouted calls (98 Pascal and 4 register) whose proposed arguments the generator can
+express. [Missing metadata](http://devel.home.arpa:8311/#view=Missing+metadata)
+lists 332 more with the first unresolved layout, mapping or policy. Search
+for `unknown layout RGBColor*` to see 13 sharing one gap. Open a row for
+the YAML file, prototype, ROMlib source location and pointer evidence.
+These counts cover Pascal and ordinary register signatures in the candidate inventory.
+A hint gives no coverage credit. [ScalePt](http://devel.home.arpa:8311/#api=A8F8)
+illustrates why. Its point is inout, but zero source extents can cause division
+by zero. [How to contribute](AUX-Handover.md#how-to-extend-the-generator).
+
+The optional miner uses PyYAML and native clang++ (tested with 19). From
+a configured native build with generated headers, run
+
+```sh
+cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+python3 -B tools/aux311/mine.py --out build/aux-signatures.json
+python3 -B tools/aux311/test_bridge.py
+```
+
+It finds ROMlib definitions in the native compilation database, emits LLVM
+IR at -O1 and checks noncapturing pointer arguments for readonly, writeonly
+or loads and stores through the argument and field addresses. Missing
+evidence or a parameter count mismatch leaves a question mark. A store
+can be conditional or partial. Only reviewed YAML drives code generation.
+Neither Clang nor the mined JSON is needed at runtime.
+
+The first migration reproduced all 91 existing case bodies byte for byte.
+The miner matched 7 of 9 reviewed mutable pointers in those adapters,
+3 of 3 in the handwritten rectangle operations and 9 of 10 in 27 new
+routes. It abstained on SetPenState, GetMouse and MapRect. This small
+sample includes the development examples. The synthetic COFF test in
+[aux_dialog.s](../../executor/tests/aux_dialog.s) exercises all 30 added
+cases. The three rectangle operations now use the host Toolbox callback.
+The standalone UNIX test harness omits that callback. After the cleanup
+the miner matched 20 of 25 reviewed pointer arguments. It also abstained
+on GetKeys and GetFontInfo. Adding register calls brought the totals to
+21 matches and seven abstentions. The menu batch added GetFNum as an
+eighth abstention. Register outputs come from the ABI fields
+and are excluded from the pointer-direction comparison.
+
+## Commando startup sweep
+
+[Live report](http://devel.home.arpa:8311/) · [NewControl](http://devel.home.arpa:8311/#api=A954)
+· [NewDialog](http://devel.home.arpa:8311/#api=A97D)
+· [Unrouted UNIX calls](http://devel.home.arpa:8311/#view=All+unrouted&family=UNIX)
+
+Two final Qt sweeps of A/UX 3.1.1 on System 7.6.1 agreed. **562 of
+562 definitions drew their own Options title** with cmdo in front, up
+from 436. The sweep stops before Run. The 26-command Terminal package
+is unchanged. A drawn dialog proves neither full control tracking nor
+execution of the underlying utility.
+
+| Previous first stop | Definitions | What changed |
+|---|---:|---|
+| NewControl A954, $0010 | 82 | ROMlib's standard scroll bar, as seen in awk |
+| NewControl A954, $1021 | 43 | Guest CDEF 258 variant 1 draws the frame in sort |
+| NewDialog A97D | 1 | f77 reuses the same string resource across panels |
+
+Admitting the controls brought startup to 557. cc, f77, pax, refer and
+xterm ran out of space in the 200,000-byte guest zone. The Q800 returned
+the same master on all 12 reads of STR# 129 in f77. Keeping one live
+handle per open map entry saved eleven copies of 2,108 bytes. Named
+and numbered lookups share the handle until release.
+
+The Q800 opened nine xterm dialogs. All 90 NewControl records sampled
+there had a logical size of 41 plus the title length, after subtracting
+the 12-byte block header and padding. Reserving 296 bytes for every
+guest control had cost another 21,975 bytes across those calls. The
+bridge now sizes each guest copy to the initial title, grows it through
+the same master, and keeps the full record in ROMlib. The dialog limit
+is nine. The guest zone size is unchanged.
+
+Qt and both WASM builds opened awk, sort, f77 and xterm. The sort More
+options and xterm Scroll Options buttons opened secondary dialogs on all
+three. New editors now have a zero-length text handle, including when
+copied with HandToHand. This removes the stray awk argument and lets
+cmdo save empty fields when switching panels. The startup catalogue
+is separate from the four Q800 reference workloads below.
+
+### Secondary dialog edits
+
+On the isolated Q800, open sort → More options and type x into the
+initial Field separator field. The preview changes to `sort -tx`.
+Cancel restores `sort`. Continue keeps `sort -tx`. Qt and both WASM builds
+also retained x after reopening, typing y and cancelling. The browser
+replay repeated the edit with z and cancelled back to x. In xterm →
+Scroll Options, Turn on previews `xterm -sb`. Cancel removes the switch
+and Continue keeps it. Both browser tests cancelled the outer dialog
+and returned to Finder without running either utility.
+
+Commando saves a TextEdit record and its text with HandToHand. Continue
+disposes the copies. Cancel disposes the original pair and uses the
+copies on the next TEUpdate. The bridge checks the handle identities,
+record size, owner, text length and selection before restoring ROMlib
+text and reassigning dialog ownership. It tracks the latest copy per live
+handle. Arbitrary TextEdit clones and multiple simultaneous snapshots
+of one editor remain untested. The synthetic COFF test exercises a
+mismatched pair, valid restore and subsequent editing.
+
+For a small startup reproduction, run from the repository root. Keep the
+output directory private. Use a fresh output path for each sweep.
+
+```sh
+raw=~/src/mac-phoenix-wt/aux311/build/auxdisk/original.raw
+img=~/storage/web-library/boot-7.6.1.img
+python3 -B tools/aux311/sweep.py build/executor-desktop "$img" "$raw" \
+    build/commando-sample.json --only ls awk sort f77 xterm cc pax refer
+```
+
+Omit `--only` for the whole catalogue. The sweep reruns A954 stops
+individually to associate a control procedure with the right command.
+The report accepts only command names and outcome codes. Use
+`--catalogue build/scroll/verified1.json` on the report generator below to
+include the measured set. **Link to this API** opens a shareable row.
+Filtering also updates the URL. CSV export applies to the visible APIs.
+
+## Combined ls, grep and redirection runs
 
 | Family | Routed / inventory | Routed / Q800 union |
 |---|---:|---:|
-| Toolbox trap words | 151 / 860 | 125 / 125 |
-| AUXDispatch | 2 / 61 | 2 / 2 |
+| Toolbox trap words | 225 / 860 | 138 / 138 |
+| AUXDispatch | 4 / 61 | 4 / 4 |
 | OSDispatch | 2 / 80 | 2 / 2 |
 | HFSDispatch sync | 2 / 47 | 2 / 2 |
 | HFSDispatch async | 0 / 42 | — |
-| UNIX syscall slots | 44 / 148 | 18 / 20 |
-| uinter0 | 5 / 67 | 5 / 5 |
-| Other observed ioctl requests | 0 / 1 | 0 / 1 |
-| **Total** | **206 / 1,306 (15.8%)** | **154 / 157 (98.1%)** |
+| UNIX syscall slots | 45 / 148 | 18 / 20 |
+| uinter0 | 6 / 67 | 5 / 5 |
+| Other ioctl requests | 10 / 10 | 1 / 1 |
+| **Total** | **294 / 1,315 (22.4%)** | **170 / 172 (98.8%)** |
 
-On the individual Q800 workloads, Qt reached 141/144 entries with
-routes for ls -a and 148/151 for grep et. Combining the runs counts
+On the individual Q800 workloads, Qt reached 142/144 entries with
+routes for ls -a and 149/151 for grep et. Redirection added 15 entries.
+Across all four runs Qt reached 169 of the 172 reference dispatch points.
+SelectWindow (A91F) has an adapter. Qt already has the dialog in front
+after ShowWindow and did not call it. Combining the runs counts
 each API once and sums the hits. The first PC is the first occurrence
 in trace order. Check Sources in a row for the individual runs. Each
-Qt log also includes CommandShell, so its startup is counted three times.
+Qt log also includes CommandShell, so its startup is counted four times.
 
 The first ls run covered 129 entries. The checkbox and nested drawing
 trace brought it to 144. The grep run added 12 entries, including
 TEKey, clipping and text drawing. Selecting /tmp/lines added the
-auto-pop ADEA form of Pack3. It counts as one trap word even though
-only Commando selector 4 and DITL 4000 are supported. All runs lack routes for
-getdomainname (#100), _gettimeofday (#136) and TCGETA (40125401).
+auto-pop ADEA form of Pack3. It counts as one trap word for both
+DITL 4000 and 4003. New File uses A9EA, selector 3 and DITL 4006. All runs lack routes for
+getdomainname (#100) and _gettimeofday (#136).
 All completed despite these gaps. Qt also recorded
 fork, wait, utssys and sigblock outside the Q800 census.
 The observer filters by address space and code address, so syscall
 counts across exec and child processes are not directly comparable.
-CommandShell is a separate Qt consumer, still blocked at A08B.
+The CommandShell replay now launches an interactive shell and returns to Finder via aux-stop.
 
 These are counts of unique dispatch points. WaitNextEvent handles
 mouse and keyboard events. It does not handle mouse regions. The empty startup
@@ -62,9 +361,8 @@ needs behavior checks for other workloads.
   under A/UX. Other workloads, extensions and indirect calls can add rows.
   The archive is architectural evidence. It is not the installed System build.
 * The source scan looks for literal cases and comparisons in aux68k,
-  including compiled switch arms in pascal.inc. The generated path
-  precedes the graphics fallback for TENew. The initial private port
-  still uses the snapshot path.
+  including generated Pascal and register switch arms. TENew returns a detached
+  snapshot on the startup port and a live editor in a dialog.
   A stopped trap overrides a source match.
   Source-only cases may implement a subset or just delegate. Reached
   means dispatch was seen with a route in the Qt replay. Expected errors
@@ -106,13 +404,20 @@ Check the listing or match and exit before
 generating the report. The usual diagnostic mode cuts off after 500
 A-lines. The census requires ExitToShell, /bin/sh and exit zero.
 
-From the worktree with local builds and fixtures already prepared, run
+For the fourth run enable AUX_CENSUS and AUX_NESTED. In cmdo ls,
+open Output & Error, drag each menu to New File, enter h4ot then h4err
+in the root, Continue and run. The expected shell argument is
+`ls >/h4ot 2>/h4err`. Save the trace to `build/h4/first-full.log`.
+The observer temporarily drops nested breakpoints inside PopUpMenuSelect
+so the ROM can track the mouse at normal speed.
+
+Run the [signature review](#signature-review) commands first or omit `--metadata` to skip the optional hints. From the worktree with local builds and fixtures already prepared, run
 
 ```sh
 set -e
-d=build/auxdisk
+d=~/src/mac-phoenix-wt/aux311/build/auxdisk
 python3 tools/aux311/bridge.py --check
-ninja -C build executor-desktop executor_tests
+cmake --build build -j8 --target executor-desktop executor_tests
 ctest --test-dir build -R '^executor.Exports.WriteTable$'
 AUX_ALL=1 executor/tests/desktop_hybrid.sh build/executor-desktop "$d/trace/h3" \
   ~/storage/web-library/boot-7.6.1.img >build/ls-all-qt.log
@@ -120,17 +425,20 @@ AUX_COMMAND=grep executor/tests/desktop_hybrid.sh build/executor-desktop "$d/tra
   ~/storage/web-library/boot-7.6.1.img >build/grep-qt.log
 AUX_COMMAND=grep AUX_FILES=1 executor/tests/desktop_hybrid.sh build/executor-desktop "$d/trace/h3" \
   ~/storage/web-library/boot-7.6.1.img >build/picker-qt.log
-python3 -B tools/macdecode/libraries.py --aux \
+AUX_REDIRECT=1 executor/tests/desktop_hybrid.sh build/executor-desktop "$d/trace/h3" \
+  ~/storage/web-library/boot-7.6.1.img >build/redirect-qt.log
+python3 -B tools/macdecode/libraries.py --aux --metadata build/aux-signatures.json --out build/h4/aux-coverage.html \
   --raw "$d/original.raw" --system71 "$d/gh" \
   --qemu "$d/trace/option.log" --qt build/ls-all-qt.log \
   --qemu "$d/trace/grep.log" --qt build/grep-qt.log \
-  --qemu "$d/trace/picker.log" --qt build/picker-qt.log
+  --qemu "$d/trace/picker.log" --qt build/picker-qt.log \
+  --qemu build/h4/first-full.log --qt build/redirect-qt.log
 python3 -B tools/macdecode/test_aux_coverage.py
 ```
 
 MacDecode reads `$MACEMU_STORAGE/macdecode/aux-coverage.html` (default
 storage root ~/storage) at /libraries?scope=aux. Use --out for another
 standalone destination. The private devel server serves screenshots and a copy
-at ~/storage/work/aux311-coverage/site/index.html on port 8313. Refresh
+at ~/storage/work/aux311-coverage/site/index.html on port 8311. Refresh
 that file after regenerating. Keep the reference disk, Apple sources,
 Ghidra output and raw logs outside the served directory and out of Git.
