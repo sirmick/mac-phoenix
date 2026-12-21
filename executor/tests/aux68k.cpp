@@ -594,6 +594,43 @@ TEST(Aux68k, PtySelectDoesNotExposeAnUnfinishedLine)
     EXPECT_EQ(8, r.status()) << r.error(); // master echo only
 }
 
+TEST(Aux68k, PtyHangupOnLastMasterClose)
+{
+    Runtime r;
+    ASSERT_TRUE(r.put("/test", ptyProgram({
+        0x42a7, 0x4878, 2, 0x4878, 0x0400, 0x42a7, 0x7005, 0x4e40, // master = 3
+        0x42a7, 0x4878, 2, 0x4878, 0x0410, 0x42a7, 0x7005, 0x4e40, // slave = 4
+        0x307c, 3, 0x7029, 0x4e4f, // dup(3) = 5
+        0x307c, 3, 0x7006, 0x4e4f, // first close must not hang up
+        0x307c, 1, 0x223c, 0, 0x0420, 0x327c, 1, 0x7004, 0x4e4f, // write "a"
+        0x307c, 5, 0x7006, 0x4e4f, // final close sends SIGHUP
+        0x4afc
+    })));
+    ASSERT_EQ("", r.start({"/test"}));
+    r.run(32);
+    EXPECT_EQ("a", r.output());
+    EXPECT_EQ(129, r.status()) << r.error();
+}
+
+TEST(Aux68k, KillGuestGroupAndProbeAfterWait)
+{
+    Runtime r;
+    ASSERT_TRUE(r.put("/test", program({
+        0x7002, 0x4e4f, 0x4a01, 0x670a, // fork, parent skips the child
+        0x203c, 0, 146, 0x4e4f, // child starts group 2
+        0x60fe, // spin in user mode
+        0x307c, 0xfffe, 0x7200, 0x7025, 0x4e4f, // kill(-2, 0)
+        0x6402, 0x4afc, // success
+        0x307c, 0xfffe, 0x7209, 0x7025, 0x4e4f, // kill(-2, SIGKILL)
+        0x7007, 0x4e4f, 0x0c81, 0, 9, 0x6702, 0x4afc, // wait status
+        0x307c, 2, 0x7200, 0x7025, 0x4e4f, // kill(2, 0)
+        0x6502, 0x4afc, 0x2040, 0x7001, 0x4e4f // exit(errno)
+    })));
+    ASSERT_EQ("", r.start({"/test"}));
+    r.run(64);
+    EXPECT_EQ(3, r.status()) << r.error(); // ESRCH
+}
+
 TEST(Aux68k, ChildSignalInterruptsReadAndRestoresCarry)
 {
     // Install a handler which records signo and clobbers D0/CCR before RTS.

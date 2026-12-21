@@ -340,7 +340,9 @@ bool Machine::startupTrap(uint16_t op, uint32_t pc, int pid, bool trace, const F
         auto param = mem.read32(usp);
         auto selector = mem.read16(usp + 4);
         int32_t result = 0;
-        if (selector == 28 && ui == UI::started)
+        if (selector == 6 && ui == UI::started && valid(param, 4))
+            result = hasChildren; // AUX_CHECK_KIDS
+        else if (selector == 28 && ui == UI::started)
         {
             if (!idToPath(param, tree)) return false;
         }
@@ -357,7 +359,7 @@ bool Machine::startupTrap(uint16_t op, uint32_t pc, int pid, bool trace, const F
         else return false;
         pop = 6;
         mem.write32(usp + pop, result);
-        flags = result < 0 ? 8 : 4;
+        flags = result < 0 ? 8 : result == 0 ? 4 : 0;
         if (trace) fprintf(stderr, "  AUXDispatch selector=%u result=%d\n", selector, result);
     }
     else if (op == 0xa88f && ui == UI::started && valid(usp, 4))

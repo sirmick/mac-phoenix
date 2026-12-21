@@ -22,6 +22,7 @@ using namespace cpu::m68k;
 // A/UX errno values. A negative internal result becomes positive D0 + carry.
 constexpr int noEntry = -2, badFd = -9, badAddress = -14, invalid = -22, notImplemented = -102;
 constexpr size_t streamCapacity = 1 << 20;
+constexpr uint32_t killBit = 1u << (9 - 1); // SIGKILL cannot be blocked
 
 enum Kind
 {
@@ -371,9 +372,33 @@ struct Runtime::State : FileTree
     Pty consoleDefaults;
     uint32_t uiReadMask = 0;
 
+    void hangup(Pty &tty, bool leaderExit)
+    {
+        if (!tty.foreground) return;
+        for (auto &task : tasks)
+            if (task.machine && task.group == tty.foreground)
+            {
+                task.post(1); // SIGHUP
+                if (leaderExit) task.group = 0;
+            }
+        if (leaderExit) tty.foreground = 0;
+    }
+
+    void closeFile(Fd &fd)
+    {
+        // dup and fork share the open description. Only its last close
+        // hangs up the PTY, including dup2, close-on-exec and exit.
+        if (fd && fd->kind == ptyMaster && fd.use_count() == 1)
+            hangup(*fd->pty, false);
+        fd.reset();
+    }
+
     void terminate(Process &p, int status)
     {
-        p.files = {};
+        for (auto &fd : p.files) closeFile(fd);
+        for (auto &slot : ptys)
+            if (auto tty = slot.lock(); tty && tty->foreground == p.pid)
+                hangup(*tty, true);
         p.exitStatus = status;
         p.machine.reset();
         if (macPid == p.pid)
@@ -392,7 +417,7 @@ struct Runtime::State : FileTree
     void deliver(Process &p)
     {
         auto &m = *p.machine;
-        unsigned number = 1 + std::countr_zero(p.pending & ~p.blocked);
+        unsigned number = p.pending & killBit ? 9 : 1 + std::countr_zero(p.pending & ~p.blocked);
         auto bit = 1u << (number - 1);
         p.pending &= ~bit;
         auto sig = p.signals[number];
@@ -401,7 +426,7 @@ struct Runtime::State : FileTree
         if (m.trap >= 0) m.result(-4); // parked read, select or wait returns EINTR
         if (!sig.handler) return terminate(p, number);
         m.deliverSignal(number, sig.handler, p.blocked);
-        p.blocked |= bit | sig.mask;
+        p.blocked |= bit | (sig.mask & ~killBit);
     }
 
     int ready(Process &p, uint32_t mask, uint32_t &bits)
@@ -620,7 +645,8 @@ struct Runtime::State : FileTree
         if (trace)
             fprintf(stderr, "%d %08x trap%d #%u %08x %08x %08x\n", p.pid, mem.read32(m.core->reg(A7) + 2),
                     m.trap, nr, a, b, c);
-        Fd fd = a < p.files.size() ? p.files[a] : nullptr;
+        const Fd noFile;
+        const Fd &fd = a < p.files.size() ? p.files[a] : noFile;
         auto done = [&](int value, int other = 0)
         {
             m.result(value, other);
@@ -665,6 +691,7 @@ struct Runtime::State : FileTree
                 child.machine = std::move(copy);
                 child.cwd = p.cwd;
                 child.group = p.group;
+                if (trace) fprintf(stderr, "%d forked %d\n", p.pid, child.pid);
                 child.signals = p.signals;
                 child.mask = p.mask;
                 child.compat = p.compat;
@@ -756,7 +783,7 @@ struct Runtime::State : FileTree
                 return done(open(p, path, b));
             case 6:
                 if (!fd) return done(badFd);
-                p.files[a].reset();
+                closeFile(p.files[a]);
                 return done(0);
             case 7:
             { // wait
@@ -823,9 +850,10 @@ struct Runtime::State : FileTree
                 std::string err = image->load(*this, path, args, env);
                 if (!err.empty()) return done(-8);
                 for (unsigned i = 0; i < p.files.size(); ++i)
-                    if (p.cloexec[i]) p.files[i].reset();
+                    if (p.cloexec[i]) closeFile(p.files[i]);
                 for (auto &sig : p.signals)
                     if (sig.handler != 1) sig = {};
+                if (trace) fprintf(stderr, "%d exec %s\n", p.pid, path.c_str());
                 p.machine = std::move(image);
                 if (macPid == p.pid)
                 {
@@ -885,6 +913,24 @@ struct Runtime::State : FileTree
             case 47: return done(0, 0);
             case 33: return done(ptyNumber(path) >= 0 || hasFile(path) || isDir(path) || path == "/dev/null" ||
                                  path == "/dev/console" ? 0 : noEntry);
+            case 37: // kill, confined to guest tasks in this invocation
+            {
+                if (b >= p.signals.size() || (a == 1 && b == 9)) return done(invalid);
+                if (a == UINT32_MAX || (b && b != 1 && b != 2 && b != 9 && b != 15))
+                    return done(notImplemented);
+                // Zero selects the caller's group. Other negative values
+                // select a group by ID. Signal zero probes without posting.
+                bool group = int32_t(a) <= 0;
+                uint32_t id = !a ? uint32_t(p.group) : group ? 0u - a : a;
+                bool found = false;
+                for (auto &target : tasks)
+                {
+                    if (!target.machine || !id || uint32_t(group ? target.group : target.pid) != id) continue;
+                    found = true;
+                    if (b) target.post(b);
+                }
+                return done(found ? 0 : -3); // ESRCH
+            }
             case 39: return a == 0 ? done(p.group) : done(notImplemented);
             case 41:
             {
@@ -892,7 +938,11 @@ struct Runtime::State : FileTree
                 if (a & 64)
                 {
                     if (!p.files[a & 63] || b >= 64) return done(badFd);
-                    p.files[b] = p.files[a & 63];
+                    if (b != (a & 63))
+                    {
+                        closeFile(p.files[b]);
+                        p.files[b] = p.files[a & 63];
+                    }
                     p.cloexec.reset(b);
                     return done(b);
                 }
@@ -912,7 +962,7 @@ struct Runtime::State : FileTree
             }
             case 48:
             { // signal
-                if (!a || a >= p.signals.size()) return done(invalid);
+                if (!a || a >= p.signals.size() || (a == 9 && b)) return done(invalid);
                 auto old = p.signals[a].handler;
                 p.setSignal(a, {b, 0, 0});
                 return done(old);
@@ -1068,7 +1118,7 @@ struct Runtime::State : FileTree
                 return done(invalid);
             case 129:
             {
-                if (!a || a >= p.signals.size()) return done(invalid);
+                if (!a || a >= p.signals.size() || (a == 9 && b)) return done(invalid);
                 if ((b && !m.valid(b, 12)) || (c && !m.valid(c, 12))) return done(badAddress);
                 auto old = p.signals[a];
                 if (b) p.setSignal(a, {mem.read32(b), mem.read32(b + 4), mem.read32(b + 8)});
@@ -1084,7 +1134,7 @@ struct Runtime::State : FileTree
             case 131:
             {
                 auto old = p.blocked;
-                p.blocked = nr == 130 ? old | a : a;
+                p.blocked = (nr == 130 ? old | a : a) & ~killBit;
                 return done(old);
             }
             case 146: // setsid before opening the controlling PTY slave
@@ -1093,6 +1143,7 @@ struct Runtime::State : FileTree
                 return done(p.group);
             case 150: // sigcleanup restores D0 and carry itself
                 if (!m.signalCleanup(p.blocked)) return done(badAddress);
+                p.blocked &= ~killBit;
                 return true;
             case 127: return done(p.compat);
             case 128: p.compat = a; return done(0);
@@ -1262,6 +1313,16 @@ void Runtime::run(unsigned rounds, unsigned budget)
                     {
                         auto addr = m.core->reg(USP) + (op == 0xabf9 ? 4u : 0u);
                         if (m.valid(addr, 2)) selector = m.mem.read16(addr);
+                    }
+                }
+                if (op == 0xabf9)
+                {
+                    auto sp = m.core->reg(USP);
+                    if (m.valid(sp, 6) && m.mem.read16(sp + 4) == 6 && m.valid(m.mem.read32(sp), 4))
+                    {
+                        auto pid = m.mem.read32(m.mem.read32(sp));
+                        m.hasChildren = pid && std::any_of(s.tasks.begin(), s.tasks.end(),
+                            [pid](const auto &task) { return task.machine && uint32_t(task.parent) == pid; });
                     }
                 }
                 if (op == 0xa860)

@@ -157,7 +157,7 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     enum class UI { inactive, synced, located, attached, layer, enabled, timer, started };
     Runtime::EventState event{};
     UI ui = UI::inactive;
-    bool lowFree = false, ioReady = false;
+    bool lowFree = false, ioReady = false, hasChildren = false;
     size_t applicationSize() const { return hasApplicationFork() ? resourceFiles.at(2).fork.size() : 0; }
     bool hasApplicationFork() const { return resourceFiles.count(2); }
     void setApplication(const FileTree &files, std::string path);
