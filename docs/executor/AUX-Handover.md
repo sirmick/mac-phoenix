@@ -23,7 +23,7 @@ UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
 * [Output and Error](AUX-Hybrid.md#h4--output-and-error) now use
   CDEF 257 and the original shell. The local coverage report at
   `build/h4/aux-coverage.html` shows 170/172 routed, 169 reached in Qt,
-  153 Pascal and 20 register adapters, with 294/1,315 candidate routes.
+  156 Pascal and 20 register adapters, with 298/1,315 candidate routes.
   [Manual work remaining](AUX-Coverage.md#where-manual-work-remains).
 * [Files to search](AUX-Hybrid.md#h3--files-to-search) uses the private
   UNIX tree. Qt runs grep on a selected file. Chromium also covers
@@ -86,10 +86,18 @@ UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
 
 ## Next session
 
-**Test the drained PTY master first.** On a private Q800 snapshot
-(2026-12-21), typing `exit` closed the terminal window. CommandShell
-stayed active and Command-N opened another working shell. Compare each
-change against this behaviour. Keep the packaged Terminal separate.
+For further job control work, start with a background reader and a
+foreground pipeline on a disposable Q800. Compare the process groups
+and signal recipients before extending setsid or adding setpgid.
+Keep the packaged Terminal and live demos separate.
+
+## CommandShell lifetime
+
+On 2026-12-21 the [mounted replays](AUX311.md#mount-the-q800-disk)
+passed on native Qt and both Chromium WASM builds. Control-C preserved
+the shell, marker and cwd. A second pipeline produced output. Exit
+closed the window and Command-N opened a working shell in the same app.
+These are emulation results. The Q800 reference was a private snapshot.
 
 * Shell 173 exited with status 0. The kernel posted SIGCLD (18) to
   CommandShell 171. Its mask went from 0 to 0x20000 in the handler at
@@ -100,10 +108,11 @@ change against this behaviour. Keep the packaged Terminal separate.
   establishes both paths. It doesn't isolate which event is sufficient.
 * Mounted native Executor at the local checkpoint 527c434f6 saw shell 2
   exit with status 0. CommandShell kept selecting and reading fd 6
-  without calling wait. The existing PtyLineEditingAndHangup test
-  expects EOF. A scratch copy expecting D0 = 5 failed twice with zero.
-  Check carry and errno after draining queued bytes, preserve the
-  existing data assertions and replay exit before adding signal machinery.
+  without calling wait. Changing EOF to EIO alone left it polling.
+  Delivering SIGCLD and returning through sigcleanup reached wait.
+  CloseWindow unlinks the guest WindowRecord and disposes the ROMlib
+  copy. TMDispose releases the terminal. MenuKey and HiliteMenu use
+  ROMlib on the Mac owner for Command-N.
 * In the next window, `cat | cat` ran in shell 174's foreground group.
   C1 termio flags were 0506/0005/00bd/003b, with ISIG, ICANON, ECHO
   and VINTR 03. Control-C posted SIGINT to 174 and both cats. On a
@@ -114,15 +123,15 @@ change against this behaviour. Keep the packaged Terminal separate.
   retried wait. Shell 174 reaped 183 and PID 1 reaped the reparented
   184, both with raw status 2. The original run printed `174 kept`
   and `/tmp` before and after. `echo again | cat` printed `again`.
-* Mounted native Qt printed `2 kept`, `/tmp` and the input line twice.
-  The translated key message 0803 reached TMKey and the master write.
-  Both cats stayed in read and the shell stayed in wait. Pty::send
-  echoes the control byte and TMStream rejects it (A08B at 1002798e,
-  status 139). This used aux-key without a physical modifier. Repeat
-  the survival checks below after implementing foreground delivery.
+* Originally, Executor echoed VINTR into TMStream and stopped at
+  A08B (1002798e). It now signals the foreground group. Qt recorded
+  shell 2 reaping 3 and the runtime collecting orphan 4 with status 2.
+  In a separate 18-interrupt run, all 36 cats were accounted for and
+  shell 2 still printed `2 kept`, `/tmp` and the next pipeline result.
+  The packaged Terminal retains its independent restart behaviour.
 
 Private evidence under `build/pty-lifetime/` includes `exit2.log`,
-`qint.log`, `q5.log`, `native-exit.log`, `native-int.log` and `probe.log`.
+`qint.log`, `q5.log`, `native-exit.log`, `native-int.log`, `eio.log`, `reopen.log` and `stress.log`.
 The isolated VM was stopped. Use a fresh disposable mount per native
 run. Type a line after starting the pipeline, interrupt, then check
 the shell state and a second pipeline. Use aux-stop only for cleanup.
@@ -147,25 +156,24 @@ and disk data out of the web root and Git.
 
 * [runtime.cpp](../../executor/core/aux68k/runtime.cpp) owns the PTY,
   process table, parked syscalls and scheduler. Start with `Pty::send`,
-  `Process::terminate`, wait (#7), signal (#48), select (#82), the
-  disposition and mask calls (#129–131), and `Runtime::run`.
-* [Machine::exitToShell](../../executor/core/aux68k/machine.cpp) has a
-  measured SIGTERM frame for a handler that never returns. General
-  delivery, masked pending signals and restoring context remain open.
-  Keep Toolbox switches on the Mac owner. Mounted WASM uses local
-  slices. Native can hand UNIX work to the worker.
-* Capture the first observed mismatch in a small
-  [guest regression](../../executor/tests/aux68k.cpp). Then repeat the
-  [frontend checks](AUX311.md#verification) on native and both WASM builds.
-  The previous targeted baseline was 96 native, 94 threaded WASM and
-  91 single-thread WASM passes. Both browser mount/reload tests passed
-  separately. The old 1 MiB regular-file limit is gone.
+  `Runtime::State::terminate`, wait (#7), signal (#48), select (#82),
+  the disposition and mask calls (#129–131), setsid (#146), sigcleanup
+  (#150) and `Runtime::run`.
+* [Machine::deliverSignal](../../executor/core/aux68k/machine.cpp) saves
+  the ordinary integer context. Toolbox switches stay on the Mac owner.
+  Mounted WASM uses local slices. Native can hand UNIX work to the worker.
+* [Guest tests](../../executor/tests/aux68k.cpp) cover drained-master
+  carry and EIO, child notification during read, masked PTY interrupts,
+  coalescing and signal return. The targeted selection below passed 93
+  native, 88 threaded WASM and 85 single-thread WASM checks. The first
+  native run and a separate redirection replay hit the known Finder
+  fault at 00004d76. Both passed on retry. All four Qt coverage runs and
+  both Chromium hybrid suites passed on the final runs.
 
 See [kernel gaps and acceptance tests](AUX-Roadmap.md#kernel-work-remaining)
-and [all 103 missing syscall slots](AUX-Roadmap.md#missing-syscall-slots).
-Choose the next implementation from the trace. The two missing calls
-in the Commando sample, getdomainname and _gettimeofday, are separate
-from the unverified CommandShell exit path.
+and [all 101 missing syscall slots](AUX-Roadmap.md#missing-syscall-slots).
+The two missing calls in the Commando sample are getdomainname and
+_gettimeofday.
 
 ## Other open work
 

@@ -5,7 +5,7 @@ Open **Libraries → A/UX API coverage** in MacDecode or open the generated
 the gaps in the successful Q800 workload in order of first use. Select a
 row for its sources, aliases, Qt hits, Q800 PC, matching CFM-68K exports
 and limitations. Filter by family, search a wrapper name, or export the
-filtered list as CSV. **Generated Pascal** lists 153 adapters. Qt reached 85 in cmdo and 111 across both programs. **New in grep**
+filtered list as CSV. **Generated Pascal** lists 156 adapters. Qt reached 85 in cmdo and 111 across both programs. **New in grep**
 shows the 13 entries added by grep with stdin and selected files.
 **New in redirection** shows 15 additional Q800 entries.
 
@@ -17,7 +17,7 @@ Open a row for per-program call counts. The CSV includes the same counts.
 
 | Program | Routed / observed | Stopped at | Continued after calling |
 |---|---:|---|---|
-| CommandShell | 125 / 129 | — | setregid, setreuid, getdomainname, setsid |
+| CommandShell | 126 / 129 | — | setregid, setreuid, getdomainname |
 | cmdo | 169 / 171 | — | getdomainname, _gettimeofday |
 | sh | 19 / 19 | — | — |
 | ls | 12 / 12 | — | — |
@@ -309,15 +309,15 @@ Filtering also updates the URL. CSV export applies to the visible APIs.
 
 | Family | Routed / inventory | Routed / Q800 union |
 |---|---:|---:|
-| Toolbox trap words | 225 / 860 | 138 / 138 |
+| Toolbox trap words | 227 / 860 | 138 / 138 |
 | AUXDispatch | 4 / 61 | 4 / 4 |
 | OSDispatch | 2 / 80 | 2 / 2 |
 | HFSDispatch sync | 2 / 47 | 2 / 2 |
 | HFSDispatch async | 0 / 42 | — |
-| UNIX syscall slots | 45 / 148 | 18 / 20 |
+| UNIX syscall slots | 47 / 148 | 18 / 20 |
 | uinter0 | 6 / 67 | 5 / 5 |
 | Other ioctl requests | 10 / 10 | 1 / 1 |
-| **Total** | **294 / 1,315 (22.4%)** | **170 / 172 (98.8%)** |
+| **Total** | **298 / 1,315 (22.7%)** | **170 / 172 (98.8%)** |
 
 On the individual Q800 workloads, Qt reached 142/144 entries with
 routes for ls -a and 149/151 for grep et. Redirection added 15 entries.
@@ -338,7 +338,10 @@ All completed despite these gaps. Qt also recorded
 fork, wait, utssys and sigblock outside the Q800 census.
 The observer filters by address space and code address, so syscall
 counts across exec and child processes are not directly comparable.
-The CommandShell replay now launches an interactive shell and returns to Finder via aux-stop.
+The four coverage runs use aux-stop after the CommandShell prompt and echo.
+The separate [mounted replays](AUX311.md#mount-the-q800-disk) reach
+sigcleanup, CloseWindow, TMDispose, MenuKey and HiliteMenu on exit
+and reopening. They are outside these startup counts.
 
 These are counts of unique dispatch points. WaitNextEvent handles
 mouse and keyboard events. It does not handle mouse regions. The empty startup

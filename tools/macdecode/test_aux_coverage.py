@@ -131,7 +131,7 @@ aline 100278ea a08b D0=10026ad8
             self.assertIn(k, routes)
         self.assertTrue(routes['A97D'].startswith('pascal.inc:'))
         self.assertTrue(routes['A23C'].startswith('bridge.cpp:'))
-        for op in ('A9BF', 'A94D', 'A951', 'A952', 'A933', 'A84F', 'A900', 'A902', 'A88D',
+        for op in ('A92D', 'A938', 'A93E', 'A9BF', 'A94D', 'A951', 'A952', 'A933', 'A84F', 'A900', 'A902', 'A88D',
                    'A915', 'A916', 'A924', 'A922', 'A923', 'A978', 'A860', 'A80B', 'A935', 'A936'):
             self.assertTrue(routes[op].startswith('pascal.inc:'))
         for op in ('A8A7', 'A8A8', 'A8A9', 'A87E', 'A88B', 'A88C', 'A886', 'A887', 'A88A', 'A851', 'A9B9'):

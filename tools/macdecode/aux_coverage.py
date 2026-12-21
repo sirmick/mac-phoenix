@@ -126,7 +126,7 @@ def trace_calls(text, outer_only=False):
 # Identified by the local CommandShell COFF symbols at each trap stub.
 CTB = {
     '0401': 'InitCTBUtilities', '0501': 'InitCRM', '0301': 'InitTM',
-    '031F': 'TMGetProcID', '0302': 'TMNew', '031C': 'TMSetConfig',
+    '031F': 'TMGetProcID', '0302': 'TMNew', '0303': 'TMDispose', '031C': 'TMSetConfig',
     '0314': 'TMValidate', '031B': 'TMGetConfig', '032B': 'TMGetTermEnvirons',
     '030E': 'TMResize', '030A': 'TMStream', '0304': 'TMKey',
     '0305': 'TMUpdate', '0307': 'TMActivate', '0313': 'TMIdle',
@@ -222,7 +222,7 @@ def routes():
     """Only recognized cases. Do not infer coverage from constants in guest data."""
     root = CORE / 'aux68k'
     result = {}
-    for file in ('machine.cpp', 'pascal.inc', 'register.inc', 'guest_register.inc', 'graphics.cpp', 'bridge.cpp', 'resources.cpp', 'runtime.cpp'):
+    for file in ('pascal.inc', 'machine.cpp', 'register.inc', 'guest_register.inc', 'graphics.cpp', 'bridge.cpp', 'resources.cpp', 'runtime.cpp'):
         dispatcher = None
         for num, line in enumerate((root / file).read_text().splitlines(), 1):
             line = line.partition('//')[0]
@@ -427,9 +427,9 @@ NOTES = {
     'A9BA': 'STR 1003 supplies the Pascal tool name CommandShell VT102. DetachResource follows.',
     'A937': 'Draws the active Mac bar in the foreground only.',
     'A93C': 'Restores only the unmodified empty bar saved at startup.',
-    'A9F4': 'Enters a non-returning guest SIGTERM handler. No general signal return.',
+    'A9F4': 'ExitToShell enters the measured non-returning guest SIGTERM handler.',
     'AA08': 'Only private NewPixPat allocations.',
-    'A93E': 'Guest replacement only. Chaining to the original is missing.',
+    'A93E': 'CommandShell uses ROMlib for Command-N. Chaining a guest patch remains unverified.',
     'A93B': 'Empty startup menu only.',
     'A86F': 'Private port snapshot with two rectangular region handles.',
     'A9D2': 'Live dialog text objects and an initial private port snapshot.',
@@ -443,6 +443,8 @@ NOTES = {
     'ABF9/46': 'Starts the private application and queues one suspend event.',
     'A997': 'Read-only AppleSingle and AppleDouble v1.',
     'A9F0': 'Short, uncompressed CODE jump tables only.',
+    'SYS/146': 'Starts a new process group for the first PTY slave open. No general session management.',
+    'SYS/150': 'Ordinary signal stack with integer context. No alternate stack or FP state restoration.',
     'SYS/88': 'CommandShell reaches this unsupported call.',
     'SYS/100': 'Unsupported during startup. The program continues.',
     'SYS/136': 'Unsupported after installing MenuKey. The program continues.',
