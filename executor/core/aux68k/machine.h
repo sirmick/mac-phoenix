@@ -2,6 +2,7 @@
 #include "cpu_core.h"
 #include "runtime.h"
 #include "ufs.h"
+#include <ctime>
 #include <map>
 #include <memory>
 #include <set>
@@ -22,11 +23,12 @@ struct RegularFile
     std::shared_ptr<size_t> used;
     Ufs *disk;
     Ufs::Node original;
-    uint32_t size;
+    uint32_t size, mtime;
     Blocks blocks;
 
     RegularFile(std::shared_ptr<size_t> used, Ufs *disk, Ufs::Node node)
-        : used(used), disk(disk), original(node), size(node.size) {}
+        : used(used), disk(disk), original(node), size(node.size),
+          mtime(node.number ? node.mtime : std::time(nullptr)) {}
     RegularFile(const RegularFile &) = delete;
     ~RegularFile() { *used -= blocks.size(); }
     void truncate();

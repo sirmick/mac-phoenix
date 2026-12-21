@@ -76,7 +76,7 @@ Ufs::Node Ufs::inode(uint32_t number, char *out)
         case 8: kind = regular; break;
         case 10: kind = link; break;
     }
-    return {kind, number, be32(out + 12), mode};
+    return {kind, number, be32(out + 12), mode, be32(out + 24)};
 }
 
 bool Ufs::read(Node node, uint32_t pos, char *out, size_t count)

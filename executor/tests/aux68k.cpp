@@ -72,6 +72,7 @@ std::string ufsFixture()
         unsigned at = base + 24 * 1024 + n * 128, block = 264 + n;
         put(image, at, mode, 2);
         put(image, at + 12, data.size());
+        put(image, at + 24, 0x12345678); // UFS1 modification time
         put(image, at + 40, block);
         image.replace(base + block * 1024, data.size(), data);
     };
@@ -113,7 +114,25 @@ TEST(Aux68k, UfsOverlay)
         run(r, "/alias", 42);
         ASSERT_EQ("", r.sync());
         EXPECT_FALSE(fs::exists(changes));
+        // stat("/old") and fstat(open("/old")) must expose the same
+        // st_mtime, first from UFS and then from the replacement file.
+        ASSERT_TRUE(r.put("/times", program({
+            0x21fc, 0x2f6f, 0x6c64, 0x2000, // "/old"
+            0x307c, 0x2000, 0x223c, 0, 0x2100, 0x707d, 0x4e4f, // stat
+            0x307c, 0x2000, 0x7200, 0x7005, 0x4e4f, // open
+            0x2040, 0x223c, 0, 0x2200, 0x707c, 0x4e4f, // fstat
+            0x2038, 0x211a, 0xb0b8, 0x221a, 0x6702, 0x4afc, // compare
+            0x307c, 1, 0x223c, 0, 0x211a, 0x327c, 4, 0x7004, 0x4e4f, // write mtime
+            0x91c8, 0x7001, 0x4e4f
+        })));
+        run(r, "/times", 0);
+        EXPECT_EQ("\x12\x34\x56\x78", r.output());
         ASSERT_TRUE(r.put("/old", program({0x4878, 7, 0x42a7, 0x7001, 0x4e40})));
+        run(r, "/times", 0);
+        auto mtime = r.output();
+        ASSERT_EQ(4u, mtime.size());
+        EXPECT_NE(std::string(4, 0), mtime);
+        EXPECT_NE("\x12\x34\x56\x78", mtime);
         run(r, "/alias", 7);
         EXPECT_FALSE(r.sync().empty());
         ASSERT_TRUE(fs::create_directory(dir / "save"));

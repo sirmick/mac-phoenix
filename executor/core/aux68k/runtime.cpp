@@ -133,7 +133,7 @@ struct File
     Kind kind;
     int flags = 0;
     size_t offset = 0;
-    unsigned mode = 0, diskSize = 0;
+    unsigned mode = 0, diskSize = 0, diskMtime = 0;
     unsigned ino = 0;
     std::shared_ptr<std::string> data;
     std::shared_ptr<RegularFile> file;
@@ -477,6 +477,8 @@ struct Runtime::State : FileTree
         unsigned size = fd->file ? fd->file->size : fd->data ? fd->data->size() : fd->diskSize;
         mem.write32(addr + 14, size);
         mem.write32(addr + 22, fd->ino);
+        // A/UX make treats st_mtime == 0 as a missing prerequisite.
+        mem.write32(addr + 26, fd->file ? fd->file->mtime : fd->diskMtime);
         mem.write32(addr + 42, 4096);
         mem.write32(addr + 46, (size + 511) / 512);
         return 0;
@@ -857,6 +859,7 @@ struct Runtime::State : FileTree
                     object = std::make_shared<File>(regular);
                     object->mode = node.mode;
                     object->diskSize = node.size;
+                    object->diskMtime = node.mtime;
                     object->ino = ino(path);
                     return done(stat(m, b, object, nr >= 162));
                 }

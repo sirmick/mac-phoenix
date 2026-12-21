@@ -20,6 +20,7 @@ class Ufs
         Kind kind = missing;
         uint32_t number = 0, size = 0;
         uint16_t mode = 0;
+        uint32_t mtime = 0;
     };
     using Directory = std::map<std::string, uint32_t>;
 
