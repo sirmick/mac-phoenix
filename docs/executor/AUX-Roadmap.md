@@ -8,6 +8,8 @@ Handoff, 2026-12-21. See [the latest handover](AUX-Handover.md),
 
 [CommandShell child exit and interrupts](AUX-Handover.md#commandshell-lifetime) passed on Qt and both WASM builds.
 The [Finder 00004d76 regression](AUX-Hybrid.md#qt-launch-stress) now passes.
+[Native cc and make](AUX311.md#build-a-c-program-in-commandshell)
+compile, link and run a two-file project. Use `make -a` after remount.
 Scrollbar tracking with content remains a separate UI follow-up.
 All 562 [catalogue titles](AUX-Coverage.md#commando-startup-sweep) drew
 in Qt. Sort and xterm secondary edits passed Continue and Cancel on Qt
@@ -267,7 +269,7 @@ both Qt and WASM as these paths become reachable.
 |---|---|
 | ExitToShell | The measured SIGTERM handler never returns. Check ignored and default dispositions separately from SIGINT and SIGCLD. |
 | Console and job control | /dev/console writes to the session output. Console reads remain unsupported. Terminal Control-C currently replaces the shell. CommandShell passed the foreground pipeline and exit replay. Compare background jobs next. |
-| Process and file semantics | See [runtime limits](AUX311.md#implementation). Test pipe backpressure, children surviving parent exit, descriptor sharing, metadata, permissions and IPC as real programs need them. GCC has run only in QEMU. Use a compile, link and run on Executor to expose the next gaps. |
+| Process and file semantics | See [runtime limits](AUX311.md#implementation). Test pipe backpressure, children surviving parent exit, descriptor sharing, metadata, permissions and IPC as real programs need them. The mounted cc and make replays passed. AUXTREE2 omits file times, so a saved edit can be missed after remount. Use `make -a` to force the rebuild. GCC has run only in QEMU. |
 | Media and persistence | P1/P2 still need pinned original media, a clean 3.1.1 install and comparison with the fixed-layout UFS reader. At F1, verify links, resource companions, case and permissions survive remount. Closing Terminal currently loses UNIX changes. |
 | X11 | Before claiming MacX works, resolve [Communications Toolbox discovery](../cpu/AUX311.md) separately from UNIX sockets. Verify a listener, xdpyinfo and an original X client. |
 

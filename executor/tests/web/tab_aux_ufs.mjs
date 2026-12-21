@@ -51,7 +51,12 @@ try {
                 assert.equal(r.status, -1, r.error);
             };
             const type = async (text, expected) => {
-                const keys = { ' ': 'Space', '$': 'Shift+Digit4', '|': 'Shift+Backslash' };
+                const keys = {
+                    ' ': 'Space', '$': 'Shift+Digit4', '|': 'Shift+Backslash', '>': 'Shift+Period',
+                    '(': 'Shift+Digit9', ')': 'Shift+Digit0', '{': 'Shift+BracketLeft',
+                    '}': 'Shift+BracketRight', '"': 'Shift+Quote', '?': 'Shift+Slash',
+                    ':': 'Shift+Semicolon', '&': 'Shift+Digit7', '#': 'Shift+Digit3', '<': 'Shift+Comma',
+                };
                 for (const ch of text)
                     await page.keyboard.press(keys[ch] ?? ch, { delay: 65 });
                 await page.keyboard.press('Enter');
@@ -76,6 +81,29 @@ try {
             await page.keyboard.press('Meta+n', { delay: 100 });
             for (let i = 0; i < 24; ++i) await poll();
             await type('echo reopened', 'reopened');
+            await type('cd /tmp');
+            await type("echo 'int main() { return 42; }' > hello.c");
+            await type('cc hello.c -o hello && ./hello; echo cc=$?', 'cc=42');
+            for (const word of ['first', 'second']) {
+                await type("echo '#include <stdio.h>' > hello.c");
+                await type(`echo 'int main(){puts("${word}");return 0;}' >> hello.c`);
+                await type('cc hello.c -o hello && ./hello', word);
+            }
+            await type("echo 'int main(){return value();}' > main.c");
+            await type("echo 'int value(){return 42;}' > value.c");
+            await type("echo 'sum: main.o value.o; cc main.o value.o -o sum' > makefile");
+            await type('make && ./sum; echo sum=$?', 'sum=42');
+            await type('make', "Make: `sum' is up to date.");
+            // A/UX stat reports whole seconds. Cross a tick before the edit.
+            await page.waitForTimeout(1100);
+            await type("echo 'int value(){return 43;}' > value.c");
+            const rebuild = 'make && ./sum; echo edited=$?';
+            await type(rebuild, 'edited=43');
+            const lines = await request(page, 'drawn');
+            const last = lines.lastIndexOf('# ' + rebuild);
+            assert(last >= 0, JSON.stringify(lines.slice(-12)));
+            const compiled = lines.slice(last).map(s => s.trim()).filter(s => s.startsWith('cc '));
+            assert.deepEqual(compiled, ['cc -O -c value.c', 'cc main.o value.o -o sum']);
             assert.equal(await request(page, 'app'), 'CommandShell');
         }
         assert.equal(await request(page, 'aux-reset'), true);

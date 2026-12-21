@@ -92,6 +92,29 @@ threaded WASM and 100 single-thread WASM checks. Chromium passed
 Finder disk opening, ordinary guest launches, mounted CommandShell
 and the Commando suite on both builds.
 
+## Native C toolchain
+
+[Build and replay](AUX311.md#build-a-c-program-in-commandshell).
+Apple's /bin/cc, /lib/cpp, /lib/ccom, /bin/as and /bin/ld ran on
+Executor before changing the runtime. On the Q800, make also invoked
+/lib/optim for its default `cc -O -c` rule. A mounted native replay
+originally stopped at “Don't know how to make main.c”. Stat succeeded
+but st_mtime was zero. Returning the UFS1 inode time and updating it on
+creation, truncation and write in the live session fixed that workload.
+No new syscall routes or overlay version.
+
+The Q800 snapshot, Qt and both Chromium builds returned 42 and ran the
+edited program. In Chromium the second make skipped both objects. A
+later value.c edit rebuilt only value.o and relinked, returning 43.
+The native shell also diagnosed a syntax error and accepted a corrected
+source. Private reference traces are `build/aux-cc/cc.qlog`,
+`make2.qlog` and `edit.qlog`. The isolated Q800 was stopped.
+
+**Run `make -a` after remount.** AUXTREE2 loses timestamp ordering.
+The stale result and forced rebuild are in `build/aux-cc/stage6.log`.
+The original utilities also attempted chmod (#15), alarm (#27) and
+times (#43). They completed these builds without those calls.
+
 ## Next session
 
 For further job control work, start with a background reader and a
