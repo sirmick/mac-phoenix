@@ -100,16 +100,54 @@ try {
 
         await dialog('Enter');
         let shell = await request(page, 'aux-exec', '/mac/bin/CommandShell');
-        for (let i = 0; shell.status === -1 && i < 32; ++i)
+        assert.equal(shell.status, -1, shell.error);
+        assert(await until(async () => {
             shell = await request(page, 'aux-poll');
-        assert.equal(shell.status, 139);
-        assert(shell.error.startsWith('unsupported Toolbox trap a08b at 1002825a'), shell.error);
+            assert.equal(shell.status, -1, shell.error);
+            return (await request(page, 'drawn')).includes('# ');
+        }, 15000, 50), 'no guest shell prompt');
+        assert.equal(await request(page, 'app'), 'CommandShell');
+        await screen.focus();
+        async function typeCommand(text, expected) {
+            for (const ch of text)
+                await page.keyboard.press(ch === ' ' ? 'Space' : ch === '>' ? 'Shift+Period' : ch, { delay: 65 });
+            await page.keyboard.press('Enter');
+            assert(await drawn(expected), 'missing PTY output from ' + text + ' ' + JSON.stringify((await request(page, 'drawn')).slice(-6)));
+        }
+        await typeCommand('echo hello >/tmp/lines', '# echo hello >/tmp/lines');
+        await typeCommand('cat /tmp/lines', 'hello');
+        await typeCommand('ls /tmp', 'lines');
+        if (process.env.SHOTS)
+            await screen.screenshot({ path: path.join(process.env.SHOTS, 'commandshell.png') });
+        assert.equal(await request(page, 'aux-stop'), true);
+        assert.equal(await request(page, 'app'), 'Finder');
+        // The CommandShell child and subsequent jobs share the session tree.
+        const saved = await request(page, 'aux-shell', 'cat /tmp/lines');
+        assert.equal(saved.status, 0, saved.error);
+        assert.equal(saved.output, 'hello\n');
         const command = await page.evaluate(() =>
             ['Meta', 'Control', 'Alt'].find(key => macKeycodeForEvent({ code: key + 'Left' }) === 0x37));
         assert(command);
         await dialog(command + '+Period');
         await dialog('Enter', '-a');
         await dialog('Cancel');
+        // A held control must leave the request loop available. A synchronous
+        // TrackControl here would wait forever for the mouse-up below.
+        await startDialog('ls');
+        await page.mouse.move(...point(490, 327));
+        await page.mouse.down();
+        let timeout;
+        try {
+            await page.waitForTimeout(150);
+            const deadline = new Promise((_, reject) => {
+                timeout = setTimeout(() => reject(new Error('Stop blocked by held mouse')), 3000);
+            });
+            assert.equal(await Promise.race([request(page, 'aux-stop'), deadline]), true);
+            assert.equal(await request(page, 'app'), 'Finder');
+        } finally {
+            clearTimeout(timeout);
+            await page.mouse.up();
+        }
         if (grep) {
             for (const pattern of ['et', 'zz']) {
                 await startDialog('grep');
@@ -181,8 +219,106 @@ try {
             assert.equal(await request(page, 'aux-load', '/etc/' + file + ' /tmp/prog'), true);
         }
         await dialog('Run', '-l');
+        // Commando's CDEF 257 tracks a drag. Exercise real mouse events,
+        // including dismissal outside the menu and a cancelled filename.
+        async function drag(x, y, releaseX, releaseY) {
+            await page.mouse.move(...point(x, y));
+            await page.mouse.down();
+            await page.waitForTimeout(200);
+            await page.mouse.move(...point(releaseX, releaseY));
+            await page.waitForTimeout(100);
+            await page.mouse.up();
+            await page.waitForTimeout(200);
+        }
+        async function redirect() {
+            await startDialog('ls');
+            await page.waitForTimeout(250);
+            await click(495, 254);
+            await page.waitForTimeout(350);
+            assert(await drawn('Continue'));
+        }
+        async function newFile(x, y, name) {
+            await drag(x, y, x, y + 16);
+            assert(await drawn('Redirect to:'));
+            await page.keyboard.type(name, { delay: 80 });
+            await page.keyboard.press('Enter');
+            assert(await drawn('/' + name));
+        }
+        async function runRedirect(preview) {
+            assert(await drawn(preview), preview);
+            await click(503, 263);
+            await page.waitForTimeout(300);
+            await page.keyboard.press('Enter');
+            assert.deepEqual(await finish('redirect'), { status: 0, output: preview + '\n', error: '' });
+        }
+        async function contents(file, expected) {
+            assert.deepEqual(await request(page, 'aux-shell', 'cat ' + file),
+                             { status: 0, output: expected, error: '' });
+        }
+
+        await redirect();
+        await drag(150, 145, 40, 280);
+        await drag(150, 145, 150, 161);
+        assert(await drawn('Redirect to:'));
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(300);
+        await newFile(150, 145, 'h4out');
+        await newFile(370, 145, 'h4err');
+        await runRedirect('ls >/h4out 2>/h4err');
+        const listing = 'bin\ndev\netc\nh4err\nh4out\nmac\nshlib\ntmp\n';
+        await contents('/h4out', listing);
+        await contents('/h4err', '');
+
+        // Existing File, append, and Same as Stdout. Use a subdirectory.
+        assert.equal((await request(page, 'aux-shell', 'echo seed >/tmp/example')).status, 0);
+        await redirect();
+        await drag(150, 145, 150, 177);
+        assert(await drawn('Open'));
+        await page.keyboard.type('tmp', { delay: 80 });
+        await page.keyboard.press('Enter');
+        assert(await drawn('/tmp/'));
+        await page.keyboard.type('example', { delay: 80 });
+        await page.keyboard.press('Enter');
+        assert(await drawn('/tmp/example'));
+        await click(191, 128);
+        await drag(370, 145, 370, 193);
+        // Commando includes a trailing space after the fd duplication.
+        await runRedirect('ls >>/tmp/example 2>&1 ');
+        await contents('/tmp/example', 'seed\n' + listing);
+
+        if (grep) {
+            // Produce a real diagnostic and check that only fd 2 moved.
+            await startDialog('grep');
+            await request(page, 'aux-eof');
+            await page.keyboard.type('[');
+            assert(await drawn("grep '['"));
+            await newFile(250, 226, 'errors');
+            assert(await drawn("grep '[' 2>/errors"));
+            await page.keyboard.press('Enter');
+            assert.deepEqual(await finish('stderr'), { status: 2, output: "grep '[' 2>/errors\n", error: '' });
+            await contents('/errors', 'grep: RE error 49: [ ] imbalance.\n');
+        }
+
+        // Popups must allow Stop before mouse-up, including teardown of
+        // an inserted hierarchical menu and its saved screen bits.
+        await redirect();
+        await page.mouse.move(...point(150, 145));
+        await page.mouse.down();
+        try {
+            await page.waitForTimeout(300);
+            assert.equal(await request(page, 'aux-stop'), true);
+            assert.equal(await request(page, 'app'), 'Finder');
+        } finally {
+            await page.mouse.up();
+        }
+        await redirect();
+        await drag(150, 145, 150, 193);
+        await runRedirect('ls >/dev/null');
+        await contents('/dev/null', '');
+        assert.deepEqual(await request(page, 'aux-shell', 'echo console >/dev/console'),
+                         { status: 0, output: 'console\n', error: '' });
         assert(await until(() => request(page, 'windows').then(ws => ws.some(w => w.title === 'Desktop')), 15000));
-        console.log('PASS Commando default, checkbox, radio, Run and both cancellation paths');
+        console.log('PASS Commando controls, file selection, redirection and cancellation');
     }
     if (probe)
         assert.deepEqual(await request(page, 'aux-exec', '/bin/probe'),

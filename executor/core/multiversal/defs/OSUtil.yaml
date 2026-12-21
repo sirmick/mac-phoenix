@@ -448,6 +448,7 @@
 
 - function:
     name: HandToHand
+    aux: guest
     return: OSErr
     args:
       - name: h
@@ -462,6 +463,7 @@
 
 - function:
     name: PtrToHand
+    aux: guest
     return: OSErr
     args:
       - name: p
@@ -482,6 +484,7 @@
 
 - function:
     name: PtrToXHand
+    aux: guest
     return: OSErr
     args:
       - name: p
@@ -502,6 +505,7 @@
 
 - function:
     name: HandAndHand
+    aux: guest
     return: OSErr
     args:
       - name: h1
@@ -519,6 +523,7 @@
 
 - function:
     name: PtrAndHand
+    aux: guest
     return: OSErr
     args:
       - name: p
@@ -625,10 +630,12 @@
 
 - function:
     name: ReadDateTime
+    aux: direct
     return: OSErr
     args:
       - name: secs
         type: ULONGINT*
+        direction: out
         register: A0
     executor: true
     trap: 0xA039
@@ -638,6 +645,7 @@
 
 - function:
     name: SetDateTime
+    aux: direct
     return: OSErr
     args:
       - name: mactime
@@ -651,9 +659,11 @@
 
 - function:
     name: DateToSeconds
+    aux: direct
     args:
       - name: d
         type: DateTimeRec*
+        direction: in
         register: A0
       - name: s
         type: ULONGINT*
@@ -666,12 +676,14 @@
 
 - function:
     name: SecondsToDate
+    aux: direct
     args:
       - name: mactime
         type: ULONGINT
         register: D0
       - name: d
         type: DateTimeRec*
+        direction: out
         register: A0
     executor: true
     trap: 0xA9C6
@@ -880,6 +892,8 @@
 
 - function:
     name: Delay
+    aux: custom
+    aux-retry: true
     args:
       - name: n
         type: LONGINT
@@ -894,6 +908,7 @@
 
 - function:
     name: SysBeep
+    aux: direct
     args:
       - name: i
         type: INTEGER
@@ -952,6 +967,7 @@
 
 - function:
     name: SwapMMUMode
+    aux: direct
     args:
       - name: bp
         type: Byte*
@@ -964,6 +980,7 @@
 - only-for: executor
   function:
     name: StripAddress
+    aux: direct
     return: uint32_t
     args:
       - name: l

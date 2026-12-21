@@ -1374,6 +1374,7 @@
 
 - function:
     name: SetCursor
+    aux: custom
     args:
       - name: cp
         type: Cursor*
@@ -1405,6 +1406,8 @@
 
 - function:
     name: ObscureCursor
+    aux: direct
+    aux-front: true
     trap: 0xA856
     executor: C_
 
@@ -1434,6 +1437,7 @@
 
 - function:
     name: SetPort
+    aux: custom
     args:
       - name: p
         type: GrafPtr
@@ -1474,6 +1478,7 @@
 
 - function:
     name: GetPort
+    aux: custom
     args:
       - name: pp
         type: GrafPtr*
@@ -1528,6 +1533,7 @@
 
 - function:
     name: SetOrigin
+    aux: custom
     args:
       - name: h
         type: INTEGER
@@ -1540,9 +1546,11 @@
 
 - function:
     name: SetClip
+    aux: direct
     args:
       - name: r
         type: RgnHandle
+        aux-sync: none
     trap: 0xA879
     executor: C_
 
@@ -1550,9 +1558,11 @@
 
 - function:
     name: GetClip
+    aux: direct
     args:
       - name: r
         type: RgnHandle
+        aux-sync: region
     trap: 0xA87A
     executor: C_
 
@@ -1560,9 +1570,11 @@
 
 - function:
     name: ClipRect
+    aux: direct
     args:
       - name: r
         type: Rect*
+        direction: in
     trap: 0xA87B
     executor: C_
 
@@ -1736,9 +1748,11 @@
 
 - function:
     name: MapPt
+    aux: direct
     args:
       - name: pt
         type: Point*
+        direction: inout
       - name: srcr
         type: const Rect*
       - name: dstr
@@ -1750,9 +1764,11 @@
 
 - function:
     name: MapRect
+    aux: direct
     args:
       - name: r
         type: Rect*
+        direction: inout
       - name: srcr
         type: const Rect*
       - name: dstr
@@ -1806,9 +1822,11 @@
 
 - function:
     name: GetPen
+    aux: direct
     args:
       - name: ptp
         type: Point*
+        direction: out
     trap: 0xA89A
     executor: C_
 
@@ -1816,9 +1834,11 @@
 
 - function:
     name: GetPenState
+    aux: direct
     args:
       - name: ps
         type: PenState*
+        direction: out
     trap: 0xA898
     executor: C_
 
@@ -1826,9 +1846,11 @@
 
 - function:
     name: SetPenState
+    aux: direct
     args:
       - name: ps
         type: PenState*
+        direction: in
     trap: 0xA899
     executor: C_
 
@@ -1836,6 +1858,7 @@
 
 - function:
     name: PenSize
+    aux: direct
     args:
       - name: w
         type: INTEGER
@@ -1848,6 +1871,7 @@
 
 - function:
     name: PenMode
+    aux: direct
     args:
       - name: m
         type: INTEGER
@@ -1858,6 +1882,7 @@
 
 - function:
     name: PenPat
+    aux: direct
     args:
       - name: pp
         type: const Pattern*
@@ -1868,6 +1893,7 @@
 
 - function:
     name: PenNormal
+    aux: direct
     trap: 0xA89E
     executor: C_
 
@@ -1875,6 +1901,7 @@
 
 - function:
     name: MoveTo
+    aux: direct
     args:
       - name: h
         type: INTEGER
@@ -1899,6 +1926,7 @@
 
 - function:
     name: LineTo
+    aux: direct
     args:
       - name: h
         type: INTEGER
@@ -1977,11 +2005,13 @@
 
 - function:
     name: AddPt
+    aux: direct
     args:
       - name: src
         type: Point
       - name: dst
         type: Point*
+        direction: inout
     trap: 0xA87E
     executor: C_
 
@@ -1989,11 +2019,13 @@
 
 - function:
     name: SubPt
+    aux: direct
     args:
       - name: src
         type: Point
       - name: dst
         type: Point*
+        direction: inout
     trap: 0xA87F
     executor: C_
 
@@ -2001,9 +2033,11 @@
 
 - function:
     name: SetPt
+    aux: direct
     args:
       - name: pt
         type: Point*
+        direction: out
       - name: h
         type: INTEGER
       - name: v
@@ -2015,6 +2049,7 @@
 
 - function:
     name: EqualPt
+    aux: direct
     return: Boolean
     args:
       - name: p1
@@ -2028,9 +2063,11 @@
 
 - function:
     name: LocalToGlobal
+    aux: direct
     args:
       - name: pt
         type: Point*
+        direction: inout
     trap: 0xA870
     executor: C_
 
@@ -2038,9 +2075,11 @@
 
 - function:
     name: GlobalToLocal
+    aux: direct
     args:
       - name: pt
         type: Point*
+        direction: inout
     trap: 0xA871
     executor: C_
 
@@ -2087,9 +2126,11 @@
 
 - function:
     name: SetRect
+    aux: direct
     args:
       - name: r
         type: Rect*
+        direction: out
       - name: left
         type: INTEGER
       - name: top
@@ -2105,9 +2146,11 @@
 
 - function:
     name: OffsetRect
+    aux: direct
     args:
       - name: r
         type: Rect*
+        direction: inout
       - name: dh
         type: INTEGER
       - name: dv
@@ -2119,9 +2162,11 @@
 
 - function:
     name: InsetRect
+    aux: direct
     args:
       - name: r
         type: Rect*
+        direction: inout
       - name: dh
         type: INTEGER
       - name: dv
@@ -2133,6 +2178,7 @@
 
 - function:
     name: EmptyRect
+    aux: direct
     return: Boolean
     args:
       - name: r
@@ -2144,6 +2190,7 @@
 
 - function:
     name: SectRect
+    aux: direct
     return: Boolean
     args:
       - name: s1
@@ -2152,6 +2199,7 @@
         type: const Rect*
       - name: dest
         type: Rect*
+        direction: out
     trap: 0xA8AA
     executor: C_
 
@@ -2159,6 +2207,7 @@
 
 - function:
     name: UnionRect
+    aux: direct
     args:
       - name: s1
         type: const Rect*
@@ -2166,6 +2215,7 @@
         type: const Rect*
       - name: dest
         type: Rect*
+        direction: out
     trap: 0xA8AB
     executor: C_
 
@@ -2173,6 +2223,7 @@
 
 - function:
     name: PtInRect
+    aux: direct
     return: Boolean
     args:
       - name: p
@@ -2186,6 +2237,7 @@
 
 - function:
     name: Pt2Rect
+    aux: direct
     args:
       - name: p1
         type: Point
@@ -2193,6 +2245,7 @@
         type: Point
       - name: dest
         type: Rect*
+        direction: out
     trap: 0xA8AC
     executor: C_
 
@@ -2200,6 +2253,7 @@
 
 - function:
     name: PtToAngle
+    aux: direct
     args:
       - name: rp
         type: const Rect*
@@ -2207,6 +2261,7 @@
         type: Point
       - name: angle
         type: INTEGER*
+        direction: out
     trap: 0xA8C3
     executor: C_
 
@@ -2214,6 +2269,7 @@
 
 - function:
     name: EqualRect
+    aux: direct
     return: Boolean
     args:
       - name: r1
@@ -2227,6 +2283,7 @@
 
 - function:
     name: NewRgn
+    aux: custom
     return: RgnHandle
     trap: 0xA8D8
     executor: C_
@@ -2264,6 +2321,7 @@
 
 - function:
     name: DisposeRgn
+    aux: custom
     args:
       - name: rh
         type: RgnHandle
@@ -2302,9 +2360,11 @@
 
 - function:
     name: RectRgn
+    aux: direct
     args:
       - name: rh
         type: RgnHandle
+        aux-sync: region
       - name: rect
         type: const Rect*
     trap: 0xA8DF
@@ -2448,6 +2508,7 @@
 
 - function:
     name: FrameRect
+    aux: direct
     args:
       - name: r
         type: const Rect*
@@ -2458,6 +2519,7 @@
 
 - function:
     name: PaintRect
+    aux: direct
     args:
       - name: r
         type: const Rect*
@@ -2468,6 +2530,7 @@
 
 - function:
     name: EraseRect
+    aux: direct
     args:
       - name: r
         type: const Rect*
@@ -2552,6 +2615,7 @@
 
 - function:
     name: FrameRoundRect
+    aux: direct
     args:
       - name: r
         type: const Rect*
@@ -3005,6 +3069,7 @@
 
 - function:
     name: TextFont
+    aux: custom
     args:
       - name: f
         type: INTEGER
@@ -3015,6 +3080,7 @@
 
 - function:
     name: TextFace
+    aux: direct
     args:
       - name: thef
         type: INTEGER
@@ -3025,6 +3091,7 @@
 
 - function:
     name: TextMode
+    aux: custom
     args:
       - name: m
         type: INTEGER
@@ -3035,6 +3102,7 @@
 
 - function:
     name: TextSize
+    aux: custom
     args:
       - name: s
         type: INTEGER
@@ -3075,9 +3143,12 @@
 
 - function:
     name: DrawText
+    aux: direct
+    aux-port: drawing
     args:
       - name: tb
         type: Ptr
+        aux-buffer: [fb, bc]
       - name: fb
         type: INTEGER
       - name: bc
@@ -3089,6 +3160,8 @@
 
 - function:
     name: CharWidth
+    aux: direct
+    aux-port: metrics
     return: INTEGER
     args:
       - name: thec
@@ -3100,6 +3173,8 @@
 
 - function:
     name: StringWidth
+    aux: direct
+    aux-port: metrics
     return: INTEGER
     args:
       - name: s
@@ -3111,10 +3186,13 @@
 
 - function:
     name: TextWidth
+    aux: direct
+    aux-port: metrics
     return: INTEGER
     args:
       - name: tb
         type: Ptr
+        aux-buffer: [fb, bc]
       - name: fb
         type: INTEGER
       - name: bc
@@ -3126,9 +3204,12 @@
 
 - function:
     name: GetFontInfo
+    aux: direct
+    aux-port: metrics
     args:
       - name: ip
         type: FontInfo*
+        direction: out
     trap: 0xA88B
     executor: C_
 

@@ -65,6 +65,7 @@
 
 - function:
     name: FixATan2
+    aux: direct
     return: Fixed
     args:
       - name: x
@@ -89,6 +90,7 @@
 
 - function:
     name: FixRatio
+    aux: direct
     return: Fixed
     args:
       - name: n
@@ -102,6 +104,7 @@
 
 - function:
     name: FixMul
+    aux: direct
     return: Fixed
     args:
       - name: a
@@ -115,6 +118,7 @@
 
 - function:
     name: FixRound
+    aux: direct
     return: INTEGER
     args:
       - name: x
@@ -149,6 +153,7 @@
 
 - function:
     name: GetString
+    aux: custom
     return: StringHandle
     args:
       - name: i
@@ -259,6 +264,7 @@
 
 - function:
     name: BitAnd
+    aux: direct
     return: LONGINT
     args:
       - name: a
@@ -272,6 +278,7 @@
 
 - function:
     name: BitOr
+    aux: direct
     return: LONGINT
     args:
       - name: a
@@ -285,6 +292,7 @@
 
 - function:
     name: BitXor
+    aux: direct
     return: LONGINT
     args:
       - name: a
@@ -298,6 +306,7 @@
 
 - function:
     name: BitNot
+    aux: direct
     return: LONGINT
     args:
       - name: a
@@ -322,6 +331,7 @@
 
 - function:
     name: HiWord
+    aux: direct
     return: INTEGER
     args:
       - name: a
@@ -333,6 +343,7 @@
 
 - function:
     name: LoWord
+    aux: direct
     return: INTEGER
     args:
       - name: a
@@ -383,6 +394,7 @@
 
 - function:
     name: GetCursor
+    aux: custom
     return: CursHandle
     args:
       - name: id
@@ -405,6 +417,7 @@
 
 - function:
     name: DeltaPoint
+    aux: direct
     return: LONGINT
     args:
       - name: a
@@ -418,6 +431,7 @@
 
 - function:
     name: SlopeFromAngle
+    aux: direct
     return: Fixed
     args:
       - name: a
@@ -429,6 +443,7 @@
 
 - function:
     name: AngleFromSlope
+    aux: direct
     return: INTEGER
     args:
       - name: s
@@ -453,6 +468,7 @@
 
 - function:
     name: FixDiv
+    aux: direct
     return: Fixed
     args:
       - name: x
@@ -479,6 +495,7 @@
 
 - function:
     name: Long2Fix
+    aux: direct
     return: Fixed
     args:
       - name: x
@@ -490,6 +507,7 @@
 
 - function:
     name: Fix2Long
+    aux: direct
     return: LONGINT
     args:
       - name: x

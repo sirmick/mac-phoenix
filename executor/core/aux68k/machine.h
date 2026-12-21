@@ -1,27 +1,59 @@
 #pragma once
 #include "cpu_core.h"
 #include "runtime.h"
+#include "ufs.h"
 #include <map>
 #include <memory>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace aux68k
 {
 
-using Files = std::map<std::string, std::shared_ptr<std::string>>;
+// The inode and its private blocks are shared by independent opens. The
+// offset belongs to the open file description, shared only by dup/fork.
+struct RegularFile
+{
+    static constexpr uint32_t block = Ufs::block, limit = 0x7fffffff;
+    static constexpr size_t maxBlocks = (128 << 20) / block;
+    using Blocks = std::map<uint32_t, std::string>;
+    std::shared_ptr<size_t> used;
+    Ufs *disk;
+    Ufs::Node original;
+    uint32_t size;
+    Blocks blocks;
+
+    RegularFile(std::shared_ptr<size_t> used, Ufs *disk, Ufs::Node node)
+        : used(used), disk(disk), original(node), size(node.size) {}
+    RegularFile(const RegularFile &) = delete;
+    ~RegularFile() { *used -= blocks.size(); }
+    void truncate();
+    bool read(uint32_t pos, char *out, size_t count) const;
+    int write(uint32_t pos, const char *in, size_t count);
+};
+
+using Files = std::map<std::string, std::shared_ptr<RegularFile>>;
 
 // One session tree shared by getdirentries and the Toolbox picker.
 struct FileTree
 {
     Files fs;
-    bool isDir(const std::string &path) const
-    {
-        if (directories.count(path)) return true;
-        auto it = fs.lower_bound(path + "/");
-        return it != fs.end() && it->first.compare(0, path.size() + 1, path + "/") == 0;
-    }
+    std::shared_ptr<size_t> used = std::make_shared<size_t>(0);
+    mutable std::map<std::string, std::weak_ptr<RegularFile>> readers;
+    std::unique_ptr<Ufs> base;
+    std::set<std::string> removed;
+    std::string overlay;
+    bool dirty = false;
+
+    bool isDir(const std::string &path) const;
+    bool hasFile(const std::string &path) const;
+    Ufs::Node lower(const std::string &path) const;
+    std::shared_ptr<RegularFile> file(const std::string &path) const;
+    std::string resolve(std::string path, bool follow = true) const;
+    std::string mount(const std::string &image, const std::string &changes);
+    std::string sync();
 
     std::set<std::string> directories{"/", "/tmp", "/dev"};
     std::map<std::string, unsigned> numbers;
@@ -64,9 +96,12 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     uint32_t menuKey = originalMenuKey, recover = originalRecover;
     bool suspendPending = false;
     bool grafReady = false, windowsReady = false;
-    bool startupTrap(uint16_t op, uint32_t pc, int pid, bool trace);
+    bool startupTrap(uint16_t op, uint32_t pc, int pid, bool trace, const FileTree &tree);
+    bool idToPath(uint32_t record, const FileTree &tree);
     static constexpr uint16_t rootWD = 0x8003;
     bool rootOpen = false;
+    static constexpr uint16_t redirectWD = 0x8004;
+    uint32_t redirectDir = 0;
     int workingDirectory(uint32_t pb, unsigned selector, bool trace);
     bool allocate(uint32_t addr, uint32_t count);
     // Only the guest owns these master pointers and zone headers.
@@ -84,8 +119,17 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     std::set<uint32_t> pinned;
     struct Bridge;
     std::shared_ptr<Bridge> bridge;
+    // HandToHand can save a dialog editor and its separate text handle.
+    std::map<uint32_t, uint32_t> editorCopies; // live master -> saved copy, or zero
+    bool (*restoreEditor)(Bridge &, uint32_t) = nullptr;
     friend bool Runtime::macToolbox(Machine &, uint16_t, NewPtr, bool, FileTree &);
-    std::map<int, std::string> resourceFiles;
+    struct ResourceFile
+    {
+        explicit ResourceFile(std::string_view bytes) : fork(bytes) {}
+        std::string fork;
+        std::map<size_t, uint32_t> loaded; // resource map entry -> guest master
+    };
+    std::map<int, ResourceFile> resourceFiles;
     struct Segment
     {
         unsigned count;
@@ -94,25 +138,27 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     std::map<uint32_t, Segment> segments;
     void releaseHandle(uint32_t master);
     int resizeHandle(uint32_t h, uint32_t size, Runtime::NewPtr alloc);
+    std::pair<uint32_t, size_t> getResource(uint32_t type, uint16_t id, Runtime::NewPtr alloc,
+                                            bool currentOnly, const std::string_view *name = nullptr);
     uint32_t loadResource(uint32_t type, uint16_t id, Runtime::NewPtr alloc);
     uint32_t newPtr(uint32_t size, Runtime::NewPtr allocatePtr);
     uint32_t newHandle(uint32_t size, Runtime::NewPtr allocatePtr);
-    bool resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allocatePtr,
+    bool resourceTrap(uint16_t op, const FileTree &files, Runtime::NewPtr allocatePtr,
                       Runtime::InitManager manager, bool trace);
     uint32_t copyHandle(Runtime::NewPtr allocatePtr, const void *data, unsigned size, unsigned padding = 0);
+    uint32_t openPort = 0;
     uint32_t currentPort() const;
-    bool graphicsTrap(uint16_t op, Runtime::NewPtr allocatePtr, Runtime::InitManager manager, bool trace);
-    bool layoutTrap(uint16_t op, Runtime::InitManager manager, bool trace);
+    bool openGuestPort(Runtime::NewPtr allocatePtr, Runtime::InitManager manager, bool trace);
 
   public:
     Machine();
     enum class UI { inactive, synced, located, attached, layer, enabled, timer, started };
     Runtime::EventState event{};
     UI ui = UI::inactive;
-    bool lowFree = false;
-    size_t applicationSize() const { return hasApplicationFork() ? resourceFiles.at(2).size() : 0; }
+    bool lowFree = false, ioReady = false;
+    size_t applicationSize() const { return hasApplicationFork() ? resourceFiles.at(2).fork.size() : 0; }
     bool hasApplicationFork() const { return resourceFiles.count(2); }
-    void setApplication(const Files &files, std::string path);
+    void setApplication(const FileTree &files, std::string path);
     void toolbox(Runtime::NewPtr allocate, Runtime::InitManager initManager, Runtime::Toolbox call,
                  FileTree &tree, int pid, bool trace);
     cpu::GuestMemory mem;
@@ -121,14 +167,16 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     std::string fault;
     int trap = -1;
     bool yield = false;
+    void deliverSignal(unsigned number, uint32_t handler, uint32_t mask);
+    bool signalCleanup(uint32_t &mask);
     void exitToShell(uint32_t handler);
 
-    std::string load(const Files &files, const std::string &program, const Args &argv, const Args &env);
+    std::string load(const FileTree &files, const std::string &program, const Args &argv, const Args &env);
     std::unique_ptr<Machine> fork() const;
     bool resize(uint32_t end);
     bool valid(uint32_t addr, uint32_t count) const;
     uint32_t arg(unsigned index) const;
     void result(int32_t value, int32_t second = 0);
-    void run();
+    unsigned run(unsigned budget);
 };
 } // namespace aux68k

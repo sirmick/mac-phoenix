@@ -13,6 +13,8 @@ pick=${AUX_FILES:-0}
 option=${AUX_ALL:-0}
 [[ $command == ls || $option == 0 ]] || exit 2
 [[ $option == 0 || $option == 1 ]] || exit 2
+redirect=${AUX_REDIRECT:-0}
+[[ $redirect == 0 || ($redirect == 1 && $command == ls && $option == 0) ]] || exit 2
 key=${AUX_KEY:-return}
 [[ $key == return || $key == command-period ]] || exit 2
 
@@ -29,7 +31,16 @@ if ((pick)); then
     args+=(--request "aux-load /tmp/lines $work/lines")
 fi
 for ((i=0; i<pairs; ++i)); do
-    args+=(--request 'aux-exec /mac/bin/CommandShell' --request app)
+    # Run the actual child shell through CommandShell's TMKey callback.
+    args+=(--request 'aux-exec /mac/bin/CommandShell')
+    for ((n=0; n<32; ++n)); do args+=(--request aux-poll); done
+    args+=(--request app)
+    for message in 0e65 0863 0468 1f6f 3120 2370 1174 1079 return; do
+        args+=(--request "aux-key $message")
+        for ((n=0; n<4; ++n)); do args+=(--request aux-poll); done
+    done
+    for ((n=0; n<12; ++n)); do args+=(--request aux-poll); done
+    args+=(--request drawn --request aux-stop --request app)
     args+=(--request $'aux-exec /mac/bin/cmdo\n'"$command")
     # Layout takes several bounded turns. The outer Qt request list is fixed.
     for ((n=0; n<24; ++n)); do args+=(--request aux-poll); done
@@ -50,6 +61,16 @@ for ((i=0; i<pairs; ++i)); do
                     for ((turn=0; turn<5; ++turn)); do args+=(--request aux-poll); done
                 done
             fi
+        elif ((redirect)); then
+            # Actual mouse-down and release positions in the two popup menus.
+            # Type h4ot and h4err in the two SFPPutFile dialogs.
+            for event in 'aux-click 495 254' 'aux-drag 150 145 150 161' \
+                         'aux-key 0468' 'aux-key 1534' 'aux-key 1f6f' 'aux-key 1174' 'aux-key return' \
+                         'aux-drag 370 145 370 161' 'aux-key 0468' 'aux-key 1534' 'aux-key 0e65' \
+                         'aux-key 0f72' 'aux-key 0f72' 'aux-key return' 'aux-click 503 263'; do
+                args+=(--request "$event")
+                for ((turn=0; turn<5; ++turn)); do args+=(--request aux-poll); done
+            done
         elif ((option)); then
             args+=(--request 'aux-click 107 221' --request aux-poll --request aux-poll)
         fi
@@ -63,11 +84,11 @@ if grep -Eq '\[Executor\] fatal:|syn68k: illegal instruction' "$work/log"; then
     grep -A18 -E '\[Executor\] fatal:|syn68k: illegal instruction' "$work/log"
     exit 1
 fi
-grep -E 'trap(0|15) #|^  (bridge|path|unsupported|47e|InitGraf|manager|MenuKey|OpenPort|TENew|First control|EqualString|PtrToHand|callback|TESetText|DialogSelect|NewDialog|ShowWindow|UpdateDialog|WNE|Pack3|ExitToShell|GetMenuBar|OpenResFile|Get1Resource|InitZone|LoadSeg|PBGetWDInfo|PBOpenWD|UI_ATTACHLAYER|AUXDispatch|OSDispatch|EventAvail)|request aux-|^ls:' "$work/log"
+grep -E 'trap(0|15) #|^  (bridge|path|unsupported|47e|InitGraf|manager|MenuKey|OpenPort|TENew|First control|EqualString|PtrToHand|callback|TESetText|DialogSelect|NewDialog|ShowWindow|UpdateDialog|WNE|Pack3|PopUpMenuSelect|ExitToShell|GetMenu|InsertMenu|OpenResFile|Get1Resource|InitZone|LoadSeg|PBGetWDInfo|PBOpenWD|UI_ATTACHLAYER|AUXDispatch|OSDispatch|EventAvail)|request aux-|request drawn: .*"# echo pty","pty","# "|^ls:' "$work/log"
 [[ $(grep -c 'request aux-load .*: true$' "$work/log") == "$((10 + pick))" ]]
 grep -Fxq '  path /mac/bin/%cmdo' "$work/log"
 grep -Fxq '  path /mac/bin/%CommandShell' "$work/log"
-[[ $(grep -Ec '^  47e08352 NewPtr\(52\) -> [0-9a-f]{8} MemErr=0$' "$work/log") == "$jobs" ]]
+[[ $(grep -Ec '^  47e08352 NewPtr\(52\) -> [0-9a-f]{8} MemErr=0$' "$work/log") == "$((jobs + pairs))" ]]
 [[ $(grep -Ec '^  PBOpenWD result=-43 path\(hex\)=2f6d61632f62696e$' "$work/log") == "$jobs" ]]
 [[ $(grep -Fc '47e083ac DisposePtr(00e00000) MemErr=0' "$work/log") == "$((jobs + 1))" ]]
 [[ $(grep -Fc 'UI_ATTACHLAYER CurApRefNum=2 fork=334' "$work/log") == "$pairs" ]]
@@ -75,15 +96,15 @@ grep -Fxq '  path /mac/bin/%CommandShell' "$work/log"
 for selector in 47 46; do
     [[ $(grep -Fc "AUXDispatch selector=$selector result=0" "$work/log") == "$jobs" ]]
 done
-[[ $(grep -Fc 'EventAvail what=15 ' "$work/log") == "$pairs" ]]
-[[ $(grep -Fc 'EventAvail what=0 ' "$work/log") == "$((3 * pairs))" ]]
+[[ $(grep -Fc 'EventAvail what=15 ' "$work/log") == "$jobs" ]]
+[[ $(grep -Fc 'EventAvail what=0 ' "$work/log") == "$((3 * jobs))" ]]
 [[ $(grep -Ec '^  InitGraf A5=00008000 slot=00007ffc port=00000000 seed=1 row=[1-9][0-9]* gray=aa55aa55$' "$work/log") == "$jobs" ]]
 for op in a912 a930 a9cc a97b; do
     [[ $(grep -Fc "manager $op port=00008100" "$work/log") == "$jobs" ]]
 done
 [[ $(grep -Fc 'manager a8fe port=00000000' "$work/log") == "$jobs" ]]
 [[ $(grep -Fc 'MenuKey a047 vector=00e00000 result=0' "$work/log") == "$pairs" ]]
-[[ $(grep -Fc 'PBOpenWD default ref=8003' "$work/log") == "$pairs" ]]
+[[ $(grep -Fc 'PBOpenWD default ref=8003' "$work/log") == "$jobs" ]]
 [[ $(grep -Fc 'PBGetWDInfo ref=0000 result=0' "$work/log") == "$pairs" ]]
 for mark in 'GetMenuBar handle=00009000' "OpenResFile /mac/lib/cmdo/${command:0:1}/$command ref=-1 err=-39" \
             'InitZone size=200000 masters=64' 'OpenResFile /mac/bin/Commando ref=4 err=0' \
@@ -93,7 +114,7 @@ for mark in 'GetMenuBar handle=00009000' "OpenResFile /mac/lib/cmdo/${command:0:
     [[ $(grep -Fc "$mark" "$work/log") == "$pairs" ]]
 done
 [[ $(grep -Fc 'LoadSeg id=2 count=21 bytes=15722' "$work/log") == "$((3 * pairs))" ]]
-[[ $(grep -Ec '^  OpenPort port=[[:xdigit:]]+ vis=[[:xdigit:]]+ clip=[[:xdigit:]]+ bounds=01e00280 clipTL=80018001' "$work/log") == "$pairs" ]]
+[[ $(grep -Ec '^  OpenPort port=[[:xdigit:]]+ vis=[[:xdigit:]]+ clip=[[:xdigit:]]+ bounds=01e00280 clipTL=80018001' "$work/log") == "$jobs" ]]
 [[ $(grep -Fc 'TENew handle=' "$work/log") == "$pairs" ]]
 if [[ $command == grep ]]; then
     items=30
@@ -123,11 +144,24 @@ else
             a95d) extra=2 ;;
             a963) extra=$option ;;
         esac
-        [[ $(grep -Fc "bridge ${expected%=*} 0 returned" "$work/log") == "$((${expected#*=} * pairs + extra))" ]]
+        # Exclude each CommandShell startup from the Commando counts.
+        count=$(awk -v op="${expected%=*}" '$1 == "path" { if ($2 == "/mac/bin/%cmdo") cmdo=1; if ($2 == "/mac/bin/%CommandShell") cmdo=0 }
+            cmdo && $1 == "bridge" && $2 == op && $4 == "returned" { n++ }
+            END { print n+0 }' "$work/log")
+        # Redirection reuses some of the startup APIs.
+        baseline=$((${expected#*=} * pairs + extra))
+        ((count == baseline || (redirect && count > baseline)))
     done
     grep -Fq 'callback CDEF 9 ' "$work/log"
     grep -Fq 'callback userItem 21 ' "$work/log"
     grep -Fq 'callback userItem 23 ' "$work/log"
+    if ((redirect)); then
+        [[ $(grep -Fc 'PopUpMenuSelect menu=235 choice=2' "$work/log") == 2 ]]
+        for name in h4ot h4err; do
+            grep -Fxq "  Pack3 redirect reply=1 name=$name" "$work/log"
+            if [[ $key == return ]]; then grep -Fxq "  path /$name" "$work/log"; fi
+        done
+    fi
     if ((option)); then
         grep -Fq 'DialogSelect item=4 part=11' "$work/log"
         grep -Eq '^  TESetText .* bytes=5$' "$work/log"
@@ -159,13 +193,33 @@ if [[ $key == return ]]; then
 else
     grep -Fq 'WNE key=00002f2e' "$work/log"
     grep -Eq '^1 .* trap0 #1 00000001 ' "$work/log"
-    if grep -q ' trap0 #59 ' "$work/log"; then exit 1; fi
+    if grep -q '^1 .* trap0 #59 ' "$work/log"; then exit 1; fi
 fi
 awk -v count="$items" '$1 == "NewDialog" && $2 == "items=" count { first=$4 }
      /ShowWindow dp=/ && $2 == first && substr($3,7) == substr(first,4) { visible=1 }
      /UpdateDialog dp=/ && visible && $2 == first { updates++; visible=0 }
      END { exit updates != expected }' expected="$pairs" "$work/log"
-[[ $(grep -Fc 'CommandShell: {"status":139,"output":"","error":"unsupported Toolbox trap a08b at 1002825a' "$work/log") == "$pairs" ]]
+# Each CommandShell launch builds a private menu bar and initializes its hidden terminal.
+for id in 128 129 130 131 132 133 134; do
+    [[ $(grep -Fc "GetMenu id=$id " "$work/log") == "$pairs" ]]
+    [[ $(grep -Fc "InsertMenu id=$id before=0 " "$work/log") == "$pairs" ]]
+done
+for op in a94d a951 a9ba a992; do
+    [[ $(grep -Fc "bridge $op 0 returned" "$work/log") == "$pairs" ]]
+done
+for selector in 1025 1281 769; do
+    [[ $(grep -Fc "bridge a08b $selector returned" "$work/log") == "$pairs" ]]
+done
+[[ $(grep -Fc 'bridge a08b 796 returned' "$work/log") == "$((5 * pairs))" ]]
+for selector in 799 770; do
+    [[ $(grep -Fc "bridge a08b $selector returned" "$work/log") == "$((3 * pairs))" ]]
+done
+[[ $(grep -Fc 'bridge a913 0 returned' "$work/log") == "$((3 * pairs))" ]]
+[[ $(grep -Fc 'request app: "CommandShell"' "$work/log") == "$pairs" ]]
+[[ $(grep -Fc '  path /dev/ptyC1' "$work/log") == "$pairs" ]]
+[[ $(grep -Fc 'bridge a08b 772 returned' "$work/log") == "$((9 * pairs))" ]]
+[[ $(grep -Fc '"# echo pty","pty","# "' "$work/log") == "$pairs" ]]
+if grep -Eq 'bridge .* stopped|"status":139' "$work/log"; then exit 1; fi
 if [[ -n $system ]]; then
     grep -Fq 'app Finder)' "$work/log"
     [[ $(grep -Fc 'request app: "Finder"' "$work/log") == "$pairs" ]]

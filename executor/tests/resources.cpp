@@ -4,6 +4,10 @@
 
 #ifdef EXECUTOR
 #include <ResourceMgr.h>
+#include <AppleEvents.h>
+#include <base/common.h>
+#include <osevent/osevent.h>
+#include <rsys/process.h>
 #include <FileMgr.h>
 #include <ToolboxUtil.h>
 #include <ScriptMgr.h>
@@ -56,6 +60,44 @@ public:
         FSDelete(filename,0);
     }
 };
+
+#ifdef EXECUTOR
+TEST_F(ResourceTest, CoffExitDoesNotNotifyCaller)
+{
+    // Opt in to application death events, as Finder does.
+    auto h = NewHandleClear(sizeof(size_resource_t));
+    ASSERT_NE(nullptr, h);
+    reinterpret_cast<size_resource_t *>((*h).get())->flags = modeGetAppDiedMsg;
+    AddResource(h, "SIZE"_4, 0, PSTR(""));
+    ASSERT_EQ(noErr, ResError());
+
+    auto oldExpand = LMGetExpandMem();
+    auto oldA5 = LMGetCurrentA5();
+    LMSetExpandMem(nullptr);
+    LMSetCurrentA5(ptr_from_longint<Ptr>(EM_A5));
+    process_create(false, "APPL"_4, "TEST"_4);
+    close(); // Keep the caller's resource file out of the new process template.
+    process_capture_template();
+    auto current = [] {
+        ProcessSerialNumber psn = {0, kCurrentProcess};
+        ProcessInfoRec info{};
+        info.processInfoLength = sizeof info;
+        EXPECT_EQ(noErr, C_GetProcessInformation(&psn, &info));
+        return info;
+    };
+    EXPECT_TRUE(current().processMode & modeGetAppDiedMsg);
+    process_coff_step("probe", [&] {
+        auto launcher = current().processLauncher;
+        EXPECT_EQ(0u, uint32_t(launcher.highLongOfPSN));
+        EXPECT_EQ(uint32_t(kSystemProcess), uint32_t(launcher.lowLongOfPSN));
+        return false;
+    });
+    EventRecord event{};
+    EXPECT_FALSE(hle_get_event(&event, true));
+    LMSetCurrentA5(oldA5);
+    LMSetExpandMem(oldExpand);
+}
+#endif
 
 TEST_F(ResourceTest, CreateDelete)
 {

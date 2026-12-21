@@ -499,9 +499,11 @@
 
 - function:
     name: SetWTitle
+    aux: direct
     args:
       - name: w
         type: WindowPtr
+        aux-sync: window
       - name: t
         type: ConstStringPtr
     trap: 0xA91A
@@ -523,6 +525,8 @@
 
 - function:
     name: FrontWindow
+    aux: direct
+    aux-result: window
     return: WindowPtr
     trap: 0xA924
     executor: C_
@@ -553,9 +557,11 @@
 
 - function:
     name: SelectWindow
+    aux: direct
     args:
       - name: w
         type: WindowPtr
+        aux-sync: window
     trap: 0xA91F
     executor: C_
 
@@ -575,9 +581,11 @@
 
 - function:
     name: HideWindow
+    aux: direct
     args:
       - name: w
         type: WindowPtr
+        aux-sync: idle-window
     trap: 0xA916
     executor: C_
 
@@ -585,6 +593,7 @@
 
 - function:
     name: ShowWindow
+    aux: custom
     args:
       - name: w
         type: WindowPtr
@@ -607,9 +616,11 @@
 
 - function:
     name: DrawGrowIcon
+    aux: direct
     args:
       - name: w
         type: WindowPtr
+        aux-sync: none
     trap: 0xA904
     executor: C_
 
@@ -634,6 +645,7 @@
 
 - function:
     name: NewWindow
+    aux: custom
     return: WindowPtr
     args:
       - name: wst
@@ -674,6 +686,7 @@
 
 - function:
     name: CloseWindow
+    aux: custom
     args:
       - name: w
         type: WindowPtr
@@ -770,6 +783,7 @@
 
 - function:
     name: PinRect
+    aux: direct
     return: LONGINT
     args:
       - name: r
@@ -925,6 +939,7 @@
 
 - function:
     name: FindWindow
+    aux: custom
     return: INTEGER
     args:
       - name: p
@@ -1025,9 +1040,11 @@
 
 - function:
     name: SizeWindow
+    aux: direct
     args:
       - name: w
         type: WindowPtr
+        aux-sync: window
       - name: width
         type: INTEGER
       - name: height
@@ -1041,6 +1058,7 @@
 
 - function:
     name: InvalRect
+    aux: direct
     args:
       - name: r
         type: const Rect*
@@ -1061,6 +1079,7 @@
 
 - function:
     name: ValidRect
+    aux: direct
     args:
       - name: r
         type: const Rect*
@@ -1138,6 +1157,7 @@
 
 - function:
     name: BeginUpdate
+    aux: custom
     args:
       - name: w
         type: WindowPtr
@@ -1148,6 +1168,7 @@
 
 - function:
     name: EndUpdate
+    aux: custom
     args:
       - name: w
         type: WindowPtr

@@ -94,6 +94,13 @@ if(BUILD_TESTS)
             COMMAND bash ${PROJECT_SOURCE_DIR}/executor/tests/desktop_aux.sh
                     $<TARGET_FILE:executor-desktop> ${_library}/boot-7.6.1.img ${EXECUTOR_AUX_ROOT})
         set_tests_properties(executor.desktop.aux311 PROPERTIES LABELS executor TIMEOUT 90 SKIP_RETURN_CODE 77)
+        if(EXISTS "${EXECUTOR_AUX_ROOT}/mac/bin/cmdo" AND EXISTS "${_library}/boot-7.6.1.img")
+            add_test(NAME executor.desktop.aux_redirect
+                COMMAND bash ${PROJECT_SOURCE_DIR}/executor/tests/desktop_hybrid.sh
+                        $<TARGET_FILE:executor-desktop> ${EXECUTOR_AUX_ROOT} ${_library}/boot-7.6.1.img)
+            set_tests_properties(executor.desktop.aux_redirect PROPERTIES
+                LABELS executor TIMEOUT 90 ENVIRONMENT "AUX_REDIRECT=1")
+        endif()
     endif()
     add_test(NAME executor.desktop.finder
         COMMAND ${_desktop_test} $<TARGET_FILE:executor-desktop> ${CMAKE_CURRENT_BINARY_DIR}/test-finder)

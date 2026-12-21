@@ -1,6 +1,7 @@
 /* A/UX programs in the running session. Only the front end can import a
  * file. A guest pathname is never passed to the host filesystem. */
-#include "../core/aux68k/runtime.h"
+#include "../core/aux68k/worker.h"
+#include <vclock.h>
 #include "../core/aux68k/terminal.h"
 #include "internal.h"
 #include <Gestalt.h>
@@ -23,6 +24,7 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <system_error>
 #include <memory>
 #include <syn68k_public.h>
 #include <time/syncint.h>
@@ -67,52 +69,6 @@ bool mac_init_manager(uint16_t op, uint8_t (&globals)[aux68k::Runtime::qdSize])
         if (SysEnvirons(1, &env) != noErr) return false;
         env.sysVRefNum = -1; // the hybrid sees a single volume
         memcpy(globals, &env, sizeof env);
-        return true;
-    }
-    if (op == 0xa9b9)
-    {
-        auto cursor = C_GetCursor((globals[0] << 8) | globals[1]);
-        if (!cursor || !*cursor || GetHandleSize((Handle)cursor) < int(sizeof(Cursor))) return false;
-        memcpy(globals, *cursor, sizeof(Cursor));
-        return true;
-    }
-    if (op == 0xa88c || op == 0xa88b || op == 0xa9d2)
-    {
-        static_assert(offsetof(GrafPort, txFont) == 68 && offsetof(GrafPort, txSize) == 74);
-        GrafPort metrics = *LMGetWMgrPort();
-        ThePortGuard guard(&metrics);
-        metrics.txFont = (globals[0] << 8) | globals[1];
-        metrics.txSize = (globals[2] << 8) | globals[3];
-        if (op == 0xa9d2)
-        {
-            // Keep the nested pointers and ROMlib's private TE state
-            // local. The guest installs its own text handle and port.
-            static_assert(offsetof(TERec, hText) == 62 && offsetof(TERec, inPort) == 82);
-            Rect dest, view;
-            memcpy(&dest, globals + 4, sizeof dest);
-            memcpy(&view, globals + 12, sizeof view);
-            auto te = C_TENew(&dest, &view);
-            if (!te) return false;
-            TERec copy = **te;
-            copy.wordBreak = copy.clikLoop = copy.highHook = copy.caretHook = nullptr;
-            copy.hText = nullptr;
-            copy.inPort = nullptr;
-            copy.recalBack = copy.recalLines = 0;
-            C_TEDispose(te);
-            memset(globals, 0, sizeof globals);
-            memcpy(globals, &copy, sizeof copy);
-            return true;
-        }
-        if (op == 0xa88b)
-        {
-            FontInfo info{};
-            C_GetFontInfo(&info);
-            memcpy(globals, &info, sizeof info);
-            return true;
-        }
-        auto width = C_StringWidth(globals + 4);
-        globals[0] = width >> 8;
-        globals[1] = width;
         return true;
     }
     if (op == 0xa063 || op == 0xa036)
@@ -192,28 +148,113 @@ std::unique_ptr<aux68k::Runtime> runtime;
 // Terminal has its own guest-only files. It cannot access the automation
 // session or pass a path to the native file importer.
 std::unique_ptr<aux68k::Runtime> terminal;
+// Destroy the worker before either session. A deterministic clock runs
+// guest hooks on the Mac thread, so it keeps the synchronous path.
+std::unique_ptr<aux68k::Worker> worker;
+bool workerUnavailable = false;
+
+// Browser file reads proxy to the main thread, which can itself be
+// waiting for the UNIX worker to yield. Keep mounted jobs local there.
+bool localVolume(const aux68k::Runtime &job)
+{
+#ifdef __EMSCRIPTEN__
+    return job.mounted();
+#else
+    return false;
+#endif
+}
+
+void schedule(aux68k::Runtime &job)
+{
+    if (!job.runnable()) return;
+    if (localVolume(job))
+    {
+        Executor::background_slice = aux_tick;
+        return;
+    }
+#if !defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__)
+    if (!worker && !workerUnavailable && !vclock_enabled)
+    {
+        try
+        {
+            worker = std::make_unique<aux68k::Worker>();
+        }
+        catch (const std::system_error &e)
+        {
+            // Keep both sessions on the slice hook if thread creation fails.
+            workerUnavailable = true;
+            fprintf(stderr, "A/UX worker unavailable: %s\n", e.what());
+        }
+    }
+#endif
+    if (worker)
+        worker->submit(job);
+    else
+        Executor::background_slice = aux_tick;
+}
+
+// The two callers below also replace or discard their session. Withdraw
+// it before inspecting it, then lend back only a runnable UNIX job.
+struct Access
+{
+    std::unique_ptr<aux68k::Runtime> &job;
+    explicit Access(std::unique_ptr<aux68k::Runtime> &r) : job(r)
+    {
+        if (worker && job) worker->take(*job);
+    }
+    ~Access()
+    {
+        if (job) schedule(*job);
+    }
+};
+
 // Publish the callback once the guest CPU is initialised (first event).
 bool installed = false;
 
+// ROMlib has one COFF process. A second session waits at UI_ATTACHLAYER
+// until the current one returns to UNIX. No scheduler lock spans a switch.
+aux68k::Runtime *coffOwner = nullptr;
+
+std::unique_ptr<aux68k::Runtime> newSession()
+{
+    return std::make_unique<aux68k::Runtime>(mac_new_ptr, mac_event_state,
+                                             mac_init_manager, aux68k::Runtime::macToolbox);
+}
+
+void stopSession(aux68k::Runtime &job)
+{
+    if (coffOwner == &job)
+    {
+        Executor::process_coff_step(job.coffName(), [&job] {
+            job.stop(); // release live Toolbox objects in their owning partition
+            return false;
+        });
+        coffOwner = nullptr;
+    }
+    else job.stop();
+}
+
 int32_t terminal_call(unsigned op, uint32_t buf, unsigned len, uint32_t name)
 {
+    Access access(terminal);
     if (op == termOpen)
     {
-        terminal = std::make_unique<aux68k::Runtime>();
+        if (terminal) stopSession(*terminal);
+        terminal = newSession();
         return 0;
     }
     if (!terminal) return -1;
     auto &r = *terminal;
     if (op == termClose)
     {
+        stopSession(r);
         terminal.reset();
         return 0;
     }
     if (op == termStart)
     {
-        r.stop();
+        stopSession(r);
         if (!r.start({"/bin/sh", "-i"}).empty()) return -1;
-        Executor::background_slice = aux_tick;
         return 0;
     }
     if (op == termStatus) return r.running() ? -1 : r.status();
@@ -228,7 +269,7 @@ int32_t terminal_call(unsigned op, uint32_t buf, unsigned len, uint32_t name)
     if (op == termInput) return r.input(std::string(bytes, len), !len) ? 0 : -1;
     if (op == termRead)
     {
-        r.run(32);
+        if (!worker && r.runnable()) r.run(32);
         auto output = r.output(len);
         memcpy(bytes, output.data(), output.size());
         return output.size();
@@ -252,21 +293,23 @@ void aux_prepare()
 {
     Executor::background_slice = nullptr;
     installed = false;
+    coffOwner = nullptr;
+    worker.reset();
+    workerUnavailable = false;
     terminal.reset();
     runtime.reset();
 }
 
-// Only event calls and requests can switch the active process. A CPU
-// slice hook may run inside a Toolbox call or a Mac context switch.
-static void advance(unsigned rounds, bool event)
+// Only event calls and requests can switch the active process.
+static void advanceMac(aux68k::Runtime &job)
 {
-    if (!runtime || !runtime->running() || Executor::process_is_coff()) return;
-    if (runtime->coffName().empty()) runtime->run(rounds);
-    if (event && runtime->running() && !runtime->coffName().empty())
-        Executor::process_coff_step(runtime->coffName(), [] {
-            runtime->run(256);
-            return runtime->running() && !runtime->coffName().empty();
-        });
+    if (Executor::process_is_coff() || (coffOwner && coffOwner != &job)) return;
+    coffOwner = &job;
+    Executor::process_coff_step(job.coffName(), [&job] {
+        job.run(256, 256);
+        return job.running() && !job.coffName().empty();
+    });
+    if (!job.running() || job.coffName().empty()) coffOwner = nullptr;
 }
 
 void aux_tick()
@@ -278,66 +321,98 @@ void aux_tick()
         Executor::C_SetGestaltValue(terminalSelector, callback_install(terminal_entry, nullptr));
         installed = true;
     }
-    if ((!runtime || !runtime->running()) && (!terminal || !terminal->running()))
+    bool unixReady = runtime && (!worker || localVolume(*runtime)) && runtime->runnable();
+    bool terminalReady = terminal && !worker && terminal->runnable();
+    if (!unixReady && !terminalReady)
     {
         Executor::background_slice = nullptr;
         return;
     }
     if (Clock::now() < next) return;
-    advance(2, false);
-    if (terminal) terminal->run(2);
+    if (unixReady) runtime->run(2);
+    if (terminalReady) terminal->run(2);
     next = Clock::now() + std::chrono::milliseconds(1);
 }
 
 void aux_event()
 {
     aux_tick();
-    // Finder may poll thousands of times a second. Bound automatic
-    // session turns to one per tick. Explicit requests still step now.
-    if (runtime && runtime->running() && !runtime->coffName().empty())
+    // Automatic hybrid turns need the Mac world, at most once per
+    // tick. The worker can reach attach between event calls.
+    for (auto *job : {terminal.get(), runtime.get()})
     {
+        if (!job || (coffOwner && coffOwner != job) || (worker && worker->owns(*job))) continue;
+#ifndef __EMSCRIPTEN__
+        // CommandShell can change files without a host request. Checkpoint
+        // only while the worker has relinquished the session.
+        if (job->mounted())
+        {
+            using Clock = std::chrono::steady_clock;
+            static Clock::time_point next;
+            if (Clock::now() >= next)
+            {
+                next = Clock::now() + std::chrono::seconds(2);
+                if (auto err = job->sync(); !err.empty()) fprintf(stderr, "%s\n", err.c_str());
+            }
+        }
+#endif
+        if (!job->running() || job->coffName().empty()) continue;
         static uint32_t lastTick;
         auto now = Executor::C_TickCount();
         if (now == lastTick) return;
         lastTick = now;
-        advance(2, true);
+        advanceMac(*job);
+        schedule(*job);
+        return;
     }
 }
 
 std::optional<std::string> aux_request(const std::string &op, const std::string &arg)
 {
+    Access access(runtime);
     if (op == "aux-reset" || op == "aux-stop")
     {
         if (!terminal) Executor::background_slice = nullptr;
-        if (runtime && runtime->running() && !runtime->coffName().empty())
+        if (runtime)
         {
-            Executor::process_coff_step(runtime->coffName(), [] {
-                runtime->stop(); // release live Toolbox objects in their owning partition
-                return false;
-            });
+            if (auto err = runtime->sync(); !err.empty()) return failure(err);
+            stopSession(*runtime);
         }
-        else if (runtime) runtime->stop();
         if (op == "aux-reset") runtime.reset();
         return "true";
     }
-    if (!runtime) runtime = std::make_unique<aux68k::Runtime>(mac_new_ptr, mac_event_state,
-                                                             mac_init_manager, aux68k::Runtime::macToolbox);
+    if (!runtime) runtime = newSession();
     auto &r = *runtime;
-    if (op == "aux-key" || op == "aux-click")
+    if (op == "aux-mount")
+    {
+        auto sep = arg.find('\n');
+        auto err = r.mount(arg.substr(0, sep), sep == arg.npos ? arg + ".aux-overlay" : arg.substr(sep + 1));
+        return err.empty() ? "true" : failure(err);
+    }
+    if (op == "aux-sync")
+    {
+        auto err = r.sync();
+        return err.empty() ? "true" : failure(err);
+    }
+    if (op == "aux-key" || op == "aux-click" || op == "aux-drag")
     {
         using namespace Executor;
-        if (!r.running() || r.coffName().empty() || ROMlib_front_process_name() != r.coffName())
+        if (coffOwner != &r || !r.running() || r.coffName().empty() || ROMlib_front_process_name() != r.coffName())
             return failure("no foreground hybrid");
-        if (op == "aux-click")
+        if (op == "aux-click" || op == "aux-drag")
         {
             std::istringstream coords(arg);
-            int16_t x, y;
-            if (!(coords >> x >> y) || !(coords >> std::ws).eof()) return failure("expected x y");
+            int16_t x, y, endX, endY;
+            if (!(coords >> x >> y)) return failure("expected x y");
+            endX = x;
+            endY = y;
+            if (op == "aux-drag" && !(coords >> endX >> endY)) return failure("expected x y endX endY");
+            if (!(coords >> std::ws).eof()) return failure("extra coordinates");
             for (auto what : {mouseDown, mouseUp})
             {
                 GUEST<EvQElPtr> event{};
                 if (PPostEvent(what, 0, &event) != noErr) return failure("mouse event not queued");
-                event->evtQWhere = Point{y, x};
+                event->evtQWhere = what == mouseDown ? Point{y, x} : Point{endY, endX};
                 if (what == mouseDown) event->evtQModifiers &= ~btnState;
                 else event->evtQModifiers |= btnState;
             }
@@ -346,6 +421,7 @@ std::optional<std::string> aux_request(const std::string &op, const std::string 
         unsigned message = 0;
         if (arg == "return") message = 0x240d;
         else if (arg == "command-period") message = 0x2f2e;
+        else if (arg == "command-n") message = 0x2d6e;
         else
         {
             // ADB key code in the high byte, translated character in the low byte.
@@ -356,19 +432,17 @@ std::optional<std::string> aux_request(const std::string &op, const std::string 
         GUEST<EvQElPtr> event{};
         if (PPostEvent(keyDown, message, &event) != noErr)
             return failure("key not queued");
-        if (arg == "command-period") event->evtQModifiers |= cmdKey;
+        if (arg == "command-period" || arg == "command-n") event->evtQModifiers |= cmdKey;
         return "true";
     }
     if (op == "aux-load")
     {
         auto sep = arg.find(' ');
         if (sep == std::string::npos) return failure("expected /guest/path and source file");
-        std::ifstream file(arg.substr(sep + 1), std::ios::binary | std::ios::ate);
-        auto size = file.tellg();
-        if (!file || size < 0 || size > (1 << 20)) return failure("cannot import file or over 1 MiB");
-        std::string bytes(size_t(size), '\0');
-        if (!file.seekg(0).read(bytes.data(), size)) return failure("short read");
-        if (!r.put(arg.substr(0, sep), std::move(bytes))) return failure("invalid guest path, busy or full");
+        std::ifstream file(arg.substr(sep + 1), std::ios::binary);
+        if (!file || !r.importFile(arg.substr(0, sep), file))
+            return failure("cannot import file, invalid guest path, busy or full");
+        if (auto err = r.sync(); !err.empty()) return failure(err);
         return "true";
     }
     if (op == "aux-shell" || op == "aux-exec")
@@ -400,8 +474,9 @@ std::optional<std::string> aux_request(const std::string &op, const std::string 
     }
     else if (op != "aux-poll")
         return std::nullopt;
-    advance(256, true);
-    if (r.running()) Executor::background_slice = aux_tick;
+    if (op != "aux-poll" && r.running() && r.coffName().empty()) r.run(256, 512);
+    if (r.running() && !r.coffName().empty()) advanceMac(r);
+    if (auto err = r.sync(); !err.empty()) return failure(err);
     return "{\"status\":" + std::to_string(r.status()) + ",\"output\":" + json_string(r.output()) +
            ",\"error\":" + json_string(r.error()) + "}";
 }

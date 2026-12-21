@@ -1,6 +1,7 @@
 #include "machine.h"
 #include <algorithm>
 #include <cstdio>
+#include <optional>
 #include <string_view>
 
 namespace aux68k
@@ -27,17 +28,22 @@ Bytes slice(Bytes data, size_t start, size_t length)
 }
 
 // AppleSingle and AppleDouble v1 use the same descriptor table.
-Bytes forkBytes(Bytes file, uint32_t magic)
+std::string forkBytes(const RegularFile &source, uint32_t magic)
 {
-    if (file.size() < 26 || longword(file, 0) != magic || longword(file, 4) != 0x10000) return {};
+    std::string file(26, 0);
+    if (!source.read(0, file.data(), 26) || longword(file, 0) != magic || longword(file, 4) != 0x10000) return {};
     size_t end = 26 + 12 * word(file, 24);
-    if (end > file.size()) return {};
+    file.resize(end);
+    if (!source.read(26, file.data() + 26, end - 26)) return {};
     for (size_t i = 26; i < end; i += 12)
     {
         if (longword(file, i) != 2) continue;
         auto offset = longword(file, i + 4);
         if (offset < end) return {};
-        auto fork = slice(file, offset, longword(file, i + 8));
+        auto length = longword(file, i + 8);
+        if (offset > source.size || length > source.size - offset || length > (16 << 20)) return {};
+        std::string fork(length, 0);
+        if (!source.read(offset, fork.data(), length)) return {};
         if (fork.size() < 16 || longword(fork, 4) < 16) return {};
         auto map = slice(fork, longword(fork, 4), longword(fork, 12));
         if (map.size() >= 28) return fork;
@@ -47,7 +53,7 @@ Bytes forkBytes(Bytes file, uint32_t magic)
 
 // Reference offsets are relative to the type list. Data offsets are
 // 24-bit and exclude the attribute byte in the reference record.
-Bytes resource(Bytes fork, uint32_t type, uint16_t id, const Bytes *name = nullptr)
+Bytes resource(Bytes fork, uint32_t type, uint16_t id, const Bytes *name = nullptr, size_t *entry = nullptr)
 {
     auto data = slice(fork, longword(fork, 0), longword(fork, 8));
     auto map = slice(fork, longword(fork, 4), longword(fork, 12));
@@ -74,6 +80,7 @@ Bytes resource(Bytes fork, uint32_t type, uint16_t id, const Bytes *name = nullp
             else if (word(map, r) != id) continue;
             auto pos = longword(map, r + 4) & 0xffffff;
             if (pos + 4 > data.size()) return {};
+            if (entry) *entry = r;
             return slice(data, pos + 4, longword(data, pos));
         }
         break;
@@ -81,19 +88,19 @@ Bytes resource(Bytes fork, uint32_t type, uint16_t id, const Bytes *name = nullp
     return {};
 }
 
-Bytes findFork(const Files &files, std::string path)
+std::string findFork(const FileTree &files, std::string path)
 {
-    auto it = files.find(path);
-    if (it == files.end()) return {};
-    auto single = forkBytes(*it->second, 0x51600);
+    auto data = files.file(path);
+    if (!data) return {};
+    auto single = forkBytes(*data, 0x51600);
     if (!single.empty()) return single;
     path.insert(path.rfind('/') + 1, "%");
-    it = files.find(path);
-    return it == files.end() ? Bytes{} : forkBytes(*it->second, 0x51607);
+    auto companion = files.file(path);
+    return companion ? forkBytes(*companion, 0x51607) : std::string{};
 }
 } // namespace
 
-void Machine::setApplication(const Files &files, std::string path)
+void Machine::setApplication(const FileTree &files, std::string path)
 {
     auto leaf = path.substr(path.rfind('/') + 1);
     unsigned length = std::min<size_t>(leaf.size(), 31);
@@ -147,7 +154,9 @@ uint32_t Machine::newPtr(uint32_t size, Runtime::NewPtr allocatePtr)
 uint32_t Machine::newHandle(uint32_t size, Runtime::NewPtr allocatePtr)
 {
     if (nextMaster >= 0xa000) return 0;
-    auto p = newPtr(size, allocatePtr);
+    // Keep an empty handle addressable without exposing a byte of stale
+    // zone data as text through GetHandleSize or HandToHand.
+    auto p = newPtr(std::max(1u, size), allocatePtr);
     if (!p) return 0;
     auto h = nextMaster;
     nextMaster += 4;
@@ -166,6 +175,7 @@ void Machine::releaseHandle(uint32_t master)
     handles.erase(master);
     handleSizes.erase(master);
     pinned.erase(master);
+    editorCopies.erase(master);
     pixPats.erase(master);
 }
 
@@ -192,7 +202,7 @@ uint32_t Machine::loadResource(uint32_t type, uint16_t id, Runtime::NewPtr alloc
 {
     for (auto it = resourceFiles.rbegin(); it != resourceFiles.rend(); ++it)
     {
-        auto code = resource(it->second, type, id);
+        auto code = resource(it->second.fork, type, id);
         if (!code.empty()) return copyHandle(alloc, code.data(), code.size(), 4);
     }
     return 0;
@@ -210,7 +220,30 @@ uint32_t Machine::copyHandle(Runtime::NewPtr allocatePtr, const void *data, unsi
     return h;
 }
 
-bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allocatePtr,
+std::pair<uint32_t, size_t> Machine::getResource(uint32_t type, uint16_t id, Runtime::NewPtr allocatePtr,
+                                                 bool currentOnly, const Bytes *name)
+{
+    auto it = resourceFiles.find(mem.read16(0xa5a));
+    if (it == resourceFiles.end()) return {};
+    for (;;)
+    {
+        auto &file = it->second;
+        size_t entry;
+        auto bytes = resource(file.fork, type, id, name, &entry);
+        if (!bytes.empty())
+        {
+            // Named and numbered lookups share one master per open map.
+            // Released master addresses are never reused by this Machine.
+            auto &h = file.loaded[entry];
+            if (!handles.count(h)) h = copyHandle(allocatePtr, bytes.data(), bytes.size());
+            return {h, bytes.size()};
+        }
+        if (currentOnly || it == resourceFiles.begin()) return {};
+        --it;
+    }
+}
+
+bool Machine::resourceTrap(uint16_t op, const FileTree &files, Runtime::NewPtr allocatePtr,
                            Runtime::InitManager manager, bool trace)
 {
     auto usp = core->reg(USP), sp = core->reg(A7), a0 = core->reg(A0);
@@ -220,34 +253,96 @@ bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allo
         mem.write16(0x220, err);
         mem.write16(sp, (mem.read16(sp) & ~0xf) | (err ? 8 : 4));
     };
-    auto lookup = [&](uint32_t type, uint16_t id, const Bytes *name = nullptr) -> Bytes {
-        auto it = resourceFiles.find(mem.read16(0xa5a));
-        if (it == resourceFiles.end()) return {};
-        for (;;)
-        {
-            auto bytes = resource(it->second, type, id, name);
-            if (op == 0xa820 || op == 0xa81f || !bytes.empty() || it == resourceFiles.begin()) return bytes;
-            --it;
-        }
+    auto guestSetZone = [&](uint32_t z) -> std::optional<int> {
+        if (z != appZone && (!zone.first || z != zone.base)) return {};
+        mem.write32(0x118, z);
+        return 0;
+    };
+    // Fixed guest masters never move. These calls only validate the handle.
+    auto guestHLock = [&](uint32_t h) -> std::optional<int> { return handles.count(h) ? 0 : -109; };
+    auto guestHUnlock = guestHLock;
+    auto guestMoveHHi = guestHLock;
+    auto guestDisposeHandle = [&](uint32_t h) -> std::optional<int> {
+        if (!handles.count(h)) return -109;
+        if (pinned.count(h) && (!editorCopies.count(h) || !bridge ||
+                                !restoreEditor || !restoreEditor(*bridge, h))) return -109;
+        releaseHandle(h);
+        return 0;
+    };
+    auto guestSetHandleSize = [&](uint32_t h, uint32_t size) -> std::optional<int> {
+        if (!handles.count(h)) return -109;
+        if (pinned.count(h)) return -117;
+        return resizeHandle(h, size, allocatePtr);
+    };
+    auto guestGetPtrSize = [&](uint32_t address) {
+        auto block = blocks.find(address);
+        return block == blocks.end() ? -110 : int(block->second.size);
+    };
+    auto guestGetHandleSize = [&](uint32_t h) {
+        return handles.count(h) ? int(handleSizes.at(h)) : -109;
+    };
+    auto sizeResult = [&](int size) {
+        if (size < 0) return result(size);
+        result(0);
+        core->set_reg(D0, size);
+        if (size) mem.write16(sp, mem.read16(sp) & ~4);
+    };
+    // Guest handles never enter ROMlib. An invalid address stops the trap,
+    // while an allocation failure returns a Memory Manager error to the guest.
+    auto live = [&](uint32_t h) {
+        return handles.count(h) && mem.read32(h) == handles.at(h);
+    };
+    auto duplicate = [&](uint32_t src, uint32_t &h, uint32_t size, const char *name) -> std::optional<int> {
+        if (!valid(src, size)) return {};
+        h = newHandle(size, allocatePtr);
+        if (!h) return -108;
+        auto dest = handles.at(h);
+        for (unsigned i = 0; i < size; ++i) mem.write8(dest + i, mem.read8(src + i));
+        if (trace && size >= 2)
+            fprintf(stderr, "  %s bytes=%u first=%04x\n", name, size, mem.read16(dest));
+        return 0;
+    };
+    auto guestPtrToHand = [&](uint32_t src, uint32_t &h, uint32_t size) {
+        return duplicate(src, h, size, "PtrToHand");
+    };
+    auto guestHandToHand = [&](uint32_t &h) -> std::optional<int> {
+        if (!live(h)) return {};
+        auto src = h;
+        auto err = duplicate(handles.at(src), h, handleSizes.at(src), "HandToHand");
+        if (err == 0 && editorCopies.count(src)) editorCopies.at(src) = h;
+        return err;
+    };
+    auto replace = [&](uint32_t src, uint32_t h, uint32_t size, bool append) -> std::optional<int> {
+        if (!live(h)) return -109;
+        if (pinned.count(h)) return -117;
+        auto offset = append ? handleSizes.at(h) : 0u;
+        if (size > page * 4 || offset > page * 4 - size) return -108;
+        if (!valid(src, size)) return {};
+        // The input can point into the handle that resizeHandle relocates.
+        std::vector<uint8_t> copy(size);
+        for (unsigned i = 0; i < size; ++i) copy[i] = mem.read8(src + i);
+        if (auto err = resizeHandle(h, offset + size, allocatePtr)) return err;
+        auto dest = handles.at(h) + offset;
+        for (unsigned i = 0; i < size; ++i) mem.write8(dest + i, copy[i]);
+        return 0;
+    };
+    auto guestPtrToXHand = [&](uint32_t src, uint32_t h, uint32_t size) {
+        return replace(src, h, size, false);
+    };
+    auto guestPtrAndHand = [&](uint32_t src, uint32_t h, uint32_t size) {
+        return replace(src, h, size, true);
+    };
+    auto guestHandAndHand = [&](uint32_t src, uint32_t h) -> std::optional<int> {
+        if (!live(src)) return -109;
+        return replace(handles.at(src), h, handleSizes.at(src), true);
     };
     switch (op)
     {
-        case 0xa9e3: // PtrToHand
-        {
-            auto size = core->reg(D0);
-            if (!valid(a0, size)) return false;
-            auto h = newHandle(size, allocatePtr);
-            if (h)
-            {
-                auto dest = handles.at(h);
-                for (unsigned i = 0; i < size; ++i) mem.write8(dest + i, mem.read8(a0 + i));
-                if (trace && size >= 2)
-                    fprintf(stderr, "  PtrToHand bytes=%u first=%04x\n", size, mem.read16(dest));
-            }
-            core->set_reg(A0, h);
-            result(h ? 0 : -108);
+#include "guest_register.inc"
+        case 0xa9f9: // InfoScrap, the private low-memory scrap record
+            if (!valid(usp, 4)) return false;
+            mem.write32(usp, 0x960);
             break;
-        }
         case 0xa9fd: // GetScrap: size probe in an empty private scrap
             if (!valid(usp, 16) || mem.read32(usp + 8)) return false;
             mem.write32(usp + 12, -102); // noTypeErr
@@ -271,8 +366,6 @@ bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allo
             mem.write16(sp, (mem.read16(sp) & ~0xf) | 4);
             break;
         }
-        case 0xa055: // StripAddress, 32-bit addressing
-            break;
         case 0xa090: // SysEnvirons v1
         {
             uint8_t data[Runtime::qdSize]{};
@@ -308,7 +401,7 @@ bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allo
                 for (unsigned i = 30; i < 122; ++i) mem.write8(a0 + i, 0);
                 mem.write32(a0 + 48, 512); // allocation block size
                 mem.write16(a0 + 64, 0x4244); // HFS signature
-                mem.write32(a0 + 82, files.size());
+                mem.write32(a0 + 82, files.fs.size());
             }
             core->set_reg(D0, 0);
             mem.write16(sp, (mem.read16(sp) & ~0xf) | 4);
@@ -325,14 +418,6 @@ bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allo
             core->set_reg(USP, usp + 2);
             break;
         }
-        case 0xa023: // DisposeHandle
-            if (!handles.count(a0) || pinned.count(a0)) result(-109);
-            else
-            {
-                releaseHandle(a0);
-                result(0);
-            }
-            break;
         case 0xaa08: // DisposePixPat, private NewPixPat records only
         {
             if (!valid(usp, 4)) return false;
@@ -356,10 +441,11 @@ bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allo
             for (auto &ch : path)
                 if (ch == ':') ch = '/';
             auto fork = findFork(files, path);
-            int ref = -1, err = files.count(path) ? -39 : -43;
+            int ref = -1, err = files.hasFile(path) ? -39 : -43;
             if (!fork.empty() && resourceFiles.size() < 16)
             {
                 ref = 3 + resourceFiles.size();
+                while (resourceFiles.count(ref)) ++ref;
                 resourceFiles.emplace(ref, fork);
                 mem.write16(0xa5a, ref);
                 err = 0;
@@ -385,9 +471,8 @@ bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allo
             std::string text;
             for (unsigned i = 1; i <= len; ++i) text += char(mem.read8(name + i));
             Bytes key = text;
-            auto bytes = lookup(type, 0, &key);
-            auto h = bytes.empty() ? 0u : copyHandle(allocatePtr, bytes.data(), bytes.size());
-            mem.write16(0xa60, bytes.empty() ? -192 : h ? 0 : -108);
+            auto [h, size] = getResource(type, 0, allocatePtr, op == 0xa820, &key);
+            mem.write16(0xa60, !size ? -192 : h ? 0 : -108);
             mem.write32(usp + 8, h);
             core->set_reg(USP, usp + 8);
             if (trace) fprintf(stderr, "  GetNamedResource %08x %s -> %08x\n", type, text.c_str(), h);
@@ -413,13 +498,12 @@ bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allo
             if (!valid(usp, 10)) return false;
             auto type = mem.read32(usp + 2);
             auto id = mem.read16(usp);
-            auto bytes = lookup(type, id);
-            auto h = bytes.empty() ? 0u : copyHandle(allocatePtr, bytes.data(), bytes.size());
-            mem.write16(0xa60, bytes.empty() ? (op == 0xa81f ? -192 : 0) : h ? 0 : -108);
+            auto [h, size] = getResource(type, id, allocatePtr, op == 0xa81f);
+            mem.write16(0xa60, !size ? (op == 0xa81f ? -192 : 0) : h ? 0 : -108);
             mem.write32(usp + 6, h);
             core->set_reg(USP, usp + 6);
             if (trace) fprintf(stderr, "  %s type=%08x id=%u bytes=%zu handle=%08x\n",
-                               op == 0xa81f ? "Get1Resource" : "GetResource", type, id, bytes.size(), h);
+                               op == 0xa81f ? "Get1Resource" : "GetResource", type, id, size, h);
             break;
         }
         case 0xa019: // InitZone
@@ -437,11 +521,6 @@ bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allo
             if (trace) fprintf(stderr, "  InitZone size=%u masters=%u\n", zone.size, masters);
             break;
         }
-        case 0xa01b: // SetZone
-            if (a0 != appZone && (!zone.first || a0 != zone.base)) return false;
-            mem.write32(0x118, a0);
-            result(0);
-            break;
         case 0xa122: // NewHandle
         case 0xaa07: // NewPixPat, initial pattern only
         {
@@ -482,7 +561,7 @@ bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allo
             auto id = mem.read16(usp);
             auto it = resourceFiles.find(mem.read16(0xa5a));
             if (it == resourceFiles.end()) return false;
-            auto code = resource(it->second, 0x434f4445, id);
+            auto code = resource(it->second.fork, 0x434f4445, id);
             if (code.size() < 6 || word(code, 0) == 0xa89f) return false;
             uint64_t table = uint64_t(core->reg(A5)) + mem.read16(0x934) + word(code, 0);
             unsigned count = word(code, 2);
@@ -542,28 +621,6 @@ bool Machine::resourceTrap(uint16_t op, const Files &files, Runtime::NewPtr allo
             core->set_reg(USP, usp + 4);
             break;
         }
-        case 0xa025: // GetHandleSize, exact logical size without zone padding
-            if (!handles.count(a0)) result(-109);
-            else
-            {
-                result(0);
-                auto size = handleSizes.at(a0);
-                core->set_reg(D0, size);
-                if (size) mem.write16(sp, mem.read16(sp) & ~4);
-            }
-            break;
-        case 0xa024: // SetHandleSize, preserve identity and old storage on failure
-        {
-            if (!handles.count(a0)) { result(-109); break; }
-            if (pinned.count(a0)) { result(-117); break; } // memLockedErr
-            result(resizeHandle(a0, core->reg(D0), allocatePtr));
-            break;
-        }
-        case 0xa02a: // HUnlock
-        case 0xa064: // MoveHHi
-        case 0xa029: // HLock: fixed guest master pointers never move
-            result(handles.count(a0) ? 0 : -109);
-            break;
         case 0xa9a3: // ReleaseResource
         {
             if (!valid(usp, 4)) return false;

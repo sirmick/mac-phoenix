@@ -1,14 +1,30 @@
-# A/UX on Executor • handover after Commando file selection
+# A/UX on Executor • handover after the interactive CommandShell prompt
 
-**Resume with CDEF 257 popup tracking.** Work on `wash/aux311` in
-`~/src/mac-phoenix-wt/aux311`. Topic branch on origin. No main merge. The product is
+[Mount the Q800 disk](AUX311.md#mount-the-q800-disk) with `aux-mount`
+for CommandShell and the automation session. Native saves a separate
+overlay. Both WASM builds use browser-local IndexedDB. The packaged
+Terminal still runs in its own temporary tree.
+
+**[Start here next session](#next-session).** Read [scheduling and ownership](AUX-Scheduling.md)
+for the Q800 evidence, private reference paths and threaded build. The
+previous `wash/aux311` milestone merged in 0753c5139. The scheduler work
+is in `~/src/mac-phoenix`. The product is
 Executor with stock Finder on Qt and WASM, using a separate 68040 for
 UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
 
-* [Live coverage](http://devel.home.arpa:8313/) shows 154/157 reference
-  entries reached, including 125/125 Toolbox words. **Generated Pascal**
-  lists 83 adapters. The candidate inventory stands at 206/1,306.
-  [Counting rules](AUX-Coverage.md).
+* [Interactive Terminal](AUX311.md#commando-in-terminal) runs `cmdo ls`
+  and `cmdo grep` in the shell session. [Live coverage](http://devel.home.arpa:8311/)
+  includes all 562 startup probes. All 562 titles drew twice in Qt.
+  See [catalogue coverage](AUX-Coverage.md#commando-startup-sweep) for
+  the Q800 measurements and the narrower WASM checks.
+  [Secondary dialog edits](AUX-Coverage.md#secondary-dialog-edits) cover
+  Continue, Cancel and reopening. The [program breakdown](http://devel.home.arpa:8311/#apps)
+  separates callers across exec. All four Qt replays reached a guest shell prompt and completed the subsequent Commando job.
+* [Output and Error](AUX-Hybrid.md#h4--output-and-error) now use
+  CDEF 257 and the original shell. The local coverage report at
+  `build/h4/aux-coverage.html` shows 170/172 routed, 169 reached in Qt,
+  156 Pascal and 20 register adapters, with 298/1,315 candidate routes.
+  [Manual work remaining](AUX-Coverage.md#where-manual-work-remains).
 * [Files to search](AUX-Hybrid.md#h3--files-to-search) uses the private
   UNIX tree. Qt runs grep on a selected file. Chromium also covers
   cancellation, removal, multiple files, quoting and Finder return.
@@ -27,38 +43,154 @@ UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
 
 ## How to extend the generator
 
-1. Start with a family from the successful Q800 trace. Inspect the
-   Multiversal YAML and the generated registration. Add suitable names
-   to DIRECT in [bridge.py](../../tools/aux311/bridge.py). The generator
-   checks PASCAL_TRAP, derives reversed stack offsets, signed widths,
-   padded slots, copies, object lookups and result writes. Unknown layouts
-   fail. Only use OUT types for actual output arguments. Do not assume
-   pointer direction from spelling alone.
-2. For new object identities, ownership, callbacks or nested pointers use
-   CUSTOM and implement doName in [bridge.cpp](../../executor/core/aux68k/bridge.cpp).
+1. Pick a [signature to review](http://devel.home.arpa:8311/#view=Review+signatures)
+   or [missing metadata](http://devel.home.arpa:8311/#view=Missing+metadata).
+   See [how to mine the signatures](AUX-Coverage.md#signature-review).
+   Read the ROMlib implementation. Check lifetime, size, aliasing, conditional
+   writes and any assumptions about Mac state. For a simple Pascal call add
+   `aux: direct` under the function in [Multiversal](../../executor/core/multiversal/defs).
+   Use `direction: in`, `out` or `inout` on each supported mutable pointer.
+   A partial write needs the original bytes. Const inputs already copy in.
+   Strings need special care as an output reserves a whole Str255.
+   Set `aux-sync` on each object argument. Menu mutations use `aux-sync: menu`
+   to update resource-backed records while preserving the Commando popup path.
+   An equal pair in `aux-range` accepts a single value, as for FONT and DRVR. See EnableItem for an inclusive
+   `aux-range` and GetKeys for a 16-byte output and `aux-front` gating.
+   For a text slice, `aux-buffer: [fb, bc]` names the offset and length
+   arguments. Use `[ln]` for length alone. The bridge copies up to 32767
+   bytes and passes offset zero. TESetText uses `replace-text` to verify
+   the resulting length before mirroring it. Use `aux-port: metrics` for
+   a temporary port or `drawing` for a dialog. Window arguments require
+   a registered dialog. HideWindow uses `idle-window` to reject an active
+   update. FrontWindow uses `aux-result: window` to translate the result.
+2. For new identities, ownership, callbacks or nested pointers use
+   `aux: custom` and implement doName in [bridge.cpp](../../executor/core/aux68k/bridge.cpp).
+   Set `aux-retry: true` if the handler can yield before returning.
    Keep COFF values away from the Mac address translator. Use Machine
-   memory and USP. Raw and register conventions need explicit handling.
-   EqualString A23C passes lengths in D0 and strings in A0/A1.
+   memory for guest addresses. [Register calls](AUX-Coverage.md#register-calls)
+   take their arguments from Multiversal register fields. Use `aux: guest`
+   for register calls on the private heap in resources.cpp. The guest
+   handler reports an error or success, or an empty optional for an
+   unsupported call. GetHandleSize returns the size or a negative error.
+   EqualString A23C still handles packed lengths and trap bits by hand.
 3. Run `python3 tools/aux311/bridge.py` with PyYAML. Review and commit
-   [pascal.inc](../../executor/core/aux68k/pascal.inc), then run the
+   [pascal.inc](../../executor/core/aux68k/pascal.inc),
+   [register.inc](../../executor/core/aux68k/register.inc) and
+   [guest_register.inc](../../executor/core/aux68k/guest_register.inc), then run the
    generator with `--check`. Builds use the committed output. The
    standalone UNIX tests omit the optional host callback so the WASM
    test executable does not pull in all of ROMlib.
 4. Test observable values as well as call order. Keep the synthetic
-   desktop.aux_dialog test and both real binary replays. Regenerate the
+   desktop.aux_dialog test and real binary replays. Regenerate the
    coverage report at each milestone.
 
-## Next batch
+The [Finder exit notification fix](AUX-Hybrid.md#qt-launch-stress) reduced
+00004d76 from 26/60 to 0/60 stressed Qt sessions. The regression
+uses a synthetic caller with application-death notifications enabled.
+The expanded selection including ResourceTest passed 108 native, 103
+threaded WASM and 100 single-thread WASM checks. Chromium passed
+Finder disk opening, ordinary guest launches, mounted CommandShell
+and the Commando suite on both builds.
 
-Trace the Output and Error popups on Q800 and compare the resulting
-redirection in the shell. CDEF 257 draws but tracking is incomplete.
-Keep the Pack3 bridge scoped to 4000 until a trace establishes another
-layout. Its multi-file list is specific to this guest. Verify a second
-dialog family before widening it. The three missing reference
-calls are getdomainname, _gettimeofday and TCGETA. They did not prevent
-the default ls command from running.
-Keep CommandShell as a second consumer at A08B. The intermittent
-Finder fault at 00004d76 remains open.
+## Next session
+
+For further job control work, start with a background reader and a
+foreground pipeline on a disposable Q800. Compare the process groups
+and signal recipients before extending setsid or adding setpgid.
+Keep the packaged Terminal and live demos separate.
+
+## CommandShell lifetime
+
+On 2026-12-21 the [mounted replays](AUX311.md#mount-the-q800-disk)
+passed on native Qt and both Chromium WASM builds. Control-C preserved
+the shell, marker and cwd. A second pipeline produced output. Exit
+closed the window and Command-N opened a working shell in the same app.
+These are emulation results. The Q800 reference was a private snapshot.
+
+* Shell 173 exited with status 0. The kernel posted SIGCLD (18) to
+  CommandShell 171. Its mask went from 0 to 0x20000 in the handler at
+  100080c0, which sets a flag. The stack return stub loaded syscall
+  150 and executed TRAP #15. After sigcleanup the mask was zero.
+  Signal 6 also ran before C1 selected readable. The master read failed
+  with EIO (5), then wait returned 173 and status 0. This sequence
+  establishes both paths. It doesn't isolate which event is sufficient.
+* Mounted native Executor at the local checkpoint 527c434f6 saw shell 2
+  exit with status 0. CommandShell kept selecting and reading fd 6
+  without calling wait. Changing EOF to EIO alone left it polling.
+  Delivering SIGCLD and returning through sigcleanup reached wait.
+  CloseWindow unlinks the guest WindowRecord and disposes the ROMlib
+  copy. TMDispose releases the terminal. MenuKey and HiliteMenu use
+  ROMlib on the Mac owner for Command-N.
+* In the next window, `cat | cat` ran in shell 174's foreground group.
+  C1 termio flags were 0506/0005/00bd/003b, with ISIG, ICANON, ECHO
+  and VINTR 03. Control-C posted SIGINT to 174 and both cats. On a
+  repeat, both reads (47f03b58) and wait (00009108) had D0 = 4
+  and carry set before signal processing. Neither cat returned to user
+  code. Shell 174 entered 00001bc8 with mask 2, SP fffffcf0, return
+  stub fffffd14 and context fffffd1c. It returned via sigcleanup and
+  retried wait. Shell 174 reaped 183 and PID 1 reaped the reparented
+  184, both with raw status 2. The original run printed `174 kept`
+  and `/tmp` before and after. `echo again | cat` printed `again`.
+* Originally, Executor echoed VINTR into TMStream and stopped at
+  A08B (1002798e). It now signals the foreground group. Qt recorded
+  shell 2 reaping 3 and the runtime collecting orphan 4 with status 2.
+  In a separate 18-interrupt run, all 36 cats were accounted for and
+  shell 2 still printed `2 kept`, `/tmp` and the next pipeline result.
+  The packaged Terminal retains its independent restart behaviour.
+
+Private evidence under `build/pty-lifetime/` includes `exit2.log`,
+`qint.log`, `q5.log`, `native-exit.log`, `native-int.log`, `eio.log`, `reopen.log` and `stress.log`.
+The isolated VM was stopped. Use a fresh disposable mount per native
+run. Type a line after starting the pipeline, interrupt, then check
+the shell state and a second pipeline. Use aux-stop only for cleanup.
+
+```sh
+cd /tmp
+marker=kept
+echo "$$ $marker"
+pwd
+cat | cat
+# Press Control-C after entering a line, then run the following.
+echo "$$ $marker"
+pwd
+echo again | cat
+```
+
+**Where to look.** The private startup and keyboard traces are
+`build/pty/q.log` and `build/pty/keys.log`. The isolated Q800 VM was stopped.
+See [scheduling and ownership](AUX-Scheduling.md) for reference material.
+Enable `EXECUTOR_AUX_TRACE=1` for the native replay. Keep private logs
+and disk data out of the web root and Git.
+
+* [runtime.cpp](../../executor/core/aux68k/runtime.cpp) owns the PTY,
+  process table, parked syscalls and scheduler. Start with `Pty::send`,
+  `Runtime::State::terminate`, wait (#7), signal (#48), select (#82),
+  the disposition and mask calls (#129–131), setsid (#146), sigcleanup
+  (#150) and `Runtime::run`.
+* [Machine::deliverSignal](../../executor/core/aux68k/machine.cpp) saves
+  the ordinary integer context. Toolbox switches stay on the Mac owner.
+  Mounted WASM uses local slices. Native can hand UNIX work to the worker.
+* [Guest tests](../../executor/tests/aux68k.cpp) cover drained-master
+  carry and EIO, child notification during read, masked PTY interrupts,
+  coalescing and signal return. The targeted selection below passed 93
+  native, 88 threaded WASM and 85 single-thread WASM checks. The first
+  native run and a separate redirection replay hit the known Finder
+  fault at 00004d76. Both passed on retry. All four Qt coverage runs and
+  both Chromium hybrid suites passed on the final runs.
+
+See [kernel gaps and acceptance tests](AUX-Roadmap.md#kernel-work-remaining)
+and [all 101 missing syscall slots](AUX-Roadmap.md#missing-syscall-slots).
+The two missing calls in the Commando sample are getdomainname and
+_gettimeofday.
+
+## Other open work
+
+
+Check scroll tracking with a nonempty field in awk. Opening panels alone
+does not exercise dragging a scrollbar. Private Q800 startup traces for
+awk, sort, f77 and xterm are in `build/scroll/q-*.log`. Use AUX_CENSUS=1
+when collecting long runs to go past 500 outer A-lines. The isolated
+snapshot VM was stopped.
 
 ## Apple did generate glue
 
@@ -83,7 +215,7 @@ Finder fault at 00004d76 remains open.
 
 ## Restart and verification
 
-Local inputs already exist under `build/auxdisk`. Use `trace/option.log`
+The private fixtures remain under `~/src/mac-phoenix-wt/aux311/build/auxdisk`. Use `trace/option.log`
 `trace/grep.log` and `trace/picker.log` with the Qt logs in AUX-Coverage.md
 for the current pairs and `gh/` for the four archived
 source inputs. The ROM, disk, traces and extracted binaries stay private.
@@ -92,26 +224,28 @@ demos alone. For a new trace see [replay](AUX-Hybrid.md#replay) and
 [report regeneration](AUX-Coverage.md#regenerate).
 
 ```sh
-cd ~/src/mac-phoenix-wt/aux311
+cd ~/src/mac-phoenix
+root=~/src/mac-phoenix-wt/aux311/build/auxdisk/trace/h3
 git status -sb
-ninja -C build -j8 executor-desktop executor_aux_tests executor_tests
-ctest --test-dir build -j3 -R '^executor\.(Aux68k\..*|QuickDraw\..*|Dialogs\..*|desktop\.(aux_dialog|aux311|finder|apple761))$' --output-on-failure
-AUX_ALL=1 executor/tests/desktop_hybrid.sh build/executor-desktop build/auxdisk/trace/h3 ~/storage/web-library/boot-7.6.1.img
-AUX_COMMAND=grep executor/tests/desktop_hybrid.sh build/executor-desktop build/auxdisk/trace/h3 ~/storage/web-library/boot-7.6.1.img
-AUX_COMMAND=grep AUX_FILES=1 executor/tests/desktop_hybrid.sh build/executor-desktop build/auxdisk/trace/h3 ~/storage/web-library/boot-7.6.1.img
-ninja -C build-wasm -j8 executor-web-page executor_aux_tests executor_tests
+cmake --build build -j8 --target executor-desktop executor_aux_tests executor_tests
+ctest --test-dir build -j3 -R '^executor\.(aux_bridge|Aux68k\..*|AuxScheduler\..*|ResourceTest\..*|QuickDraw\..*|Dialogs\..*|desktop\.(aux_dialog|aux311|aux_redirect|finder|apple761))$' --output-on-failure
+AUX_REDIRECT=1 executor/tests/desktop_hybrid.sh build/executor-desktop "$root" ~/storage/web-library/boot-7.6.1.img
+AUX_ALL=1 executor/tests/desktop_hybrid.sh build/executor-desktop "$root" ~/storage/web-library/boot-7.6.1.img
+AUX_COMMAND=grep executor/tests/desktop_hybrid.sh build/executor-desktop "$root" ~/storage/web-library/boot-7.6.1.img
+AUX_COMMAND=grep AUX_FILES=1 executor/tests/desktop_hybrid.sh build/executor-desktop "$root" ~/storage/web-library/boot-7.6.1.img
+cmake --build build-wasm -j8 --target executor-web-page executor_aux_tests executor_tests
 python3 -B tools/macdecode/test_aux_coverage.py
 ```
 
 Native and browser tests now check command execution and
-CommandShell A08B. Change both when progress moves either boundary. Run
+the CommandShell prompt, keyboard input and return to Finder. Run
 `executor/tests/web/tab_aux.mjs` with the WASM page directory, the System
 image and the hybrid fixture root as its three arguments. The configured
 CTest Playwright directory was stale. The direct Chromium run used
 `NODE_PATH=~/.npm/_npx/e41f203b7505f1fb/node_modules` and
 `CHROMIUM=~/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell`. Verify installed paths before reuse.
 
-Verified 94 native and 90 WASM passes with one intentional skip on
+The earlier file selection milestone verified 94 native and 90 WASM passes with one intentional skip on
 each host. Qt passed ls, ls -a, grep, cancellation for each command
 and five repeated pairs. Chromium passed all previous interactions,
 grep match and no-match cases and the shell pipeline. The generated

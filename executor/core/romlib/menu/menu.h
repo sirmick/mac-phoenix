@@ -47,6 +47,10 @@ extern mextp ROMlib_mitemtop(MenuHandle mh, INTEGER item, StringPtr *ssp);
    menuWidth and menuHeight), as 8.6 does for the calls that change it */
 extern void ROMlib_dirty_menu_size(MenuHandle mh);
 extern INTEGER ROMlib_mentosix(INTEGER mid);
+// A single flat popup can also be driven across host event turns.
+LONGINT ROMlib_draw_popup(MenuHandle mh, Point origin, INTEGER item, Rect &bounds);
+INTEGER ROMlib_choose_popup(MenuHandle mh, Rect bounds, Point mouse, INTEGER old);
+void ROMlib_close_popup();
 extern LONGINT ROMlib_menuhelper(MenuHandle mh, Rect *saver, LONGINT where,
                                  Boolean ispopup, INTEGER ndisplayed);
 extern Boolean ROMlib_shouldalarm(void);

@@ -2,7 +2,9 @@
 
 Source after attaching with gdb-multiarch. See docs/executor/AUX-Hybrid.md.
 Keep the trace private. Observe the first few A-lines and selected syscalls.
-AUX_NESTED=1 also records nested calls under UpdateDialog and TrackControl.
+AUX_NESTED=1 also records nested calls under UpdateDialog, DialogSelect and TrackControl.
+AUX_COMMANDSHELL=1 observes a fresh CommandShell launch for 620 outer
+A-lines, including the Communications Toolbox selector pointed to by A0.
 Tracing the live event loop slows the UI down.
 """
 
@@ -89,13 +91,14 @@ def observe():
     # syscalls from the COFF program and its libraries after UI startup.
     census = bool(os.environ.get('AUX_CENSUS'))
     nested = bool(os.environ.get('AUX_NESTED'))
-    remaining = 500
+    remaining = 620 if command_shell else 500
     for site in sites:
         watch(site)
     pending = {}
     returns = {}
     after_line = False
     resume = None
+    popup = None
     while True:
         run('continue')
         pc = reg('pc')
@@ -103,14 +106,33 @@ def observe():
         if int(registers.split('URP ')[1][:8], 16) != root:
             continue
         usp = int(registers.split('A7(USP) = ')[1][:8], 16) if pc in sites or pc == aline else reg("sp")
+        if popup and pc == popup[0]:
+            report(f'  PopUpMenuSelect result={user(usp, 4).hex()}')
+            popup[1].delete()
+            popup = None
+            lines.enabled = True
+            continue
         if pc == aline:
             addr = saved_pc()
             if resume is not None:
-                report(f'  nested {addr:08x} {user(addr, 2).hex()} stack={user(usp, 12).hex()}')
+                inner = user(addr, 2).hex()
+                report(f'  nested {addr:08x} {inner} stack={user(usp, 12).hex()}')
+                if inner == 'a80b':
+                    # Let the ROM track the mouse at normal speed. Resume
+                    # at the CDEF to observe DeleteMenu and the item marks.
+                    lines.enabled = False
+                    popup = (addr + 2, watch(addr + 2))
                 continue
             op = user(addr, 2)
             report(f'aline {addr:08x} {op.hex()} D0={reg("d0"):08x} A5={reg("a5"):08x} USP={usp:08x}')
+            if op.hex() == 'a954':
+                frame = user(usp, 26)
+                if len(frame) == 26:
+                    bounds = int.from_bytes(frame[18:22], 'big')
+                    report(f'  NewControl proc={frame[4:6].hex()} frame={frame.hex()} bounds={user(bounds, 8).hex()}')
             arg0 = reg('a0')
+            if op.hex() == 'a08b':
+                report(f'  CTB block={user(arg0, 2).hex()}')
             if op in (b'\xa2\x14', b'\xa2\x07'):
                 report(f'  volume before={user(arg0, 122).hex()}')
             if op == b'\xa9\xd2':
@@ -150,23 +172,34 @@ def observe():
                 if name:
                     length = int.from_bytes(user(name, 1), "big")
                     report(f'  name={user(name + 1, length)!r}')
-            if not census:
+            if command_shell or not census:
                 remaining -= 1
-            lines.enabled = nested and op.hex() in ('a978', 'a968')
+            lines.enabled = nested and op.hex() in ('a978', 'a968', 'a980')
             after_line = True
             # LoadSeg retries the jump-table entry after patching it.
             resume = addr - 4 if op == b'\xa9\xf0' else addr + 2
+            if op.hex() == 'a9ea':
+                pack_frame = user(usp, 28)
+                reply = int.from_bytes(pack_frame[8:12], 'big')
+                report(f'  Pack3 frame={pack_frame.hex()}')
             if op.hex() == 'adea':  # Pack3 auto-pops the glue's return address
-                args = user(usp, 38)
-                resume = int.from_bytes(args[:4], 'big')
-                reply = int.from_bytes(args[12:16], 'big')
-                report(f'  Pack3 frame={args.hex()}')
+                pack_frame = user(usp, 38)
+                resume = int.from_bytes(pack_frame[:4], 'big')
+                reply = int.from_bytes(pack_frame[12:16], 'big')
+                report(f'  Pack3 frame={pack_frame.hex()}')
             line_return = watch(resume)
             continue
         elif pc == resume:
-            if op.hex() == 'adea' and args[4:6] == bytes.fromhex('0004'):
+            if op.hex() == 'a954':
+                h = int.from_bytes(user(usp, 4), 'big')
+                ctrl = int.from_bytes(user(h, 4), 'big') if h else 0
+                if ctrl >= 12:
+                    report(f'  NewControl result={h:08x} header={user(ctrl - 12, 12).hex()} record={user(ctrl, 41).hex()}')
+            if op.hex() == 'a9ea' and pack_frame[:2].hex() == '0003':
                 report(f'  SFReply={user(reply, 74).hex()}')
-                if args[10:12] == bytes.fromhex('0fa0'):
+            if op.hex() == 'adea' and pack_frame[4:6] == bytes.fromhex('0004'):
+                report(f'  SFReply={user(reply, 74).hex()}')
+                if pack_frame[10:12] == bytes.fromhex('0fa0'):
                     head = int.from_bytes(user(reply - 240, 4), 'big')
                     if head:
                         report(f'  first FileRec={user(head, 22).hex()}')
@@ -211,6 +244,8 @@ def observe():
                 if name:
                     length = int.from_bytes(user(name, 1), 'big')
                     report(f'  outName={user(name + 1, length)!r}')
+            if command_shell and not remaining:
+                return
             if census or remaining:
                 lines.enabled = True
             line_return.delete()
@@ -266,9 +301,10 @@ def observe():
             returns[target] = watch(target)
 
 
+command_shell = bool(os.environ.get('AUX_COMMANDSHELL'))
 entry = watch(0x100001ee)
 run('continue')
 entry.delete()
 root = int(run('monitor info registers').split('URP ')[1][:8], 16)
-report(f'cmdo URP={root:08x}')
+report(('CommandShell' if command_shell else 'cmdo') + f' URP={root:08x}')
 observe()

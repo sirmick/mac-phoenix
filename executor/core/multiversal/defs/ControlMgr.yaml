@@ -269,9 +269,11 @@
 
 - function:
     name: SetControlTitle
+    aux: direct
     args:
       - name: c
         type: ControlHandle
+        aux-sync: control
       - name: t
         type: ConstStringPtr
     trap: 0xA95F
@@ -281,11 +283,14 @@
 
 - function:
     name: GetControlTitle
+    aux: direct
     args:
       - name: c
         type: ControlHandle
+        aux-sync: none
       - name: t
         type: StringPtr
+        direction: out
     trap: 0xA95E
     executor: C_
 
@@ -293,9 +298,11 @@
 
 - function:
     name: HideControl
+    aux: direct
     args:
       - name: c
         type: ControlHandle
+        aux-sync: control
     trap: 0xA958
     executor: C_
 
@@ -303,9 +310,11 @@
 
 - function:
     name: ShowControl
+    aux: direct
     args:
       - name: c
         type: ControlHandle
+        aux-sync: control
     trap: 0xA957
     executor: C_
 
@@ -313,6 +322,7 @@
 
 - function:
     name: HiliteControl
+    aux: custom
     args:
       - name: c
         type: ControlHandle
@@ -345,6 +355,7 @@
 
 - function:
     name: UpdateControls
+    aux: custom
     args:
       - name: wp
         type: WindowPtr
@@ -357,6 +368,7 @@
 
 - function:
     name: NewControl
+    aux: custom
     return: ControlHandle
     args:
       - name: wst
@@ -417,9 +429,11 @@
 
 - function:
     name: SetControlReference
+    aux: direct
     args:
       - name: c
         type: ControlHandle
+        aux-sync: control
       - name: data
         type: LONGINT
     trap: 0xA95B
@@ -429,10 +443,12 @@
 
 - function:
     name: GetControlReference
+    aux: direct
     return: LONGINT
     args:
       - name: c
         type: ControlHandle
+        aux-sync: none
     trap: 0xA95A
     executor: C_
 
@@ -463,10 +479,12 @@
 
 - function:
     name: GetControlVariant
+    aux: direct
     return: INTEGER
     args:
       - name: c
         type: ControlHandle
+        aux-sync: none
     trap: 0xA809
     executor: C_
 
@@ -530,9 +548,11 @@
 
 - function:
     name: SetControlValue
+    aux: direct
     args:
       - name: c
         type: ControlHandle
+        aux-sync: control
       - name: v
         type: INTEGER
     trap: 0xA963
@@ -542,10 +562,12 @@
 
 - function:
     name: GetControlValue
+    aux: direct
     return: INTEGER
     args:
       - name: c
         type: ControlHandle
+        aux-sync: none
     trap: 0xA960
     executor: C_
 
@@ -553,9 +575,11 @@
 
 - function:
     name: SetControlMinimum
+    aux: direct
     args:
       - name: c
         type: ControlHandle
+        aux-sync: control
       - name: v
         type: INTEGER
     trap: 0xA964
@@ -565,10 +589,12 @@
 
 - function:
     name: GetControlMinimum
+    aux: direct
     return: INTEGER
     args:
       - name: c
         type: ControlHandle
+        aux-sync: none
     trap: 0xA961
     executor: C_
 
@@ -576,9 +602,11 @@
 
 - function:
     name: SetControlMaximum
+    aux: direct
     args:
       - name: c
         type: ControlHandle
+        aux-sync: control
       - name: v
         type: INTEGER
     trap: 0xA965
@@ -588,10 +616,12 @@
 
 - function:
     name: GetControlMaximum
+    aux: direct
     return: INTEGER
     args:
       - name: c
         type: ControlHandle
+        aux-sync: none
     trap: 0xA962
     executor: C_
 
@@ -599,9 +629,11 @@
 
 - function:
     name: MoveControl
+    aux: direct
     args:
       - name: c
         type: ControlHandle
+        aux-sync: control
       - name: h
         type: INTEGER
       - name: v
@@ -631,9 +663,11 @@
 
 - function:
     name: SizeControl
+    aux: direct
     args:
       - name: c
         type: ControlHandle
+        aux-sync: control
       - name: width
         type: INTEGER
       - name: height

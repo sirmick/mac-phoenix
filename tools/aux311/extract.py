@@ -19,7 +19,7 @@ HYBRID = ('mac/bin/cmdo mac/bin/%cmdo mac/bin/Commando mac/lib/cmdo/l/ls mac/lib
           'mac/bin/CommandShell mac/bin/%CommandShell shlib/libmac1_s').split()
 
 
-def read_files(image, names):
+def read_files(image, names, *, catalogue=False):
     # Locate the root partition by Apple Partition Map name and type.
     for index in range(1, 65):
         image.seek(index * 512)
@@ -61,17 +61,35 @@ def read_files(image, names):
         return b''.join(read(i, 8192) if i else bytes(8192)
                         for i in blocks[:(size + 8191) // 8192])[:size]
 
-    def lookup(directory, leaf):
+    def entries(directory):
         data = contents(directory, 4)
         pos = 0
         while pos < len(data):
             number, length, chars = struct.unpack_from('>IHH', data, pos)
             if length < 8 + chars or pos + length > len(data):
                 raise ValueError('bad directory record')
-            if number and data[pos + 8:pos + 8 + chars] == leaf.encode('ascii'):
-                return number
+            if number:
+                yield data[pos + 8:pos + 8 + chars], number
             pos += length
+
+    def lookup(directory, leaf):
+        for name, number in entries(directory):
+            if name == leaf.encode('ascii'):
+                return number
         raise ValueError(f'missing {leaf} in directory {directory}')
+
+    if catalogue:
+        parent = lookup(lookup(lookup(2, 'mac'), 'lib'), 'cmdo')
+        for group, directory in entries(parent):
+            if group in (b'.', b'..'):
+                continue
+            for leaf, ino in entries(directory):
+                if leaf in (b'.', b'..'):
+                    continue
+                if len(group) != 1 or not group.isalnum() or not leaf or not all(
+                        chr(c).isalnum() or c in b'+-_.' for c in leaf):
+                    raise ValueError('unexpected Commando name')
+                yield 'mac/lib/cmdo/' + (group + b'/' + leaf).decode('ascii'), contents(ino, 8)
 
     for name in names:
         number = 2

@@ -682,6 +682,7 @@
 
 - function:
     name: HLock
+    aux: guest
     args:
       - name: h
         type: Handle
@@ -694,6 +695,7 @@
 
 - function:
     name: HUnlock
+    aux: guest
     args:
       - name: h
         type: Handle
@@ -807,6 +809,7 @@
 
 - function:
     name: SetZone
+    aux: guest
     args:
       - name: hz
         type: THz
@@ -819,6 +822,7 @@
 
 - function:
     name: DisposeHandle
+    aux: guest
     args:
       - name: h
         type: Handle
@@ -831,6 +835,7 @@
 
 - function:
     name: GetHandleSize
+    aux: guest
     return: Size
     args:
       - name: h
@@ -845,6 +850,7 @@
 
 - function:
     name: SetHandleSize
+    aux: guest
     args:
       - name: h
         type: Handle
@@ -901,6 +907,7 @@
 
 - function:
     name: GetPtrSize
+    aux: guest
     return: Size
     args:
       - name: p
@@ -976,6 +983,7 @@
 
 - function:
     name: MoveHHi
+    aux: guest
     args:
       - name: h
         type: Handle

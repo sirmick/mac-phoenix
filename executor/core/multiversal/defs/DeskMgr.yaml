@@ -89,6 +89,7 @@
 
 - function:
     name: SystemTask
+    aux: direct
     trap: 0xA9B4
     executor: C_
 

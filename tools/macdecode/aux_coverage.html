@@ -16,6 +16,11 @@ main{padding:24px 0 60px}.muted,small{color:#50677d}small{font-size:13px}
 meter{width:100%;height:10px;display:block;margin:6px 0 10px;border:0;background:#e7eff3;border-radius:5px}
 meter::-webkit-meter-bar{border:none;background:#e7eff3;height:10px}meter::-webkit-meter-optimum-value{background:#087e72}
 meter::-moz-meter-bar{background:#087e72}
+#catalogue{border-left:4px solid #087e72}
+#catalogue ul{padding:0;list-style:none;margin:10px 0}
+#catalogue li{margin:6px 0}
+#catalogue a,.detail a{font-weight:600}
+#commands{max-height:185px;overflow:auto;font:14px/1.8 monospace}
 #stops{margin:13px 0}.stop{font-size:14px;color:#842c30;font-weight:600;background:#fbe8e6}
 button,select,input{font:inherit;font-size:14px;padding:8px 11px;border-radius:6px;border:1px solid #c2ceda;background:white;color:#1d3950}
 button,select,summary{cursor:pointer}button:hover,select:hover{border-color:#007666}button[aria-pressed=true]{background:#14536a;color:white;border-color:#14536a}
@@ -40,7 +45,31 @@ td b{overflow-wrap:anywhere}.tag{white-space:nowrap;display:inline-block;border-
 <h1>A/UX API coverage</h1>
 <p class="muted">Executor · 68k COFF bridge · Q800 reference compared with Qt</p>
 <div class="cards" id="cards"></div>
-<p class="sub">Each entry point counts once. A route can handle just the arguments seen so far. These percentages measure dispatch coverage, not application compatibility.</p>
+<p class="sub">Each entry point counts once. A route can handle just the arguments seen so far. The catalogue measures which Commando dialogs reach their first screen.</p>
+<section id="apps" class="panel">
+<div class="line"><h2>Missing APIs by program</h2><b id="app-total" class="push"></b></div>
+<p class="sub">Qt replays of CommandShell and Commando with ls and grep. The shell and its children are counted separately after exec. Each API counts once per program. Select a program for its observed calls or an API for details.</p>
+<div class="scroll"><table id="app-table">
+<thead><tr><th>Program</th><th>Routed / seen</th><th>Stopped here</th><th>Continued after calling</th></tr></thead>
+<tbody></tbody></table></div>
+<p class="sub" id="unseen"></p>
+</section>
+<section id="commandshell" class="panel" hidden>
+<div class="line"><h2>CommandShell · Q800 startup</h2><a id="startup-gaps" class="push" href="#view=CommandShell+gaps"></a></div>
+<p class="sub" id="startup-count"></p>
+<p id="shell-stop"></p>
+<details id="ctb"><summary id="ctb-count"></summary>
+<div class="scroll"><table><thead><tr><th>Selector</th><th>Call</th><th>Q800 hits</th><th>Qt</th></tr></thead><tbody id="selectors"></tbody></table></div>
+</details>
+</section>
+<section id="catalogue" class="panel" hidden>
+<div class="line"><h2>Commando startup</h2><b id="drawn" class="push"></b></div>
+<p class="sub">Qt opened each definition with Apple’s cmdo. A title confirms drawing. The sweep stops before running the command.</p>
+<ul id="blockers"></ul>
+<details id="list"><summary>Browse commands</summary>
+<div class="line" style="margin:10px 0"><input id="command-search" type="search" placeholder="Find a command" aria-label="Find a command"><select id="outcome" aria-label="Startup outcome"><option value="">All outcomes</option></select><small id="command-count"></small></div>
+<div id="commands"></div></details>
+</section>
 <div id="stops" class="line"></div>
 <details><summary>Breakdown by API family</summary>
 <div class="scroll"><table id="groups"><thead><tr><th>Family</th><th>Routed / inventory</th><th>Q800 routed</th><th>Q800 gaps</th><th class="bar">Q800 coverage</th></tr></thead><tbody></tbody></table></div></details>
@@ -48,14 +77,15 @@ td b{overflow-wrap:anywhere}.tag{white-space:nowrap;display:inline-block;border-
 <p><b>Reference</b> · A/UX 3.1.1 on QEMU q800. CommandShell launched Commando. Return ran <code id="command"></code>. The directory listing appeared and the shell exited 0. Counts combine the selected replays. Each entry lists its sources. The observer records outer A-lines, COFF and library syscalls, and final exit. With nested tracing, it also counts guest application callbacks during dialog updates and control tracking. Calls from ROM and system code inside those routines are excluded.</p>
 <p><b>Inventory</b> · A/UX traps.h, aux.h, uinter.h, active kernel sysent slots, libmac.a and the <a href="https://github.com/Arquivotheca/System_7.1/tree/b66c823ec294e45d01e5502925b89ef59564d451">System 7.1 source archive</a> (Traps.h, Files.h, ProcessMgr/Aux.h and Data.c), plus calls in the replays and bridge. Excludes reserved syscalls and the unimplemented trap. Network slots with a netdown handler use the public syscall name. The archived Process Manager is a guide, not a verified match to the installed build.</p>
 <p><b>Counting</b> · One row per trap word or syscall number. AUXDispatch, OSDispatch and HFSDispatch are expanded by selector. HFS async calls have their own word. For ioctl we count uinter0 requests and additional observed device requests in place of the generic gateway. Other multiplexers may hide additional selectors. Aliases and library wrappers add no extra credit. This is a candidate inventory, not an exhaustive list of requirements.</p>
-<p><b>Evidence</b> · Reached means the Qt replay hit a routed call on either program. Source only means a dispatch case is present in the bridge but the replay did not hit it. Blocked marks an observed unsupported Toolbox trap. Missing means no route was found. Handled errors, private snapshots, limited probes and fixed responses can count as routed. No per-call output parity is implied.</p>
+<p><b>Evidence</b> · Reached includes routed calls from child utilities. Qt cmdo and Qt CommandShell count PID 1 for each job, including its shell after exec. Program hits in the details count each executable separately. Source only means a dispatch case is present in the bridge but the replay did not hit it. Blocked marks an observed unsupported Toolbox trap. Missing means no route was found. Handled errors, private snapshots, limited probes and fixed responses can count as routed. No per-call output parity is implied.</p>
 <p><b>Classic match</b> · Name match in Executor’s built CFM-68K export tables, including aliases resolved by trap word in generated headers. This is a reuse lead only. A match does not guarantee equivalent semantics or safe pointer translation. <span id="wrappers"></span></p>
 </details>
-<section class="panel">
+<section class="panel" id="register">
 <div class="line"><h2>API register</h2><button id="csv" class="push">Export filtered CSV</button></div>
 <div id="presets" class="line"></div>
 <div id="filters" class="line">
 <input type="search" id="search" placeholder="Search API, trap, wrapper or source" aria-label="Search">
+<select id="program" aria-label="Traced program"><option value="">All programs</option></select>
 <select id="family" aria-label="API family"><option value="">All families</option></select>
 <select id="status" aria-label="Evidence"><option value="">All evidence</option></select>
 <select id="order" aria-label="Sort"><option value="first">First Q800 call</option><option value="ref">Most Q800 calls</option><option value="name">Name</option><option value="code">Number</option></select>
@@ -63,7 +93,7 @@ td b{overflow-wrap:anywhere}.tag{white-space:nowrap;display:inline-block;border-
 </div>
 <div id="matches" class="sub" aria-live="polite"></div>
 <div class="scroll" id="scroll"><table>
-<thead><tr><th>ID</th><th>API</th><th>Family</th><th>Evidence</th><th>Classic match</th><th>Q800 hits</th><th>Qt cmdo</th><th>Qt CommandShell</th></tr></thead>
+<thead><tr><th>ID</th><th>API</th><th>Family</th><th>Evidence</th><th>Classic match</th><th id="q800-hits">Q800 hits</th><th>Qt cmdo</th><th>Qt CommandShell</th></tr></thead>
 <tbody id="rows"></tbody></table></div>
 </section>
 </main>
@@ -80,29 +110,68 @@ $('wrappers').textContent=fmt(data.wrappers)+' libmac.a text symbols scanned. Wr
 function card(title,n,d,foot){
  return '<div class="card"><b>'+title+'</b><div><strong>'+pct(n,d)+'</strong>'+fmt(n)+' / '+fmt(d)+'</div><meter value="'+n+'" max="'+d+'"></meter><small>'+foot+'</small></div>'
 }
-$('cards').innerHTML=card('Q800 · ' + data.command,nref,ref.length,(ref.length-nref)+' APIs still need a route')+
- card('Qt · reached on cmdo',nqt,ref.length,(nref-nqt)+' other reference APIs have a route')+
+$('cards').innerHTML=card('Q800 · reference calls routed',nref,ref.length,(ref.length-nref)+' APIs still need a route')+
+ card('Qt · reached on cmdo',nqt,ref.length,(nref-nqt)+' routed but unobserved in Qt')+
  card('Full candidate inventory',nall,all.length,fmt(all.length-nall)+' entries without a route');
 const boundary=ref.find(r=>r.stop&&r.cmdo);
+const generated=r=>r.source.includes('.inc:');
+const startup=all.filter(r=>r.startupHits);
+if(startup.length){
+ $('commandshell').hidden=false;
+ const stop=all.find(r=>r.stop&&r.shell);
+ if(stop){
+  const link=document.createElement('a');
+  link.href='#api='+encodeURIComponent(stop.code);
+  link.textContent=stop.name+' ($'+stop.code+')';
+  if(stop.code==='A98B')$('shell-stop').append('CommandShell cannot open /dev/ptyC0. While preparing the error alert it stops at ',link,'.');
+  else $('shell-stop').append('Qt stops at ',link,'.');
+ }
+ if(!stop&&data.prompt)$('shell-stop').textContent='CommandShell launched /bin/sh on a guest PTY. The Qt keyboard replay ran echo pty and saw the next prompt.';
+ const missing=count(startup,r=>!r.shell);
+ $('startup-gaps').textContent=missing?'Explore '+missing+' calls not reached by CommandShell':'Explore all startup calls';
+ $('startup-gaps').href=missing?'#view=CommandShell+unreached':'#view=CommandShell+startup';
+ $('startup-count').textContent=startup.reduce((n,r)=>n+r.startupHits,0)+' outer A-lines · '+count(startup,routed)+' of '+startup.length+' distinct entries have a route. CommandShell reached '+count(startup,r=>r.shell)+' of those entries on Qt. The sample excludes UNIX and device calls.';
+ $('ctb-count').textContent='CommToolboxDispatch ($A08B) · '+count(data.ctb,s=>s.returned)+' of '+data.ctb.length+' selectors returned in CommandShell · '+count(data.ctb,s=>s.tested&&!s.returned)+' more in the guest probe';
+ for(const s of data.ctb){
+  const row=$('selectors').insertRow();
+  for(const value of ['$'+s.code,s.name,s.hits,s.returned?'CommandShell':s.tested?'Guest probe only':'Not reached'])row.insertCell().textContent=value;
+ }
+}
 const presets={
+ ...(startup.length ? {'CommandShell unreached':r=>r.startupHits&&!r.shell,'CommandShell gaps':r=>r.startupHits&&gap(r),'CommandShell startup':r=>r.startupHits} : {}),
  'Reference gaps':r=>r.ref&&gap(r),
+ 'Program gaps':r=>gap(r)&&Object.keys(r.programs).length,
+ 'All unrouted':gap,
  ...(boundary ? {['From '+boundary.name]:r=>gap(r)&&r.first>=boundary.first} : {}),
  ...(data.command.includes('grep') ? {
    'grep reference':r=>r.sources.some(s=>s.startsWith('Q800 grep ')),
-   'New in grep':r=>r.sources.some(s=>s.startsWith('Q800 grep '))&&!r.sources.some(s=>s.startsWith('Q800 ls'))
+   'New in grep':r=>r.sources.some(s=>s.startsWith('Q800 grep '))&&!r.sources.some(s=>s==='Q800 ls'||s==='Q800 ls -a')
  } : {}),
+ ...(data.command.includes('ls with redirection') ? {
+   'New in redirection':r=>r.sources.includes('Q800 ls with redirection')&&
+     !r.sources.some(s=>s.startsWith('Q800 ')&&s!=='Q800 ls with redirection')
+ } : {}),
+ ...(all.some(r=>r.signature) ? {
+   'Direct ROMlib':r=>r.routed&&generated(r)&&r.policy==='direct',
+   'Custom handlers':r=>r.routed&&generated(r)&&['guest','custom'].includes(r.policy),
+   'Review signatures':r=>gap(r)&&r.policy==='Review signature',
+   'Missing metadata':r=>gap(r)&&r.signature&&r.policy!=='Review signature'
+ } : {}),
+ 'Handwritten Toolbox':r=>r.routed&&r.family==='Toolbox'&&!generated(r),
+ 'Generated registers':r=>r.source.includes('register.inc:'),
+ ...(all.some(r=>r.abi==='Register') ? {'Register gaps':r=>gap(r)&&r.abi==='Register'} : {}),
  'Generated Pascal':r=>r.source.startsWith('pascal.inc:'),
- 'Classic reuse leads':r=>r.ref&&gap(r)&&r.classic.length,
+ 'Classic reuse leads':r=>gap(r)&&r.classic.length,
  'All reference calls':r=>r.ref,
  'Qt stops':r=>r.stop,
  'Full inventory':()=>true
 };
 let mode='Reference gaps', filtered=[];
-function choose(k){mode=k;$('family').value=$('status').value=$('search').value='';render()}
+function choose(k){mode=k;$('program').value='';$('family').value=$('status').value=$('search').value='';render()}
 function button(parent,title,fn,cls=''){
  const b=document.createElement('button');b.textContent=title;b.onclick=fn;b.className=cls;parent.append(b);return b
 }
-$('stops').append('Qt stops');
+if(all.some(r=>r.stop))$('stops').append('Qt stops');
 for(const r of all.filter(r=>r.stop).sort((a,b)=>b.cmdo-a.cmdo)){
  button($('stops'),(r.cmdo?'cmdo':'CommandShell')+' → '+r.name+' · '+r.code,()=>{
   choose('Qt stops');$('search').value=r.code;render();$('rows').querySelector('tr').click()
@@ -120,24 +189,99 @@ for(const f of [...new Set(all.map(r=>r.family))].sort()){
  row.insertCell().innerHTML=calls.length?'<meter value="'+n+'" max="'+calls.length+'"></meter>'+pct(n,calls.length):'—'
 }
 for(const v of ['Reached','Source only','Blocked','Missing'])$('status').add(new Option(v,v));
+const commands=Object.entries(data.catalogue||{});
+const hits=code=>commands.filter(([,v])=>v===code||v.startsWith(code+'/')).map(([name])=>name);
+const apiLink=code=>'#api='+encodeURIComponent(code);
+const calls=r=>Object.entries(r.programs).map(([app,n])=>app+' × '+n);
+const appGaps=all.filter(presets['Program gaps']);
+$('app-total').textContent=appGaps.length+' distinct gaps';
+$('unseen').textContent=fmt(all.length-nall-appGaps.length)+' other unrouted entries were absent from these Qt traces. Opening a Commando definition does not run its utility.';
+for(const app of ['CommandShell','cmdo','sh','ls','grep']){
+ const seen=all.filter(r=>r.programs[app]);
+ if(!seen.length)continue;
+ $('program').add(new Option(app,app));
+ const row=$('app-table').tBodies[0].insertRow();
+ const link=document.createElement('a');
+ link.textContent=app;
+ link.href='#view=Full+inventory&program='+encodeURIComponent(app);
+ row.insertCell().append(link);
+ row.insertCell().textContent=count(seen,routed)+' / '+seen.length;
+ for(const stopped of [true,false]){
+  const cell=row.insertCell();
+  for(const r of seen.filter(r=>gap(r)&&r.stop===stopped)){
+   if(cell.childNodes.length)cell.append(' · ');
+   const a=document.createElement('a');
+   a.href=apiLink(r.code);
+   a.textContent=r.name+(stopped?' ('+r.code+')':'');
+   cell.append(a);
+  }
+  if(!cell.childNodes.length)cell.textContent='—';
+ }
+}
+const breakdown=code=>({
+ 'A954/0010':'$0010 · standard scroll bar',
+ 'A954/1021':'$1021 · CDEF 258, variant 1'
+})[code]||code;
+const groups=[...new Set(commands.map(([,v])=>v))].sort((a,b)=>hits(b).length-hits(a).length);
+if(commands.length){
+ $('catalogue').hidden=false;
+ $('drawn').textContent=hits('drawn').length+' / '+commands.length+' titles drawn';
+ for(const code of groups){
+  const r=all.find(r=>r.code===code.split('/')[0]);
+  const label=r?r.name+' · '+breakdown(code):code;
+  $('outcome').add(new Option(label+' · '+hits(code).length,code));
+ }
+ for(const code of new Set(groups.map(code=>code.split('/')[0]))){
+  const r=all.find(r=>r.code===code);
+  if(!r)continue;
+  const names=hits(code), li=document.createElement('li');
+  const variants=groups.filter(k=>k.startsWith(code+'/')).map(k=>hits(k).length+' × '+breakdown(k));
+  li.innerHTML='<a href="'+apiLink(code)+'">'+esc(r.name)+' ('+esc(code)+')</a> stopped '+names.length+
+    (names.length===1?' dialog':' dialogs')+' · '+esc(variants.length?variants.join(' / '):names.slice(0,6).join(', '));
+  $('blockers').append(li);
+ }
+ function showCommands(){
+  const q=$('command-search').value.trim().toLowerCase(), filter=$('outcome').value;
+  const list=commands.filter(([n,v])=>(!filter||filter===v)&&n.toLowerCase().includes(q));
+  $('command-count').textContent=list.length+' matches';
+  $('commands').innerHTML=list.map(([n,v])=>esc(n)+' · '+(v.startsWith('A')?'<a href="'+apiLink(v.split('/')[0])+'">'+esc(v)+'</a>':esc(v))).join('<br>');
+ }
+ $('command-search').oninput=$('outcome').onchange=showCommands;
+ showCommands();
+}
 function detail(r){
  const more=r.names.filter(n=>n!==r.name);
- return [['ID',r.code],['Aliases',more.join(', ')],['Sources',r.sources.join(' · ')],['Bridge',r.source],['Definition',r.definition],['Classic export',r.classic.join(', ')],
- ['Q800',r.first?'First seen at event '+r.first+', return or trap PC $'+r.pc:''],
+ const stopped=hits(r.code);
+ const note=stopped.length?'<p><b>Commando stopped here · '+stopped.length+'</b> · The bridge handles some calls to this API. These commands stopped at their first unsupported call.</p>'+
+  groups.filter(k=>k===r.code||k.startsWith(r.code+'/')).map(k=>'<p><b>'+esc(breakdown(k))+' ('+hits(k).length+')</b><br>'+esc(hits(k).join(', '))+'</p>').join(''):'';
+ return '<a href="'+apiLink(r.code)+'">Link to this API</a>'+note+'<br>'+[['ID',r.code],['Aliases',more.join(', ')],['Sources',r.sources.join(' · ')],['Bridge',r.source],['Definition',r.definition],['Classic export',r.classic.join(', ')],
+ ['Qt program hits',calls(r).join(' · ')],['Convention',r.abi],['Multiversal',r.signature],['ROMlib',r.romlib],['Adapter',r.policy||(r.routed&&r.family==='Toolbox'&&!generated(r)?'Handwritten':'')],['Arguments',r.hints?.join(' · ')],
+ ['Review',r.signature&&gap(r)?'Check the ROMlib implementation for pointer lifetime, buffer sizes and side effects. LLVM hints are proposals. A question mark means the evidence was inconclusive.':''],
+ ['Q800 CommandShell',r.startupHits?r.startupHits+' hits, first at event '+r.startupFirst+', trap PC $'+r.startupPC:''],
+ ['CTB selectors',r.code==='A08B'&&data.ctb?.length?data.ctb.map(s=>s.name+' $'+s.code+(s.returned?' (CommandShell)':s.tested?' (guest probe)':' (Q800 only)')).join(', '):''],
+ ['Q800 cmdo',r.first?'First seen at event '+r.first+', return or trap PC $'+r.pc:''],
  ['libmac.a',r.wrappers.join(', ')],['Notes',r.note]].filter(x=>x[1])
  .map(([label,value])=>'<b>'+label+'</b> · '+esc(value)).join('<br>')
 }
-function render(){
+function render(restore=false){
  const needle=$('search').value.trim().toLowerCase();
- filtered=all.filter(r=>presets[mode](r)&&(!$('family').value||r.family===$('family').value)&&
- (!$('status').value||r.status===$('status').value)&&(!needle||[r.name,r.code,...r.names,...r.wrappers,...r.classic,r.definition,r.source,...r.sources,r.note].join(' ').toLowerCase().includes(needle)));
+ filtered=all.filter(r=>presets[mode](r)&&(!$('program').value||r.programs[$('program').value])&&(!$('family').value||r.family===$('family').value)&&
+ (!$('status').value||r.status===$('status').value)&&(!needle||[r.name,r.code,...r.names,...r.wrappers,...r.classic,r.definition,r.source,...r.sources,r.note,r.abi,r.signature,r.romlib,r.policy,...(r.hints||[])].join(' ').toLowerCase().includes(needle)));
  const by=$('order').value;
- filtered.sort((a,b)=>by==='first'?(a.first||Infinity)-(b.first||Infinity)||a.name.localeCompare(b.name):
- by==='ref'?b.ref-a.ref:a[by].localeCompare(b[by],'en',{numeric:true}));
+ const shellView=mode.startsWith('CommandShell ');
+ const first=shellView?'startupFirst':'first', hitsKey=shellView?'startupHits':'ref';
+ $('q800-hits').textContent=shellView?'Q800 shell hits':'Q800 hits';
+ filtered.sort((a,b)=>by==='first'?(a[first]||Infinity)-(b[first]||Infinity)||a.name.localeCompare(b.name):
+ by==='ref'?b[hitsKey]-a[hitsKey]:a[by].localeCompare(b[by],'en',{numeric:true}));
  for(const b of $('presets').children)b.setAttribute('aria-pressed',b.dataset.key===mode);
- $('matches').textContent=fmt(filtered.length)+' entries · '+count(filtered,routed)+' routed · Select a row for evidence and limitations';
- $('rows').innerHTML=filtered.map((r,i)=>'<tr tabindex="0" class="data" aria-expanded="false" data-i="'+i+'"><td>'+esc(r.code)+'</td><td><b>'+esc(r.name)+'</b></td><td>'+esc(r.family)+'</td><td><span class="tag '+r.status.split(' ')[0].toLowerCase()+'">'+r.status+'</span></td><td>'+(r.classic.length?'Yes':'—')+'</td>'+[r.ref,r.cmdo,r.shell].map(x=>'<td class="num">'+(x||'—')+'</td>').join('')+'</tr>').join('');
+ $('matches').textContent=fmt(filtered.length)+(filtered.length===1?' entry · ':' entries · ')+count(filtered,routed)+' routed · Select a row for evidence and limitations';
+ $('rows').innerHTML=filtered.map((r,i)=>'<tr tabindex="0" class="data" aria-expanded="false" data-i="'+i+'"><td>'+esc(r.code)+'</td><td><b>'+esc(r.name)+'</b></td><td>'+esc(r.family)+'</td><td><span class="tag '+r.status.split(' ')[0].toLowerCase()+'">'+r.status+'</span></td><td>'+(r.classic.length?'Yes':'—')+'</td>'+[r[hitsKey],r.cmdo,r.shell].map(x=>'<td class="num">'+(x||'—')+'</td>').join('')+'</tr>').join('');
  $('scroll').scrollTop=0;
+ if(restore!==true){
+  const params=new URLSearchParams({view:mode});
+  for(const id of ['search','program','family','status','order'])if($(id).value)params.set(id,$(id).value);
+  history.replaceState(null,'','#'+params);
+ }
 }
 $('rows').onclick=e=>{
  const tr=e.target.closest('tr.data');if(!tr)return;
@@ -146,15 +290,29 @@ $('rows').onclick=e=>{
  else tr.insertAdjacentHTML('afterend','<tr class="detail"><td colspan="8">'+detail(filtered[+tr.dataset.i])+'</td></tr>');
  tr.setAttribute('aria-expanded',!expanded)
 };
-$('rows').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.target.closest('tr').click()}};
-for(const id of ['search','family','status','order'])$(id).oninput=render;
+$('rows').onkeydown=e=>{if(e.target.matches('tr.data')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.target.closest('tr.data')?.click()}};
+for(const id of ['search','program','family','status','order'])$(id).oninput=render;
 $('clear').onclick=()=>{$('order').value='first';choose('Reference gaps')};
 $('csv').onclick=()=>{
- const columns=['code','name','family','status','routed','classic','ref','cmdo','shell','first','pc','source','sources','names','wrappers','definition','note'];
+ const columns=['code','name','family','status','routed','classic','ref','cmdo','shell','startupHits','startupFirst','startupPC','first','pc','source','sources','names','wrappers','definition','note','programs','abi','signature','romlib','policy','hints'];
  const cell=x=>'"'+String(Array.isArray(x)?x.join(' | '):x??'').replaceAll('"','""')+'"';
- const content=[columns,...filtered.map(r=>columns.map(k=>r[k]))].map(a=>a.map(cell).join(',')).join('\r\n');
+ const content=[columns,...filtered.map(r=>columns.map(k=>k==='programs'?calls(r):r[k]))].map(a=>a.map(cell).join(',')).join('\r\n');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type:'text/csv'}));a.download='aux-coverage.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
 };
-render();
+function restore(){
+ const params=new URLSearchParams(location.hash.slice(1));
+ const api=params.get('api'), view=params.get('view');
+ mode=api?'Full inventory':Object.hasOwn(presets,view)?view:'Reference gaps';
+ for(const id of ['search','program','family','status','order'])$(id).value=params.get(id)||(id==='order'?'first':'');
+ if(api){$('program').value=$('family').value=$('status').value='';$('search').value=api}
+ render(true);
+ if(api){
+  const i=filtered.findIndex(r=>r.code===api);
+  if(i>=0)$('rows').querySelector('[data-i="'+i+'"]').click();
+ }
+ if(api||view)$('register').scrollIntoView();
+}
+window.addEventListener('hashchange',restore);
+restore();
 </script>
 </html>

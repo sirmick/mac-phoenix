@@ -244,6 +244,8 @@
 
 - function:
     name: DrawMenuBar
+    aux: direct
+    aux-front: true
     trap: 0xA937
     executor: C_
 
@@ -265,6 +267,7 @@
 
 - function:
     name: NewMenu
+    aux: custom
     return: MenuHandle
     args:
       - name: mid
@@ -288,6 +291,7 @@
 
 - function:
     name: GetMenu
+    aux: custom
     return: MenuHandle
     args:
       - name: rid
@@ -309,9 +313,11 @@
 
 - function:
     name: AppendMenu
+    aux: direct
     args:
       - name: mh
         type: MenuHandle
+        aux-sync: menu
       - name: str
         type: ConstStringPtr
     trap: 0xA933
@@ -321,11 +327,14 @@
 
 - function:
     name: AppendResMenu
+    aux: direct
     args:
       - name: mh
         type: MenuHandle
+        aux-sync: menu
       - name: restype
         type: ResType
+        aux-range: [0x44525652, 0x44525652]  # DRVR
     trap: 0xA94D
     executor: C_
     old_name: AddResMenu
@@ -334,11 +343,14 @@
 
 - function:
     name: DeleteMenuItem
+    aux: direct
     args:
       - name: mh
         type: MenuHandle
+        aux-sync: menu
       - name: item
         type: INTEGER
+        aux-range: [1, 32767]
     trap: 0xA952
     executor: C_
     old_name: DelMenuItem
@@ -347,13 +359,17 @@
 
 - function:
     name: InsertResMenu
+    aux: direct
     args:
       - name: mh
         type: MenuHandle
+        aux-sync: menu
       - name: restype
         type: ResType
+        aux-range: [0x464F4E54, 0x464F4E54]  # FONT
       - name: after
         type: INTEGER
+        aux-range: [0, 0]
     trap: 0xA951
     executor: C_
 
@@ -361,9 +377,11 @@
 
 - function:
     name: InsertMenuItem
+    aux: direct
     args:
       - name: mh
         type: MenuHandle
+        aux-sync: menu
       - name: str
         type: ConstStringPtr
       - name: after
@@ -376,6 +394,7 @@
 
 - function:
     name: InsertMenu
+    aux: custom
     args:
       - name: mh
         type: MenuHandle
@@ -388,6 +407,7 @@
 
 - function:
     name: DeleteMenu
+    aux: custom
     args:
       - name: mid
         type: INTEGER
@@ -409,6 +429,7 @@
 
 - function:
     name: GetMenuBar
+    aux: custom
     return: Handle
     trap: 0xA93B
     executor: C_
@@ -417,6 +438,7 @@
 
 - function:
     name: SetMenuBar
+    aux: custom
     args:
       - name: ml
         type: Handle
@@ -427,6 +449,7 @@
 
 - function:
     name: HiliteMenu
+    aux: direct
     args:
       - name: mid
         type: INTEGER
@@ -458,6 +481,7 @@
 
 - function:
     name: MenuKey
+    aux: direct
     return: LONGINT
     args:
       - name: thec
@@ -469,9 +493,11 @@
 
 - function:
     name: SetMenuItemText
+    aux: direct
     args:
       - name: mh
         type: MenuHandle
+        aux-sync: menu
       - name: item
         type: INTEGER
       - name: str
@@ -484,13 +510,16 @@
 
 - function:
     name: GetMenuItemText
+    aux: direct
     args:
       - name: mh
         type: MenuHandle
+        aux-sync: none
       - name: item
         type: INTEGER
       - name: str
         type: StringPtr
+        direction: out
     trap: 0xA946
     executor: C_
     old_name: GetItem
@@ -499,11 +528,14 @@
 
 - function:
     name: DisableItem
+    aux: direct
     args:
       - name: mh
         type: MenuHandle
+        aux-sync: menu
       - name: item
         type: INTEGER
+        aux-range: [0, 31]
     trap: 0xA93A
     executor: C_
 
@@ -511,11 +543,14 @@
 
 - function:
     name: EnableItem
+    aux: direct
     args:
       - name: mh
         type: MenuHandle
+        aux-sync: menu
       - name: item
         type: INTEGER
+        aux-range: [0, 31]
     trap: 0xA939
     executor: C_
 
@@ -523,9 +558,11 @@
 
 - function:
     name: CheckItem
+    aux: direct
     args:
       - name: mh
         type: MenuHandle
+        aux-sync: menu
       - name: item
         type: INTEGER
       - name: cflag
@@ -537,9 +574,11 @@
 
 - function:
     name: SetItemMark
+    aux: direct
     args:
       - name: mh
         type: MenuHandle
+        aux-sync: menu
       - name: item
         type: INTEGER
       - name: mark
@@ -551,13 +590,16 @@
 
 - function:
     name: GetItemMark
+    aux: direct
     args:
       - name: mh
         type: MenuHandle
+        aux-sync: none
       - name: item
         type: INTEGER
       - name: markp
         type: INTEGER*
+        direction: out
     trap: 0xA943
     executor: C_
 
@@ -593,9 +635,11 @@
 
 - function:
     name: SetItemStyle
+    aux: direct
     args:
       - name: mh
         type: MenuHandle
+        aux-sync: menu
       - name: item
         type: INTEGER
       - name: style
@@ -642,10 +686,12 @@
 
 - function:
     name: CountMItems
+    aux: direct
     return: INTEGER
     args:
       - name: mh
         type: MenuHandle
+        aux-sync: none
     trap: 0xA950
     executor: C_
 
@@ -707,9 +753,11 @@
 
 - function:
     name: SetItemCmd
+    aux: direct
     args:
       - name: mh
         type: MenuHandle
+        aux-sync: menu
       - name: item
         type: INTEGER
       - name: cmd
@@ -721,6 +769,8 @@
 
 - function:
     name: PopUpMenuSelect
+    aux: custom
+    aux-retry: true
     return: LONGINT
     args:
       - name: mh
