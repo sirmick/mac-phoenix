@@ -167,4 +167,5 @@ tests inside a Worker. Qt and Chromium replayed the original Commando
 commands. Chromium exercised Terminal interrupt, restart and relaunch.
 Four Qt runs of five CommandShell/Commando pairs each passed. The known
 Finder fault at 00004d76 occurred during an earlier budget experiment.
-Keep it open. These results cover emulation, not physical hardware.
+The [later fix](AUX-Hybrid.md#qt-launch-stress) separates the COFF
+caller from the launcher. These results cover emulation, not physical hardware.

@@ -7,6 +7,7 @@ Handoff, 2026-12-21. See [the latest handover](AUX-Handover.md),
 ## Decision and first action
 
 [CommandShell child exit and interrupts](AUX-Handover.md#commandshell-lifetime) passed on Qt and both WASM builds.
+The [Finder 00004d76 regression](AUX-Hybrid.md#qt-launch-stress) now passes.
 Scrollbar tracking with content remains a separate UI follow-up.
 All 562 [catalogue titles](AUX-Coverage.md#commando-startup-sweep) drew
 in Qt. Sort and xterm secondary edits passed Continue and Cancel on Qt
@@ -248,7 +249,6 @@ both Qt and WASM as these paths become reachable.
 | CommandShell startup | TRAP #15 setregid (#88) at 100003a2 returns ENOSYS before MaxApplZone. The three A08B initialization calls pass. The menu bar is installed. STR 1003 and the defaults terminal work. The PTY prompt works. Exit and Command-N passed. Check background jobs separately. |
 | Hybrid process lifetime | One background job per automation session uses a default Mac partition. Check the requested layer size, SIZE handling, multiple jobs, foreground switching and exec before sharing this path with Terminal. |
 | QuickDraw globals | InitGraf copies values once. The reserved bytes and framebuffer pointer stay zero in COFF. InitWindows exposes a snapshot of WMgrPort at 8100. Verify live fields and region handles before drawing. Check A86E register side effects and callbacks. |
-| Qt launch stress | Intermittent Finder illegal instruction at 00004d76 after synthetic reset and repeated Apple launches. [Stress replay and evidence](AUX-Hybrid.md#qt-launch-stress). Reproduce with delayed Finder startup and watch the caller that supplies A4. Root cause unknown. |
 | Manager startup | Only private suspend-event flushing, cursor state and nil InitDialogs callbacks are modeled. Verify foreground menus and input as soon as a window appears. |
 | Trap patches | MenuKey and RecoverHandle replacements are private to the COFF CPU. Command-N uses the original MenuKey route. Verify RecoverHandle chaining. Trace cleanup and verify restore when canceling and repeating cmdo. |
 | Syscall 136 | cmdo uses TRAP #15 at 47f0677a after installing MenuKey. QEMU returned zero. Executor reports ENOSYS. The kernel table names it _gettimeofday. Compare its output before relying on time values. |

@@ -366,23 +366,47 @@ across fresh sessions. Keep stderr. The desktop can report success
 even when the guest logs an illegal instruction, so the replay checks
 both the log and the exact number of replies.
 
-The original synthetic reset failure at 00004d76 recurred after real
-Apple launches. Four of 28 batches of 15 pairs logged the same illegal
-instruction, after the expected unsupported-trap replies. Three logs
-reported it during shutdown and one before the screenshot. There were
-none in 24 control sessions importing the same fixture tree and querying
-Finder without launching COFF. Delay alone did not reproduce it in
-17 further controls. Avoiding shared menu installation and unnecessary
-repaint for windowless exits did not eliminate the failure.
+**Finder 00004d76 fixed, 2026-12-21.** Executor recorded the Mac
+process lending a scheduling turn to a COFF job as its launcher. On
+exit the Process Manager sent that caller an `aevt/obit` event. During
+startup Finder could receive this before it had an object to handle
+the notification. In all 23 instrumented failures the event was
+`obit`, the first argument at A6+8 was nil and the handler loaded it
+into A4. The indirect call took its target from low memory at 011c,
+entered 20d0 and eventually hit the illegal word at 4d76. The last
+GetResource returned STR# 17000 successfully.
 
-In a diagnostic run, the last A-line was GetResource at 0064d26c.
-The return address on the Finder stack was 0063cf28. The preceding
-indirect call at 0063cf26 loaded its target via an object in A4.
-A4 was zero at the fault. The exact return address varied between runs.
-Capture A4 before that call and the preceding resource request next.
-There is no confirmed causal link to GetResource. The final single-pair
-and 15-pair replays passed. Keep this open.
+[Process Manager](../../executor/core/romlib/process.cpp) now gives
+these jobs the system launcher and resumes the saved COFF caller.
+Only a live launcher that accepts application-death events receives
+the notification. A desktop fallback does not inherit it.
+[ResourceTest.CoffExitDoesNotNotifyCaller](../../executor/tests/resources.cpp)
+opts the caller into notifications and checks both the launcher PSN and
+its event queue. It failed on the original code and with only the
+launcher PSN corrected. Run it without Apple media.
 
+```sh
+ctest --test-dir build -R 'CoffExitDoesNotNotifyCaller|CoffProcessSwitch' --output-on-failure
+```
+
+Twelve ordinary redirection runs passed before the fix. To expose the
+timing window on devel, five independent offscreen Qt sessions shared
+two logical CPUs with `taskset -c 1,2`. Each used a fresh data directory,
+the same read-only 7.6.1 image and the private hybrid fixtures. Repeat
+each row twice within a session and launch the five rows together for
+12 batches. Count sessions logging 4d76 even if the exit code is zero.
+
+| Work per session, repeated twice | Before | After |
+|---|---:|---:|
+| Import fixtures once, query Finder | 0/12 | 0/12 |
+| Start CommandShell, immediately aux-stop, query Finder | 9/12 | 0/12 |
+| CommandShell with prompt and echo before aux-stop | 0/12 | 0/12 |
+| CommandShell and cmdo pairs, final plain ls | 9/12 | 0/12 |
+| Same pairs, final ls with redirection | 8/12 | 0/12 |
+
+Three further 15-pair redirection replays passed with the fix.
+These are emulated launches. No startup delay or CPU affinity change
+is needed in the product.
 
 ## H2 — Commando resources and segments
 
@@ -512,7 +536,7 @@ process exit, Finder redraw and a second launch.
 HybridOpenPort checks both region records via guest handle reads and UNIX
 write, and rejects an invalid destination. The fixture replays check
 OpenPort, cmdl, TENew and the NewDialog stop. Six batches of 15 pairs
-passed on Qt. The intermittent Finder fault remains open.
+passed on Qt. See the later [Finder fix](#qt-launch-stress).
 
 ## H2 — Hidden dialogs
 

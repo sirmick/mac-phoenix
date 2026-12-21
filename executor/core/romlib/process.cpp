@@ -1757,10 +1757,13 @@ static void exit_current()
     me->state = process_info_t::dead;
     reap_list.push_back(me);
 
-    process_info_t *next = nullptr;
+    process_info_t *launcher = nullptr;
     for(process_info_t *p = process_info_list; p; p = p->next)
         if(PSN_EQ_P(p->serial_number, me->launcher))
-            next = p;
+            launcher = p;
+    // A COFF turn returns to the process that lent it the Mac. Sending
+    // that process an obit makes Finder look up a launch it never made.
+    auto next = me->coff_caller ? me->coff_caller : launcher;
     if(!next)
         next = desktop_process();
 
@@ -1775,7 +1778,7 @@ static void exit_current()
     restore_world(next);
     next->state = process_info_t::running;
     next->uncovered = uncovered;
-    if(next->mode & 0x0100) /* SIZE acceptAppDiedEvents */
+    if(next == launcher && (next->mode & 0x0100)) /* SIZE acceptAppDiedEvents */
     {
         next->died_pending = true;
         next->died = me->serial_number;
@@ -1815,13 +1818,13 @@ void Executor::process_coff_step(const std::string &name, std::function<bool()> 
         p->name[0] = std::min<size_t>(31, name.size());
         memcpy(p->name + 1, name.data(), p->name[0]);
         p->type = "COFF"_4;
+        p->launcher = system_process;
         p->mode = 0x0400; // background during startup
         layer_order.push_back(p);
         coff_process = p;
     }
     auto p = coff_process;
     p->coff_step = step ? std::move(step) : [] { return false; };
-    p->launcher = current_process_info->serial_number;
     p->coff_caller = current_process_info;
     switch_to(p);
     // ShowWindow stopped before advancing the guest PC. Raise the layer

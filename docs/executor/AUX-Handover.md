@@ -84,6 +84,14 @@ UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
    desktop.aux_dialog test and real binary replays. Regenerate the
    coverage report at each milestone.
 
+The [Finder exit notification fix](AUX-Hybrid.md#qt-launch-stress) reduced
+00004d76 from 26/60 to 0/60 stressed Qt sessions. The regression
+uses a synthetic caller with application-death notifications enabled.
+The expanded selection including ResourceTest passed 108 native, 103
+threaded WASM and 100 single-thread WASM checks. Chromium passed
+Finder disk opening, ordinary guest launches, mounted CommandShell
+and the Commando suite on both builds.
+
 ## Next session
 
 For further job control work, start with a background reader and a
@@ -183,7 +191,6 @@ does not exercise dragging a scrollbar. Private Q800 startup traces for
 awk, sort, f77 and xterm are in `build/scroll/q-*.log`. Use AUX_CENSUS=1
 when collecting long runs to go past 500 outer A-lines. The isolated
 snapshot VM was stopped.
-The intermittent Finder fault at 00004d76 remains open.
 
 ## Apple did generate glue
 
@@ -221,7 +228,7 @@ cd ~/src/mac-phoenix
 root=~/src/mac-phoenix-wt/aux311/build/auxdisk/trace/h3
 git status -sb
 cmake --build build -j8 --target executor-desktop executor_aux_tests executor_tests
-ctest --test-dir build -j3 -R '^executor\.(aux_bridge|Aux68k\..*|AuxScheduler\..*|QuickDraw\..*|Dialogs\..*|desktop\.(aux_dialog|aux311|aux_redirect|finder|apple761))$' --output-on-failure
+ctest --test-dir build -j3 -R '^executor\.(aux_bridge|Aux68k\..*|AuxScheduler\..*|ResourceTest\..*|QuickDraw\..*|Dialogs\..*|desktop\.(aux_dialog|aux311|aux_redirect|finder|apple761))$' --output-on-failure
 AUX_REDIRECT=1 executor/tests/desktop_hybrid.sh build/executor-desktop "$root" ~/storage/web-library/boot-7.6.1.img
 AUX_ALL=1 executor/tests/desktop_hybrid.sh build/executor-desktop "$root" ~/storage/web-library/boot-7.6.1.img
 AUX_COMMAND=grep executor/tests/desktop_hybrid.sh build/executor-desktop "$root" ~/storage/web-library/boot-7.6.1.img
