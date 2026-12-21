@@ -322,10 +322,10 @@ Filtering also updates the URL. CSV export applies to the visible APIs.
 | OSDispatch | 2 / 80 | 2 / 2 |
 | HFSDispatch sync | 2 / 47 | 2 / 2 |
 | HFSDispatch async | 0 / 42 | — |
-| UNIX syscall slots | 48 / 148 | 18 / 20 |
+| UNIX syscall slots | 49 / 148 | 18 / 20 |
 | uinter0 | 6 / 67 | 5 / 5 |
 | Other ioctl requests | 10 / 10 | 1 / 1 |
-| **Total** | **303 / 1,315 (23.0%)** | **170 / 172 (98.8%)** |
+| **Total** | **304 / 1,315 (23.1%)** | **170 / 172 (98.8%)** |
 
 On the individual Q800 workloads, Qt reached 142/144 entries with
 routes for ls -a and 149/151 for grep et. Redirection added 15 entries.

@@ -2,7 +2,9 @@
 
 [Mount the Q800 disk](AUX311.md#mount-the-q800-disk) with `aux-mount`
 for CommandShell and the automation session. Native saves a separate
-overlay. Both WASM builds use browser-local IndexedDB. The packaged
+overlay. Both WASM builds save changes to the companion server by default.
+Use `?local=1` for browser-local storage. [Ext2](AUX311.md#private-ext2-developer-image)
+uses OPFS and the raw UFS mount uses IndexedDB. The packaged
 Terminal still runs in its own temporary tree.
 
 **[Start here next session](#next-session).** Read [scheduling and ownership](AUX-Scheduling.md)
@@ -23,7 +25,7 @@ UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
 * [Output and Error](AUX-Hybrid.md#h4--output-and-error) now use
   CDEF 257 and the original shell. The local coverage report at
   `build/h4/aux-coverage.html` shows 170/172 routed, 169 reached in Qt,
-  159 Pascal and 20 register adapters, with 303/1,315 candidate routes.
+  159 Pascal and 20 register adapters, with 304/1,315 candidate routes.
   [Manual work remaining](AUX-Coverage.md#where-manual-work-remains).
 * [Files to search](AUX-Hybrid.md#h3--files-to-search) uses the private
   UNIX tree. Qt runs grep on a selected file. Chromium also covers
@@ -110,12 +112,28 @@ The native shell also diagnosed a syntax error and accepted a corrected
 source. Private reference traces are `build/aux-cc/cc.qlog`,
 `make2.qlog` and `edit.qlog`. The isolated Q800 was stopped.
 
-**Run `make -a` after remount.** AUXTREE2 loses timestamp ordering.
+**Run `make -a` after a raw UFS remount.** AUXTREE2 loses timestamp ordering.
 The stale result and forced rebuild are in `build/aux-cc/stage6.log`.
 The original utilities also attempted chmod (#15), alarm (#27) and
 times (#43). They completed these builds without those calls.
 
 ## Next session
+
+[Private ext2 provisioning and frontend checks](AUX311.md#private-ext2-developer-image)
+and the [GCC bootstrap](AUX311.md#gcc-bootstrap-on-ext2) passed. The driver
+is opt-in with EXECUTOR_LWEXT4. Read `build/ext2/latest` for the private
+developer image directory and `build/ext2/current` for the bootstrap
+directory. The latter contains dev.ext2, dev.ext2.gcc-test, gnu.stdout,
+apple.ov and the checked merged copy stage3.ext2. Keep these private.
+The ext2 selection passed 113 native, 107 threaded and 104 single-thread
+checks. The Qt and Chromium replays used the stock Finder.
+
+The next storage test is guest rename (#123) onto an open destination.
+Compare with Q800, including the failed replacement case. lwext4's public
+rename returns EEXIST. A scratch directory-entry change worked for two
+regular files in one directory. It did not settle failure handling or
+directories. Do not unlink the destination first.
+
 
 The [pipe replay](AUX-Scheduling.md#pipe-backpressure) passed on Qt and
 both mounted WASM builds. The targeted suites passed 112 native, 107
@@ -226,7 +244,7 @@ and disk data out of the web root and Git.
   both Chromium hybrid suites passed on the final runs.
 
 See [kernel gaps and acceptance tests](AUX-Roadmap.md#kernel-work-remaining)
-and [all 100 missing syscall slots](AUX-Roadmap.md#missing-syscall-slots).
+and [all 99 missing syscall slots](AUX-Roadmap.md#missing-syscall-slots).
 The two missing calls in the Commando sample are getdomainname and
 _gettimeofday.
 
