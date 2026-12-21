@@ -48,7 +48,7 @@ td b{overflow-wrap:anywhere}.tag{white-space:nowrap;display:inline-block;border-
 <p class="sub">Each entry point counts once. A route can handle just the arguments seen so far. The catalogue measures which Commando dialogs reach their first screen.</p>
 <section id="apps" class="panel">
 <div class="line"><h2>Missing APIs by program</h2><b id="app-total" class="push"></b></div>
-<p class="sub">Qt replays of CommandShell and Commando with ls and grep. The shell and its children are counted separately after exec. Each API counts once per program. Select a program for its observed calls or an API for details.</p>
+<p class="sub">Qt replays of CommandShell and Commando. Child processes inherit the caller until a successful exec. The mounted session adds program hits separately from the Q800 comparison. Each API counts once per program. Select a program for its observed calls or an API for details.</p>
 <div class="scroll"><table id="app-table">
 <thead><tr><th>Program</th><th>Routed / seen</th><th>Stopped here</th><th>Continued after calling</th></tr></thead>
 <tbody></tbody></table></div>
@@ -196,7 +196,7 @@ const calls=r=>Object.entries(r.programs).map(([app,n])=>app+' × '+n);
 const appGaps=all.filter(presets['Program gaps']);
 $('app-total').textContent=appGaps.length+' distinct gaps';
 $('unseen').textContent=fmt(all.length-nall-appGaps.length)+' other unrouted entries were absent from these Qt traces. Opening a Commando definition does not run its utility.';
-for(const app of ['CommandShell','cmdo','sh','ls','grep']){
+for(const app of [...new Set(all.flatMap(r=>Object.keys(r.programs)))].sort()){
  const seen=all.filter(r=>r.programs[app]);
  if(!seen.length)continue;
  $('program').add(new Option(app,app));

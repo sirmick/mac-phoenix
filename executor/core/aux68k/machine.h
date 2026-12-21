@@ -2,6 +2,7 @@
 #include "cpu_core.h"
 #include "runtime.h"
 #include "ufs.h"
+#include <ctime>
 #include <map>
 #include <memory>
 #include <set>
@@ -22,11 +23,12 @@ struct RegularFile
     std::shared_ptr<size_t> used;
     Ufs *disk;
     Ufs::Node original;
-    uint32_t size;
+    uint32_t size, mtime;
     Blocks blocks;
 
     RegularFile(std::shared_ptr<size_t> used, Ufs *disk, Ufs::Node node)
-        : used(used), disk(disk), original(node), size(node.size) {}
+        : used(used), disk(disk), original(node), size(node.size),
+          mtime(node.number ? node.mtime : std::time(nullptr)) {}
     RegularFile(const RegularFile &) = delete;
     ~RegularFile() { *used -= blocks.size(); }
     void truncate();
@@ -155,7 +157,7 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     enum class UI { inactive, synced, located, attached, layer, enabled, timer, started };
     Runtime::EventState event{};
     UI ui = UI::inactive;
-    bool lowFree = false, ioReady = false;
+    bool lowFree = false, ioReady = false, hasChildren = false;
     size_t applicationSize() const { return hasApplicationFork() ? resourceFiles.at(2).fork.size() : 0; }
     bool hasApplicationFork() const { return resourceFiles.count(2); }
     void setApplication(const FileTree &files, std::string path);

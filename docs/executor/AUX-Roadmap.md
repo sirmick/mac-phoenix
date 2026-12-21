@@ -8,7 +8,11 @@ Handoff, 2026-12-21. See [the latest handover](AUX-Handover.md),
 
 [CommandShell child exit and interrupts](AUX-Handover.md#commandshell-lifetime) passed on Qt and both WASM builds.
 The [Finder 00004d76 regression](AUX-Hybrid.md#qt-launch-stress) now passes.
-Scrollbar tracking with content remains a separate UI follow-up.
+[Native cc and make](AUX311.md#build-a-c-program-in-commandshell)
+compile, link and run a two-file project. Use `make -a` after remount.
+[Background jobs and vi](AUX-Handover.md#background-jobs-and-vi) passed
+the mounted replays. [Pipe backpressure](AUX-Scheduling.md#pipe-backpressure) passed with a slow reader. Scrollbar tracking
+with content remains a separate UI follow-up.
 All 562 [catalogue titles](AUX-Coverage.md#commando-startup-sweep) drew
 in Qt. Sort and xterm secondary edits passed Continue and Cancel on Qt
 and both WASM builds. [CommandShell startup](AUX-Coverage.md#commandshell-startup) now runs the original shell on the guest PTY.
@@ -163,8 +167,8 @@ issue separate. The ROM machine remains an optional hardware investigation.
 
 ## Kernel work remaining
 
-The [inventory](AUX-Coverage.md) and runtime dispatch agree on 47 of
-148 installed syscall slots with handlers. 101 lack routes. This count
+The [inventory](AUX-Coverage.md) and runtime dispatch agree on 48 of
+148 installed syscall slots with handlers. 100 lack routes. This count
 excludes ioctl, whose request families are counted separately. It includes
 partial handlers and counts aliases as separate slots. The four Q800
 Commando workloads used 20 slots. The two missing routes in that sample
@@ -172,15 +176,15 @@ were getdomainname (100) and _gettimeofday (136).
 
 | Area | Current boundary | Useful acceptance test |
 |---|---|---|
-| Signals, job control and child lifetime | SIGCLD, PTY SIGINT and integer sigcleanup cover the measured pipeline. No kill, waitpid, general sessions or foreground group switching. The initial task exiting ends the job. | Compare background and foreground jobs on Q800 before changing process group selection. |
-| Blocking I/O and time | Full pipes have no sleeping writers. Select handles read readiness with zero or infinite timeout. No general timers, alarm or gettimeofday. | Send more than the queue capacity to a slow reader while Finder stays responsive. Test read timeout and alarm interruption. |
+| Signals, job control and child lifetime | Guest kill, SIGHUP, SIGCLD, PTY SIGINT and integer sigcleanup cover the measured jobs. No waitpid, general sessions or foreground group switching. The initial task exiting ends the job. | Compare a background reader competing for the same PTY on Q800. |
+| Blocking I/O and time | Blocking pipe writers park and resume. Select handles read readiness with zero or infinite timeout. No general timers, alarm or gettimeofday. | Check SIGPIPE on early reader exit, write readiness, read timeout and alarm interruption. |
 | UNIX file semantics | [Block overlays](AUX311.md#mount-the-q800-disk) persist. Missing rename, link creation, readlink, truncate by length, fsync, locking, filesystem statistics and most metadata mutation. | Save via temporary file and rename, reopen after reset, then compile, link and run a small C program from the mounted tools. |
 | Identity and access | Fixed root identity, partial mode metadata, no permissions enforcement, user or group switching. | Compare file creation, umask and access checks as two users on Q800. |
 | Address spaces and IPC | Fork copies pages. Per-task mappings and heap growth are bounded. Only the Toolbox low-memory shared segment is modeled. Message queues and semaphore services are absent. | Measure the first failing allocation in a compiler workload. Test two processes sharing a segment and a semaphore. |
 | Sockets and devices | No socket family, local socket pairs, general device drivers or network stack. PTYs and uinter0 implement selected operations. | Start with socketpair and select. An X client also needs a functioning X server and the separate Macintosh communications path. |
 
 The [CommandShell replay](AUX-Handover.md#commandshell-lifetime)
-checks both child statuses and shell continuity. The two new routes
+checks both child statuses and shell continuity. The signal routes
 are partial. See [PTY limits](AUX311.md#pseudo-terminal-limits).
 
 ### Missing syscall slots
@@ -190,11 +194,11 @@ slot without a runtime case. Some names are kernel entry points, some
 slots are aliases and some network entries point to `netdown` on this
 kernel. Check the guest wrapper and reference behaviour before adding a
 handler. This list excludes missing behaviour inside the 45 routed slots,
-including signal delivery, blocking pipe writes and timed select.
+including signal delivery, nonblocking pipe writes and timed select.
 
 | Area | Count | Slot and name |
 |---|---:|---|
-| Signals, process groups and waiting | 8 | `29 pause`, `37 kill`, `132 sigpause`, `133 sigstack`, `147 setpgid`, `148 getcterm`, `149 sigpending`, `151 waitpid` |
+| Signals, process groups and waiting | 7 | `29 pause`, `132 sigpause`, `133 sigstack`, `147 setpgid`, `148 getcterm`, `149 sigpending`, `151 waitpid` |
 | Clocks, alarms and accounting | 12 | `25 stime`, `27 alarm`, `43 times`, `44 profil`, `51 sysacct`, `134 getitimer`, `135 setitimer`, `136 _gettimeofday`, `137 _settimeofday`, `138 adjtime`, `168 gettimeofday`, `169 settimeofday` |
 | Names, metadata and permissions | 16 | `9 link`, `14 mknod`, `15 chmod`, `16 chown`, `18 ostat`, `28 ofstat`, `30 utime`, `112 symlink`, `113 readlink`, `123 rename`, `143 fchmod`, `144 fchown`, `145 utimes`, `160 chnod`, `164 fsetxinfo`, `165 setxinfo` |
 | File data, locking and async I/O | 12 | `36 sync`, `45 lock`, `56 locking`, `105 flock`, `106 readv`, `114 truncate`, `115 ftruncate`, `116 fsync`, `153 asioread`, `154 asiowrite`, `155 asiowait`, `170 fexpand` |
@@ -246,7 +250,7 @@ both Qt and WASM as these paths become reachable.
 | Startup environment | getdomainname (#100) is unsupported. The private replay omits /etc/passwd, .aux_prefs and the System file. Trace #100 output and compare home, preferences and System discovery with a clean test account if behavior diverges. Keep real account data out of fixtures. |
 | Low memory and UI ownership | tLOW is private. Fork snapshots guest RAM and leaves the Mac owner with the parent. For H2, trace timer and event callbacks into COFF. Switch to Finder and back during a busy UNIX task and verify A5, heap, event delivery and cleanup. Test fork and exec from an attached process before supporting hybrid children. |
 | Timers and events | AUX_ATTACHTIMER refreshes ticks at CPU run boundaries. BEGINAPPLICATION supplies a private suspend notification. OSDispatch 0013/0011 round-trip a UNIX PID. The archive identifies Mac PID lookup and a foreground request. Foreground switching and keyboard delivery work. Verify timer callbacks, suspend/resume and masks against QEMU. |
-| CommandShell startup | TRAP #15 setregid (#88) at 100003a2 returns ENOSYS before MaxApplZone. The three A08B initialization calls pass. The menu bar is installed. STR 1003 and the defaults terminal work. The PTY prompt works. Exit and Command-N passed. Check background jobs separately. |
+| CommandShell startup | TRAP #15 setregid (#88) at 100003a2 returns ENOSYS before MaxApplZone. The three A08B initialization calls pass. The menu bar is installed. STR 1003 and the defaults terminal work. The PTY prompt works. Exit and Command-N passed. See [job cleanup](AUX-Handover.md#background-jobs-and-vi). |
 | Hybrid process lifetime | One background job per automation session uses a default Mac partition. Check the requested layer size, SIZE handling, multiple jobs, foreground switching and exec before sharing this path with Terminal. |
 | QuickDraw globals | InitGraf copies values once. The reserved bytes and framebuffer pointer stay zero in COFF. InitWindows exposes a snapshot of WMgrPort at 8100. Verify live fields and region handles before drawing. Check A86E register side effects and callbacks. |
 | Manager startup | Only private suspend-event flushing, cursor state and nil InitDialogs callbacks are modeled. Verify foreground menus and input as soon as a window appears. |
@@ -266,8 +270,8 @@ both Qt and WASM as these paths become reachable.
 | Open difference | When to revisit and what to verify |
 |---|---|
 | ExitToShell | The measured SIGTERM handler never returns. Check ignored and default dispositions separately from SIGINT and SIGCLD. |
-| Console and job control | /dev/console writes to the session output. Console reads remain unsupported. Terminal Control-C currently replaces the shell. CommandShell passed the foreground pipeline and exit replay. Compare background jobs next. |
-| Process and file semantics | See [runtime limits](AUX311.md#implementation). Test pipe backpressure, children surviving parent exit, descriptor sharing, metadata, permissions and IPC as real programs need them. GCC has run only in QEMU. Use a compile, link and run on Executor to expose the next gaps. |
+| Console and job control | /dev/console writes to the session output. Console reads remain unsupported. Terminal Control-C currently replaces the shell. CommandShell passed the foreground pipeline and exit replay. Background job cleanup passed for a shell loop. Test a background reader next. |
+| Process and file semantics | See [runtime limits](AUX311.md#implementation). Test children surviving parent exit, descriptor sharing, metadata, permissions and IPC as real programs need them. The mounted cc and make replays passed. AUXTREE2 omits file times, so a saved edit can be missed after remount. Use `make -a` to force the rebuild. GCC has run only in QEMU. |
 | Media and persistence | P1/P2 still need pinned original media, a clean 3.1.1 install and comparison with the fixed-layout UFS reader. At F1, verify links, resource companions, case and permissions survive remount. Closing Terminal currently loses UNIX changes. |
 | X11 | Before claiming MacX works, resolve [Communications Toolbox discovery](../cpu/AUX311.md) separately from UNIX sockets. Verify a listener, xdpyinfo and an original X client. |
 

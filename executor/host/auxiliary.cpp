@@ -329,7 +329,9 @@ void aux_tick()
         return;
     }
     if (Clock::now() < next) return;
-    if (unixReady) runtime->run(2);
+    // A pipe chain can spend most rounds on short traps or parked I/O.
+    // Allow more rounds but bound the total guest work on the Mac thread.
+    if (unixReady) runtime->run(32);
     if (terminalReady) terminal->run(2);
     next = Clock::now() + std::chrono::milliseconds(1);
 }
@@ -422,6 +424,7 @@ std::optional<std::string> aux_request(const std::string &op, const std::string 
         if (arg == "return") message = 0x240d;
         else if (arg == "command-period") message = 0x2f2e;
         else if (arg == "command-n") message = 0x2d6e;
+        else if (arg == "command-w") message = 0x0d77;
         else
         {
             // ADB key code in the high byte, translated character in the low byte.
@@ -432,7 +435,7 @@ std::optional<std::string> aux_request(const std::string &op, const std::string 
         GUEST<EvQElPtr> event{};
         if (PPostEvent(keyDown, message, &event) != noErr)
             return failure("key not queued");
-        if (arg == "command-period" || arg == "command-n") event->evtQModifiers |= cmdKey;
+        if (arg == "command-period" || arg == "command-n" || arg == "command-w") event->evtQModifiers |= cmdKey;
         return "true";
     }
     if (op == "aux-load")

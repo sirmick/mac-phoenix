@@ -126,7 +126,7 @@ def trace_calls(text, outer_only=False):
 # Identified by the local CommandShell COFF symbols at each trap stub.
 CTB = {
     '0401': 'InitCTBUtilities', '0501': 'InitCRM', '0301': 'InitTM',
-    '031F': 'TMGetProcID', '0302': 'TMNew', '0303': 'TMDispose', '031C': 'TMSetConfig',
+    '030B': 'TMMenu', '031F': 'TMGetProcID', '0302': 'TMNew', '0303': 'TMDispose', '031C': 'TMSetConfig',
     '0314': 'TMValidate', '031B': 'TMGetConfig', '032B': 'TMGetTermEnvirons',
     '030E': 'TMResize', '030A': 'TMStream', '0304': 'TMKey',
     '0305': 'TMUpdate', '0307': 'TMActivate', '0313': 'TMIdle',
@@ -165,6 +165,13 @@ def shell_startup(text, pairs, rows, probe=None):
             for k in dict.fromkeys(selectors)]
 
 
+# Names written into the public report must come from this allowlist.
+IMAGES = {p: p.rsplit('/', 1)[1] for p in (
+    '/bin/sh', '/bin/ls', '/bin/grep', '/bin/cat', '/bin/kill', '/bin/cc', '/lib/cpp',
+    '/lib/ccom', '/lib/optim', '/bin/as', '/bin/ld', '/bin/make', '/usr/bin/vi',
+)}
+
+
 def replay(text, programs=None):
     if not re.search(r'bridge [a-f0-9]{4} \d+ (returned|stopped)', text):
         raise ValueError('need a desktop_hybrid.sh replay with bridge tracing')
@@ -187,7 +194,16 @@ def replay(text, programs=None):
             counts[image] = counts.get(image, 0) + 1
 
     lines = text.splitlines()
+    # Older replays have no explicit fork/exec records. Retain their
+    # single-child convention only for those logs.
+    explicit = bool(re.search(r'^\d+ (?:forked|exec) ', text, re.M))
     for i, line in enumerate(lines):
+        if fork := re.fullmatch(r'(\d+) forked (\d+)', line):
+            images[fork[2]] = images.get(fork[1])
+            continue
+        if launch := re.fullmatch(r'(\d+) exec (.*)', line):
+            images[launch[1]] = IMAGES.get(launch[2])
+            continue
         call = re.match(r'(\d+) ([0-9a-f]+) trap(?:0|15) #(\d+) \w+ (\w+)', line)
         if call:
             pid, pc, n, arg = call.groups()
@@ -197,7 +213,7 @@ def replay(text, programs=None):
                 fork_image = None
             # Each reference job forks a single child. Its setup code
             # still belongs to the parent's image until the child execs.
-            if pid == '1' and n == '2':
+            if not explicit and pid == '1' and n == '2':
                 fork_image = images.get(pid)
             if pid == '2' and pid not in images and fork_image:
                 images[pid] = fork_image
@@ -205,7 +221,7 @@ def replay(text, programs=None):
             observe(pid, code)
             if pid == '1':
                 yield code, job, False
-            if n == '59':
+            if not explicit and n == '59':
                 target = re.fullmatch(r'  path /bin/(sh|ls|grep)', lines[i+1] if i+1 < len(lines) else '')
                 images[pid] = target[1] if target else None
             continue
@@ -259,7 +275,7 @@ def workload(trace):
     return 'ls -a' if "b'ls -a'" in trace else 'ls'
 
 
-def inventory(files, system, pairs, exports):
+def inventory(files, system, pairs, exports, sessions=()):
     rows = {}
     links = routes()
     def add(code, name, origin):
@@ -317,6 +333,14 @@ def inventory(files, system, pairs, exports):
                 starts[job % 2] += 1
         if starts != [1, 1]:
             raise ValueError('expected one cmdo and one CommandShell run in each Qt replay')
+    # Additional Qt sessions contribute program hits only. Preserve the
+    # paired Q800 corpus and its PID 1 columns for direct comparison.
+    for log in sessions:
+        if '  path /mac/bin/%CommandShell' not in log or '1 forked ' not in log:
+            raise ValueError('expected a traced CommandShell session with fork records')
+        for code, job, stop in replay(log, programs):
+            if stop:
+                raise ValueError('incomplete CommandShell session at ' + code)
     for code in links:
         ensure(code, 'Bridge')
     for code in programs:
@@ -414,8 +438,11 @@ NOTES = {
     'A873': 'Dialog ports, the Window Manager and the private OpenPort screen port.',
     'A931': 'Live private ROMlib menus. The guest sees a header snapshot.',
     'A024': 'Resize by copying. No compaction or lock state yet.',
-    'A08B': 'CommandShell uses its own TMKey send callback and streams plain output from the guest PTY. General VT102 escape sequences are unsupported.',
-    'A98B': 'CommandShell tries to prepare an error alert after opening /dev/ptyC0 fails. The normal shell path now opens the device.',
+    'A08B': 'TMKey runs the guest send callback. TMStream supports the cursor and erase sequences seen editing a short file with vi, without general VT102 emulation.',
+    'A988': 'CommandShell ALRT 130 with the original keyboard filter. General alerts are unverified.',
+    'ABF9/6': 'Checks for live children of the requested UNIX process in this session.',
+    'SYS/37': 'Session-local PID and process group probes, HUP, INT, KILL and TERM. No broadcast or permission model.',
+    'A98B': 'ParamText copies up to four Pascal strings for the close confirmation.',
     'A992': 'Detach preserves the guest master and its contents. A subsequent lookup loads fresh resource bytes.',
     'A913': 'Hidden proc 8 windows, with caller storage or a private guest allocation. ROMlib owns a separate window record.',
     'A015': 'Only the already open private root working directory with no name.',
@@ -429,7 +456,7 @@ NOTES = {
     'A93C': 'Restores only the unmodified empty bar saved at startup.',
     'A9F4': 'ExitToShell enters the measured non-returning guest SIGTERM handler.',
     'AA08': 'Only private NewPixPat allocations.',
-    'A93E': 'CommandShell uses ROMlib for Command-N. Chaining a guest patch remains unverified.',
+    'A93E': 'CommandShell uses ROMlib for Command-N and Command-W. Chaining a guest patch remains unverified.',
     'A93B': 'Empty startup menu only.',
     'A86F': 'Private port snapshot with two rectangular region handles.',
     'A9D2': 'Live dialog text objects and an initial private port snapshot.',
@@ -465,6 +492,8 @@ def generate(args):
     p.add_argument('--qemu', type=Path, action='append', required=True)
     p.add_argument('--terminal-probe', type=Path, help='optional synthetic terminal guest log, separate from application coverage')
     p.add_argument('--commandshell', type=Path, help='optional separate Q800 CommandShell startup trace')
+    p.add_argument('--qt-session', type=Path, action='append', default=[],
+                   help='additional mounted CommandShell trace for per-program counts')
     p.add_argument('--qt', type=Path, action='append', required=True)
     p.add_argument('--metadata', type=Path, help='optional bridge signature review from tools/aux311/mine.py')
     p.add_argument('--catalogue', type=Path, help='optional Qt startup results from tools/aux311/sweep.py')
@@ -476,7 +505,8 @@ def generate(args):
     if len(a.qemu) != len(a.qt):
         p.error('pair each --qemu trace with one --qt replay in the same order')
     pairs = [(q.read_text(errors='replace'), t.read_text(errors='replace')) for q, t in zip(a.qemu, a.qt)]
-    rows, wrappers_seen = inventory(files, a.system71, pairs, json.loads(a.exports.read_text()))
+    sessions = [path.read_text(errors='replace') for path in a.qt_session]
+    rows, wrappers_seen = inventory(files, a.system71, pairs, json.loads(a.exports.read_text()), sessions)
     if a.terminal_probe and not a.commandshell:
         p.error('--terminal-probe requires --commandshell')
     probe = a.terminal_probe.read_text(errors='replace') if a.terminal_probe else None

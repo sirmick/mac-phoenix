@@ -689,6 +689,17 @@ case 0xa916: // HideWindow
     syncWindow(id0);
     return finish(4);
 }
+case 0xa919: // GetWTitle
+{
+    if (!m.valid(usp, 8)) return false;
+    auto id0 = m.mem.read32(usp + 4);
+    Str255 a1{};
+    auto out1 = m.mem.read32(usp + 0);
+    if (!window(id0) || !m.valid(out1, sizeof a1)) return false;
+    C_GetWTitle(window(id0), a1);
+    write(out1, a1);
+    return finish(8);
+}
 case 0xa91a: // SetWTitle
 {
     if (!m.valid(usp, 8)) return false;
@@ -1213,6 +1224,21 @@ case 0xa984: // FindDialogItem
     auto result = C_FindDialogItem(dialogs.at(id0).ptr, a1);
     m.mem.write16(usp + 8, result);
     return finish(8);
+}
+case 0xa988: // CautionAlert
+{
+    if (!m.valid(usp, 8)) return false;
+    uint32_t result = 0;
+    if (!doCautionAlert(int16_t(m.mem.read16(usp + 4)), m.mem.read32(usp + 0), result)) return false;
+    if (retry) return true;
+    m.mem.write16(usp + 6, result);
+    return finish(6);
+}
+case 0xa98b: // ParamText
+{
+    if (!m.valid(usp, 16)) return false;
+    if (!doParamText(m.mem.read32(usp + 12), m.mem.read32(usp + 8), m.mem.read32(usp + 4), m.mem.read32(usp + 0))) return false;
+    return finish(16);
 }
 case 0xa98d: // GetDialogItem
 {

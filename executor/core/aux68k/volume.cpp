@@ -48,6 +48,7 @@ void RegularFile::truncate()
     *used -= blocks.size();
     blocks.clear();
     original = {};
+    mtime = std::time(nullptr);
     size = 0;
 }
 
@@ -92,6 +93,7 @@ int RegularFile::write(uint32_t pos, const char *in, size_t count)
             ++*used;
         }
         memcpy(it->second.data() + pos % block, in, n);
+        mtime = std::time(nullptr);
         pos += n;
         size = std::max(size, pos);
         in += n;

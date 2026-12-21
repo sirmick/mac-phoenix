@@ -105,6 +105,33 @@ aline 100278ea a08b D0=10026ad8
         self.assertNotIn('SYS/88', apps)
         self.assertEqual(sum(code == 'IO/40125401' for code, _, _ in root), 1)
 
+    def test_nested_compiler_processes(self):
+        log = """1 47f066e4 trap15 #127 00000000 00000000 00000000
+  path /mac/bin/%CommandShell
+  bridge a915 0 returned
+1 forked 2
+2 exec /bin/sh
+2 forked 3
+3 exec /bin/make
+3 forked 4
+4 00001234 trap0 #59 00000000 00000000 00000000
+  path /bin/cc
+4 00001234 trap0 #59 00000000 00000000 00000000
+4 exec /bin/cc
+4 forked 5
+5 00001234 trap0 #6 00000000 00000000 00000000
+5 exec /lib/ccom
+5 00001234 trap0 #3 00000000 00000000 00000000
+5 exec /tmp/private
+5 00001234 trap0 #4 00000000 00000000 00000000
+"""
+        apps = {}
+        list(coverage.replay(log, apps))
+        self.assertEqual(apps['SYS/59'], {'make': 2})
+        self.assertEqual(apps['SYS/6'], {'cc': 1})
+        self.assertEqual(apps['SYS/3'], {'ccom': 1})
+        self.assertNotIn('SYS/4', apps)
+
     def test_command_shell_child_before_exec(self):
         log = """1 47f066e4 trap15 #127 00000000 00000000 00000000
   path /mac/bin/%CommandShell

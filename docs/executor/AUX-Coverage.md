@@ -5,37 +5,45 @@ Open **Libraries → A/UX API coverage** in MacDecode or open the generated
 the gaps in the successful Q800 workload in order of first use. Select a
 row for its sources, aliases, Qt hits, Q800 PC, matching CFM-68K exports
 and limitations. Filter by family, search a wrapper name, or export the
-filtered list as CSV. **Generated Pascal** lists 156 adapters. Qt reached 85 in cmdo and 111 across both programs. **New in grep**
+filtered list as CSV. **Generated Pascal** lists 159 adapters. Qt reached 85 in cmdo and 120 across the measured programs. **New in grep**
 shows the 13 entries added by grep with stdin and selected files.
 **New in redirection** shows 15 additional Q800 entries.
 
 ## Missing APIs by program
 
-[Program gaps](http://devel.home.arpa:8311/#apps) attributes calls to
-executables in the four Qt replays. Select a program to filter the register.
-Open a row for per-program call counts. The CSV includes the same counts.
+[Program gaps](http://devel.home.arpa:8311/#apps) combines the four
+paired Commando replays and a mounted CommandShell session on Qt.
+Select a program to see its calls. The CSV includes the same counts.
 
-| Program | Routed / observed | Stopped at | Continued after calling |
-|---|---:|---|---|
-| CommandShell | 126 / 129 | — | setregid, setreuid, getdomainname |
-| cmdo | 169 / 171 | — | getdomainname, _gettimeofday |
-| sh | 19 / 19 | — | — |
-| ls | 12 / 12 | — | — |
-| grep | 9 / 9 | — | — |
+| Program | Routed / observed | Continued after calling |
+|---|---:|---|
+| CommandShell | 144 / 147 | setregid, setreuid, getdomainname |
+| cmdo | 169 / 171 | getdomainname, _gettimeofday |
+| sh | 24 / 25 | nice |
+| ls | 12 / 12 | — |
+| grep | 9 / 9 | — |
+| cat | 8 / 8 | — |
+| kill | 2 / 2 | — |
+| cc | 13 / 13 | — |
+| cpp | 9 / 9 | — |
+| ccom | 11 / 11 | — |
+| optim | 9 / 9 | — |
+| as | 15 / 15 | — |
+| ld | 14 / 16 | chmod, times |
+| make | 20 / 21 | alarm |
+| vi | 24 / 25 | alarm |
 
-Five distinct gaps appeared in the successful Qt replays. The other 1,016
-unrouted entries were absent from these workloads. A route can be partial.
-For instance, TCGETA works on the console and pseudo-terminals. Other
-descriptors can return ENOTTY. The 562 definitions share cmdo, and opening
-a definition does not launch its utility.
+The union has 239 routes for 247 distinct calls. Eight gaps appeared
+in these successful runs. Another 1,004 unrouted entries were absent.
+A route may cover only the arguments that occurred here. Opening a
+Commando definition does not launch the utility it describes.
 
-The Qt trace follows the initial job and known exec paths. Each measured
-job forks a single child, whose setup calls count against the forking
-image until exec. Other guest paths stay private.
-The existing cmdo and CommandShell columns keep counting PID 1 across exec
-for comparability. The per-program view includes identified child calls,
-including gtime, getdirentries and lstat seen only from ls. The Q800
-reference uses a different process and address filter.
+The mounted trace records the parent and child at fork. A child inherits
+its parent's image until exec succeeds. Only known executable names go
+into the report. Older paired logs use the single-child convention.
+The cmdo and CommandShell columns retain their original meaning of
+PID 1 across exec in the four pairs. The mounted run adds per-program
+hits only, so the 172-entry Q800 comparison stays comparable.
 
 ## CommandShell startup
 
@@ -62,7 +70,7 @@ Q800 keyboard trace. It runs CommandShell's Pascal sendProc on the guest
 68040. Only its guest write syscall feeds the PTY. TMStream draws the
 returning bytes. The bridge keeps guest TermRecords and configurations
 separate from ROMlib. Text rendering is limited to a nine-point Monaco
-grid and plain text controls.
+grid and the [measured mac2cs controls](AUX311.md#edit-a-file-with-vi).
 
 The fixture checks that reloading STR 1003 yields a distinct handle,
 resizes to 80 columns by 24 rows with 6 × 11 cells and draws two lines.
@@ -134,15 +142,15 @@ the report. The observer stops after the startup sample. The private key trace i
 
 ## Where manual work remains
 
-The 225 routed Toolbox words split into three groups.
+The 230 routed Toolbox words split into three groups.
 
 | Report filter | Count | Who handles the call |
 |---|---:|---|
-| [Direct ROMlib](http://devel.home.arpa:8311/#view=Direct+ROMlib) | 123 | Generated stack or register access, checked arguments, ROMlib call and return, with shared conversion helpers |
-| [Custom handlers](http://devel.home.arpa:8311/#view=Custom+handlers) | 50 | Generated stack or register access and return, handwritten behaviour for object lifetimes, private state, callbacks or waits |
-| [Handwritten Toolbox](http://devel.home.arpa:8311/#view=Handwritten+Toolbox) | 52 | Guest memory, resource files, startup, trap patches, register calls, file pickers and exit |
+| [Direct ROMlib](http://devel.home.arpa:8311/#view=Direct+ROMlib) | 126 | Generated stack or register access, checked arguments, ROMlib call and return, with shared conversion helpers |
+| [Custom handlers](http://devel.home.arpa:8311/#view=Custom+handlers) | 53 | Generated stack or register access and return, handwritten behaviour for object lifetimes, private state, callbacks or waits |
+| [Handwritten Toolbox](http://devel.home.arpa:8311/#view=Handwritten+Toolbox) | 51 | Guest memory, resource files, startup, trap patches, register calls, file pickers and exit |
 
-The other 69 routed entries cover UNIX, uinter0 and selector dispatch.
+The other 73 routed entries cover UNIX, uinter0 and selector dispatch.
 The bridge generator covers none of those. Eleven handwritten Toolbox
 words have simple Pascal signatures, but call private services. For example,
 CurResFile reads the COFF process's resource map. Calling the Mac Resource
@@ -189,9 +197,9 @@ status word. No arguments are popped from USP.
 ## Signature review
 
 [Review signatures](http://devel.home.arpa:8311/#view=Review+signatures)
-lists 102 unrouted calls (98 Pascal and 4 register) whose proposed arguments the generator can
+lists 100 unrouted calls (96 Pascal and 4 register) whose proposed arguments the generator can
 express. [Missing metadata](http://devel.home.arpa:8311/#view=Missing+metadata)
-lists 332 more with the first unresolved layout, mapping or policy. Search
+lists 329 more with the first unresolved layout, mapping or policy. Search
 for `unknown layout RGBColor*` to see 13 sharing one gap. Open a row for
 the YAML file, prototype, ROMlib source location and pointer evidence.
 These counts cover Pascal and ordinary register signatures in the candidate inventory.
@@ -309,15 +317,15 @@ Filtering also updates the URL. CSV export applies to the visible APIs.
 
 | Family | Routed / inventory | Routed / Q800 union |
 |---|---:|---:|
-| Toolbox trap words | 227 / 860 | 138 / 138 |
-| AUXDispatch | 4 / 61 | 4 / 4 |
+| Toolbox trap words | 230 / 860 | 138 / 138 |
+| AUXDispatch | 5 / 61 | 4 / 4 |
 | OSDispatch | 2 / 80 | 2 / 2 |
 | HFSDispatch sync | 2 / 47 | 2 / 2 |
 | HFSDispatch async | 0 / 42 | — |
-| UNIX syscall slots | 47 / 148 | 18 / 20 |
+| UNIX syscall slots | 48 / 148 | 18 / 20 |
 | uinter0 | 6 / 67 | 5 / 5 |
 | Other ioctl requests | 10 / 10 | 1 / 1 |
-| **Total** | **298 / 1,315 (22.7%)** | **170 / 172 (98.8%)** |
+| **Total** | **303 / 1,315 (23.0%)** | **170 / 172 (98.8%)** |
 
 On the individual Q800 workloads, Qt reached 142/144 entries with
 routes for ls -a and 149/151 for grep et. Redirection added 15 entries.
@@ -430,7 +438,10 @@ AUX_COMMAND=grep AUX_FILES=1 executor/tests/desktop_hybrid.sh build/executor-des
   ~/storage/web-library/boot-7.6.1.img >build/picker-qt.log
 AUX_REDIRECT=1 executor/tests/desktop_hybrid.sh build/executor-desktop "$d/trace/h3" \
   ~/storage/web-library/boot-7.6.1.img >build/redirect-qt.log
-python3 -B tools/macdecode/libraries.py --aux --metadata build/aux-signatures.json --out build/h4/aux-coverage.html \
+python3 -B executor/tests/desktop_commandshell.py build/executor-desktop \
+  ~/storage/web-library/boot-7.6.1.img "$d/original.raw" >build/commandshell-qt.log
+python3 -B tools/macdecode/libraries.py --aux --metadata build/aux-signatures.json \
+  --qt-session build/commandshell-qt.log --out build/h4/aux-coverage.html \
   --raw "$d/original.raw" --system71 "$d/gh" \
   --qemu "$d/trace/option.log" --qt build/ls-all-qt.log \
   --qemu "$d/trace/grep.log" --qt build/grep-qt.log \

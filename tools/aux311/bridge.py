@@ -20,7 +20,7 @@ COPY = {'ConstStringPtr': 'Str255', 'const Rect*': 'Rect', 'Point': 'GUEST<Point
 POINTEE = {'FontInfo*': 'FontInfo', 'Rect*': 'Rect', 'PenState*': 'PenState', 'Point*': 'GUEST<Point>', 'INTEGER*': 'GUEST<INTEGER>', 'StringPtr': 'Str255'}
 ADDRESS = set(OBJECT) | set(COPY) | set(POINTEE) | {
     'Handle', 'StringHandle', 'DialogPtr', 'WindowPtr', 'void*', 'Handle*', 'GrafPtr', 'GrafPtr*',
-    'Cursor*', 'CursHandle', 'WindowPtr*', 'Ptr', 'EventRecord*', 'uint8_t*', 'DialogPtr*', 'RgnHandle'}
+    'Cursor*', 'CursHandle', 'WindowPtr*', 'Ptr', 'EventRecord*', 'uint8_t*', 'DialogPtr*', 'RgnHandle', 'ModalFilterUPP'}
 
 
 def width(t):

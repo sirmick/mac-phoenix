@@ -23,7 +23,7 @@ UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
 * [Output and Error](AUX-Hybrid.md#h4--output-and-error) now use
   CDEF 257 and the original shell. The local coverage report at
   `build/h4/aux-coverage.html` shows 170/172 routed, 169 reached in Qt,
-  156 Pascal and 20 register adapters, with 298/1,315 candidate routes.
+  159 Pascal and 20 register adapters, with 303/1,315 candidate routes.
   [Manual work remaining](AUX-Coverage.md#where-manual-work-remains).
 * [Files to search](AUX-Hybrid.md#h3--files-to-search) uses the private
   UNIX tree. Qt runs grep on a selected file. Chromium also covers
@@ -92,12 +92,59 @@ threaded WASM and 100 single-thread WASM checks. Chromium passed
 Finder disk opening, ordinary guest launches, mounted CommandShell
 and the Commando suite on both builds.
 
+## Native C toolchain
+
+[Build and replay](AUX311.md#build-a-c-program-in-commandshell).
+Apple's /bin/cc, /lib/cpp, /lib/ccom, /bin/as and /bin/ld ran on
+Executor before changing the runtime. On the Q800, make also invoked
+/lib/optim for its default `cc -O -c` rule. A mounted native replay
+originally stopped at “Don't know how to make main.c”. Stat succeeded
+but st_mtime was zero. Returning the UFS1 inode time and updating it on
+creation, truncation and write in the live session fixed that workload.
+No new syscall routes or overlay version.
+
+The Q800 snapshot, Qt and both Chromium builds returned 42 and ran the
+edited program. In Chromium the second make skipped both objects. A
+later value.c edit rebuilt only value.o and relinked, returning 43.
+The native shell also diagnosed a syntax error and accepted a corrected
+source. Private reference traces are `build/aux-cc/cc.qlog`,
+`make2.qlog` and `edit.qlog`. The isolated Q800 was stopped.
+
+**Run `make -a` after remount.** AUXTREE2 loses timestamp ordering.
+The stale result and forced rebuild are in `build/aux-cc/stage6.log`.
+The original utilities also attempted chmod (#15), alarm (#27) and
+times (#43). They completed these builds without those calls.
+
 ## Next session
 
-For further job control work, start with a background reader and a
-foreground pipeline on a disposable Q800. Compare the process groups
-and signal recipients before extending setsid or adding setpgid.
-Keep the packaged Terminal and live demos separate.
+The [pipe replay](AUX-Scheduling.md#pipe-backpressure) passed on Qt and
+both mounted WASM builds. The targeted suites passed 112 native, 107
+threaded WASM and 104 single-thread WASM checks. The Q800 snapshot
+was stopped. Private probes and logs are under `build/aux-pipe/`.
+
+A useful next comparison is an early reader exit with a live producer.
+Check default and ignored SIGPIPE on Q800 before extending the current
+EPIPE path. Keep the packaged Terminal and live demos separate.
+
+## Background jobs and vi
+
+Q800 Control-C reached the shell, the background loop and both cats.
+The background shell ignored SIGINT. Command-W asked AUX_CHECK_KIDS
+(selector 6) about the shell PID and got 1 with the loop running, 0
+after kill and wait. Closing the master sent SIGHUP to both shells.
+CommandShell reaped its child and init collected the orphan. Typing
+exit also sent SIGHUP to the background job. The isolated VM was stopped.
+Private logs in `build/aux-jobs/` include bg.log, kid.log, nokid.log,
+close.log and qexit2.log.
+
+Executor now runs the original CommandShell close confirmation with
+ALRT and DITL 130 and the guest keyboard filter. Qt also exercised
+mouse Cancel and OK. The [mounted checks](AUX311.md#mount-the-q800-disk)
+exercise cancellation, hangup, reopening, [vi](AUX311.md#edit-a-file-with-vi)
+and the compiler. The synthetic regressions check the last master close,
+group kill, the missing PID after wait and a split terminal sequence.
+The [program report](AUX-Coverage.md#missing-apis-by-program) includes
+children and grandchildren from the mounted session.
 
 ## CommandShell lifetime
 
@@ -179,7 +226,7 @@ and disk data out of the web root and Git.
   both Chromium hybrid suites passed on the final runs.
 
 See [kernel gaps and acceptance tests](AUX-Roadmap.md#kernel-work-remaining)
-and [all 101 missing syscall slots](AUX-Roadmap.md#missing-syscall-slots).
+and [all 100 missing syscall slots](AUX-Roadmap.md#missing-syscall-slots).
 The two missing calls in the Commando sample are getdomainname and
 _gettimeofday.
 
