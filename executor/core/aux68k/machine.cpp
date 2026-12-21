@@ -410,26 +410,77 @@ bool Machine::startupTrap(uint16_t op, uint32_t pc, int pid, bool trace, const F
     return true;
 }
 
-// ExitToShell on the Q800 enters the installed SIGTERM handler, which
-// execs or exits. Only the non-returning handler ABI is implemented.
-void Machine::exitToShell(uint32_t handler)
+// A/UX 3.1.1 sendsig, ordinary stack. The handler preserves nonvolatile
+// registers. The frame saves the scratch registers and a five-long context.
+// Leave room above the context for the unmodelled FP save area.
+void Machine::deliverSignal(unsigned number, uint32_t handler, uint32_t mask)
 {
-    // Measured frame places the return stub at +36, the signal context
-    // at +44 and the previous user stack at +196. Context is opaque here.
     constexpr uint32_t frameSize = 196;
-    auto usp = core->reg(USP) - frameSize;
-    if (handler < 2 || (handler & 1) || !valid(handler, 2) || !valid(usp, frameSize))
+    // At a syscall boundary the core is about to execute RTE. A timeslice
+    // can also end in ordinary user code with no exception frame.
+    bool rte = core->reg(SR) & 0x2000;
+    auto sp = core->reg(A7);
+    auto old = rte ? core->reg(USP) : sp;
+    auto frame = old - frameSize;
+    if (handler < 2 || (handler & 1) || !valid(handler, 2) || old < frameSize || !valid(frame, frameSize))
     {
-        fault = "unsupported ExitToShell signal disposition";
+        fault = "invalid signal handler or stack";
         return;
     }
-    for (unsigned i = 0; i < frameSize; i += 4) mem.write32(usp + i, 0);
-    mem.write32(usp, usp + 36);
-    mem.write32(usp + 4, 15);
-    mem.write32(usp + 12, usp + 44);
-    mem.write16(usp + 36, 0x4afc); // unsupported sigreturn
-    core->set_reg(USP, usp);
-    mem.write32(core->reg(A7) + 2, handler);
+    for (unsigned i = 0; i < frameSize; i += 4) mem.write32(frame + i, 0);
+    mem.write32(frame, frame + 36);
+    mem.write32(frame + 4, number);
+    mem.write32(frame + 12, frame + 44);
+    mem.write32(frame + 20, core->reg(D0));
+    mem.write32(frame + 24, core->reg(D1));
+    mem.write32(frame + 28, core->reg(A0));
+    mem.write32(frame + 32, core->reg(A1));
+    mem.write16(frame + 36, 0x203c); // move.l #sigcleanup,d0
+    mem.write32(frame + 38, 150);
+    mem.write16(frame + 42, 0x4e4f); // trap #15
+    mem.write32(frame + 48, mask);
+    mem.write32(frame + 52, old);
+    mem.write32(frame + 56, rte ? mem.read32(sp + 2) : core->pc());
+    mem.write32(frame + 60, rte ? mem.read16(sp) : core->reg(SR));
+    if (rte)
+    {
+        core->set_reg(USP, frame);
+        mem.write32(sp + 2, handler);
+    }
+    else
+    {
+        core->set_reg(A7, frame);
+        core->set_pc(handler);
+    }
+    trap = -1;
+}
+
+bool Machine::signalCleanup(uint32_t &mask)
+{
+    // RTS popped the return address before entering the stack stub.
+    auto frame = core->reg(USP) - 4;
+    if (!valid(frame, 36)) return false;
+    auto context = mem.read32(frame + 12);
+    if (!valid(context, 20)) return false;
+    auto pc = mem.read32(context + 12);
+    if ((pc & 1) || !valid(pc, 2)) return false;
+    mask = mem.read32(context + 4);
+    core->set_reg(D0, mem.read32(frame + 20));
+    core->set_reg(D1, mem.read32(frame + 24));
+    core->set_reg(A0, mem.read32(frame + 28));
+    core->set_reg(A1, mem.read32(frame + 32));
+    core->set_reg(USP, mem.read32(context + 8));
+    auto sp = core->reg(A7);
+    mem.write32(sp + 2, pc);
+    mem.write16(sp, mem.read32(context + 16) & 0x1f); // only user condition codes
+    trap = -1;
+    return true;
+}
+
+void Machine::exitToShell(uint32_t handler)
+{
+    deliverSignal(15, handler, 0);
+    if (!fault.empty()) { fault = "ExitToShell: " + fault; return; }
     bridge.reset();
     grafReady = windowsReady = false;
     ui = UI::inactive;

@@ -3,6 +3,7 @@
 #include <sstream>
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <bitset>
 #include <cstdio>
 #include <cstdlib>
@@ -42,6 +43,7 @@ enum Kind
 struct Pty
 {
     std::weak_ptr<std::string> master, slave;
+    int foreground = 0;
     bool connected = false, eof = false;
     // A/UX termio is a big-endian 18-byte record. Seed the console with
     // the settings read on the Q800, including canonical mode and echo.
@@ -50,7 +52,7 @@ struct Pty
     std::array<uint8_t, 6> local{255, 255, 255, 255, 255, 255};
     std::array<uint8_t, 8> winsize{0, 24, 0, 80};
 
-    int send(bool input, Machine &m, uint32_t addr, uint32_t size)
+    int send(bool input, Machine &m, uint32_t addr, uint32_t size, bool &interrupt)
     {
         auto to = (input ? slave : master).lock();
         if (!to) return -5;
@@ -60,9 +62,21 @@ struct Pty
         bool crlf = (termio[3] & 5) == 5; // OPOST | ONLCR
         for (uint32_t i = 0; i < size; ++i)
         {
+            auto ch = m.mem.read8(addr + i);
+            if (input && (flags & 1) && ch == termio[9]) // ISIG, VINTR
+            {
+                interrupt = true;
+                if (!(flags & 0x80)) // NOFLSH
+                {
+                    line.clear();
+                    eof = false;
+                    to->clear();
+                    if (echo) echo->clear();
+                }
+                continue;
+            }
             if (to->size() + (input ? line.size() : 0) + 3 > streamCapacity ||
                 (input && echo && echo->size() + 3 > streamCapacity)) return i ? int(i) : -27;
-            auto ch = m.mem.read8(addr + i);
             if (!input)
             {
                 if (ch == '\n' && crlf) *to += '\r';
@@ -138,13 +152,13 @@ using Fd = std::shared_ptr<File>;
 
 struct Process
 {
-    int pid, parent;
+    int pid, parent, group = 1;
     std::unique_ptr<Machine> machine;
     std::array<Fd, 64> files{};
     std::bitset<64> cloexec;
     std::string cwd = "/";
     int exitStatus = -1;
-    uint32_t mask = 022, compat = 0, blocked = 0;
+    uint32_t mask = 022, compat = 0, blocked = 0, pending = 0;
 
     struct Disposition
     {
@@ -167,11 +181,21 @@ struct Process
         return -24;
     }
 
-    void terminate(int status)
+    bool ignored(unsigned number) const
     {
-        files = {};
-        exitStatus = status;
-        machine.reset();
+        auto handler = signals[number].handler;
+        return handler == 1 || (!handler && number == 18);
+    }
+
+    void setSignal(unsigned number, Disposition action)
+    {
+        signals[number] = action;
+        if (ignored(number)) pending &= ~(1u << (number - 1));
+    }
+
+    void post(unsigned number)
+    {
+        if (!ignored(number)) pending |= 1u << (number - 1);
     }
 };
 
@@ -347,6 +371,39 @@ struct Runtime::State : FileTree
     Pty consoleDefaults;
     uint32_t uiReadMask = 0;
 
+    void terminate(Process &p, int status)
+    {
+        p.files = {};
+        p.exitStatus = status;
+        p.machine.reset();
+        if (macPid == p.pid)
+        {
+            macPid = 0;
+            coffName.clear();
+        }
+        for (auto &other : tasks)
+        {
+            if (other.pid == p.parent && other.machine) other.post(18);
+            // Executor PID 1 is the invoking program, not UNIX init.
+            if (other.parent == p.pid) other.parent = 0;
+        }
+    }
+
+    void deliver(Process &p)
+    {
+        auto &m = *p.machine;
+        unsigned number = 1 + std::countr_zero(p.pending & ~p.blocked);
+        auto bit = 1u << (number - 1);
+        p.pending &= ~bit;
+        auto sig = p.signals[number];
+        if (trace) fprintf(stderr, "%d signal %u handler=%08x mask=%08x\n", p.pid, number, sig.handler, p.blocked);
+        if (p.ignored(number)) return;
+        if (m.trap >= 0) m.result(-4); // parked read, select or wait returns EINTR
+        if (!sig.handler) return terminate(p, number);
+        m.deliverSignal(number, sig.handler, p.blocked);
+        p.blocked |= bit | sig.mask;
+    }
+
     int ready(Process &p, uint32_t mask, uint32_t &bits)
     {
         bits = 0;
@@ -500,7 +557,10 @@ struct Runtime::State : FileTree
         if (std::find(p.files.begin(), p.files.end(), nullptr) == p.files.end()) return -24;
         Fd fd;
         int err = openFile(name, flags, fd);
-        return err ? err : p.install(fd);
+        if (err) return err;
+        if (fd->kind == ptySlave && !fd->pty->foreground)
+            fd->pty->foreground = p.group;
+        return p.install(fd);
     }
 
     int write(Machine &m, const Fd &fd, uint32_t addr, uint32_t size)
@@ -509,9 +569,16 @@ struct Runtime::State : FileTree
         if (!size) return 0;
         if (!m.valid(addr, size)) return badAddress;
         if (fd->kind == nullDevice) return size;
-        if (fd->pty) return fd->pty->send(fd->kind == ptyMaster, m, addr, size);
-        if (fd->kind == console)
-            if (auto pair = consolePty.lock()) return pair->send(false, m, addr, size);
+        auto pair = fd->kind == console ? consolePty.lock() : fd->pty;
+        if (pair)
+        {
+            bool interrupt = false;
+            int n = pair->send(fd->kind == ptyMaster, m, addr, size, interrupt);
+            if (interrupt)
+                for (auto &task : tasks)
+                    if (task.machine && task.group == pair->foreground) task.post(2);
+            return n;
+        }
         if (fd->kind == pipeWrite && fd->peer.expired()) return -32;
         if (fd->file)
         {
@@ -584,7 +651,7 @@ struct Runtime::State : FileTree
         switch (nr)
         {
             case 1: // exit
-                p.terminate((a & 255) << 8);
+                terminate(p, (a & 255) << 8);
                 return true;
             case 2:
             { // fork
@@ -595,6 +662,7 @@ struct Runtime::State : FileTree
                 auto &child = tasks.emplace_back(++nextPid, p.pid);
                 child.machine = std::move(copy);
                 child.cwd = p.cwd;
+                child.group = p.group;
                 child.signals = p.signals;
                 child.mask = p.mask;
                 child.compat = p.compat;
@@ -633,6 +701,7 @@ struct Runtime::State : FileTree
                     return done(copied);
                 }
                 auto &bytes = fd->kind == inputFile ? in : *fd->data;
+                if (fd->kind == ptyMaster && bytes.empty() && fd->hungUp()) return done(-5);
                 bool stream = fd->kind == inputFile || fd->kind == pipeRead || fd->pty;
                 if (fd->pty && bytes.empty() && !fd->hungUp())
                 {
@@ -695,6 +764,7 @@ struct Runtime::State : FileTree
                     if (it->parent != p.pid) continue;
                     children = true;
                     if (it->exitStatus < 0) continue;
+                    if (trace) fprintf(stderr, "%d reaped %d status=%d\n", p.pid, it->pid, it->exitStatus);
                     done(it->pid, it->exitStatus);
                     tasks.erase(it);
                     return true;
@@ -812,7 +882,7 @@ struct Runtime::State : FileTree
             case 47: return done(0, 0);
             case 33: return done(ptyNumber(path) >= 0 || hasFile(path) || isDir(path) || path == "/dev/null" ||
                                  path == "/dev/console" ? 0 : noEntry);
-            case 39: return a == 0 ? done(1) : done(notImplemented);
+            case 39: return a == 0 ? done(p.group) : done(notImplemented);
             case 41:
             {
                 if (a >= 128) return done(badFd);
@@ -838,10 +908,10 @@ struct Runtime::State : FileTree
                 return done(wr < 0 ? wr : rd, wr);
             }
             case 48:
-            { // record disposition (delivery still pending)
+            { // signal
                 if (!a || a >= p.signals.size()) return done(invalid);
                 auto old = p.signals[a].handler;
-                p.signals[a] = {b, 0, 0};
+                p.setSignal(a, {b, 0, 0});
                 return done(old);
             }
             case 52: // shmsys: only the Macintosh low memory segment
@@ -998,7 +1068,7 @@ struct Runtime::State : FileTree
                 if (!a || a >= p.signals.size()) return done(invalid);
                 if ((b && !m.valid(b, 12)) || (c && !m.valid(c, 12))) return done(badAddress);
                 auto old = p.signals[a];
-                if (b) p.signals[a] = {mem.read32(b), mem.read32(b + 4), mem.read32(b + 8)};
+                if (b) p.setSignal(a, {mem.read32(b), mem.read32(b + 4), mem.read32(b + 8)});
                 if (c)
                 {
                     mem.write32(c, old.handler);
@@ -1014,6 +1084,13 @@ struct Runtime::State : FileTree
                 p.blocked = nr == 130 ? old | a : a;
                 return done(old);
             }
+            case 146: // setsid before opening the controlling PTY slave
+                if (p.group == p.pid) return done(-1);
+                p.group = p.pid;
+                return done(p.group);
+            case 150: // sigcleanup restores D0 and carry itself
+                if (!m.signalCleanup(p.blocked)) return done(badAddress);
+                return true;
             case 127: return done(p.compat);
             case 128: p.compat = a; return done(0);
             default:
@@ -1146,8 +1223,20 @@ void Runtime::run(unsigned rounds, unsigned budget)
             if (!p.machine || p.pid <= s.lastPid || p.pid == parked) continue;
             if (!budget) return;
             s.lastPid = p.pid;
+            // Do not replace a suspended Toolbox callback's exception frame.
+            if (p.machine->trap != 10 && (p.pending & ~p.blocked))
+            {
+                s.deliver(p);
+                progress = true;
+                if (!p.machine)
+                {
+                    if (!running()) break;
+                    if (owner != s.macPid) return;
+                    continue;
+                }
+            }
             auto &m = *p.machine;
-            if (m.trap < 0)
+            if (m.trap < 0 && m.fault.empty())
             {
                 if (m.ui >= Machine::UI::layer && s.sample)
                 {
@@ -1204,30 +1293,32 @@ void Runtime::run(unsigned rounds, unsigned budget)
             if (!m.fault.empty())
             {
                 s.error = m.fault;
-                p.terminate(11);
+                s.terminate(p, 11);
             }
             else if (m.trap >= 0 && s.syscall(p))
                 progress = true;
             // Finish the attach syscall first. Stop before returning to
             // user code so the host can switch the Macintosh world.
-            if (s.macPid == p.pid && !p.machine)
-            {
-                s.macPid = 0;
-                s.coffName.clear();
-            }
             if (running() && owner != s.macPid)
             {
                 if (s.tasks.size() == 1) s.lastPid = 0;
                 return;
             }
-            if (!running())
-            {
-                s.tasks.erase(std::next(s.tasks.begin()), s.tasks.end());
-                s.macPid = 0;
-                s.coffName.clear();
-                break;
-            }
+            if (!running()) break;
         }
+        if (!running())
+        {
+            s.tasks.erase(std::next(s.tasks.begin()), s.tasks.end());
+            s.macPid = 0;
+            s.coffName.clear();
+            break;
+        }
+        // No init process in this session. Collect dead orphans between rounds.
+        s.tasks.remove_if([&](const Process &p) {
+            if (p.parent || p.machine) return false;
+            if (s.trace) fprintf(stderr, "reaped orphan %d status=%d\n", p.pid, p.exitStatus);
+            return true;
+        });
         s.lastPid = 0;
         if (!progress)
         {

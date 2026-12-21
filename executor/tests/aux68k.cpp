@@ -546,14 +546,15 @@ TEST(Aux68k, PtyLineEditingAndHangup)
         0x4878, 4, 0x42a7, 0x7006, 0x4e40, // close slave before draining master
         0x4878, 32, 0x4878, 0x2000, 0x4878, 3, 0x42a7, 0x7003, 0x4e40,
         0x2f00, 0x4878, 0x2000, 0x4878, 1, 0x42a7, 0x7004, 0x4e40,
-        0x4878, 1, 0x4878, 0x2000, 0x4878, 3, 0x42a7, 0x7003, 0x4e40, // EOF
+        0x4878, 1, 0x4878, 0x2000, 0x4878, 3, 0x42a7, 0x7003, 0x4e40, // drained master
+        0x6502, 0x7000, // BCS past MOVEQ only for an error
         0x2f00, 0x42a7, 0x7001, 0x4e40
     })));
     for (int pass = 0; pass < 2; ++pass)
     {
         ASSERT_EQ("", r.start({"/test"}));
         r.run(64);
-        EXPECT_EQ(0, r.status()) << r.error();
+        EXPECT_EQ(5, r.status()) << r.error();
         EXPECT_EQ("ac\nab\b \bc\r\nd\r\nac\r\n", r.output());
     }
 }
@@ -572,6 +573,46 @@ TEST(Aux68k, PtySelectDoesNotExposeAnUnfinishedLine)
     ASSERT_EQ("", r.start({"/test"}));
     r.run(32);
     EXPECT_EQ(8, r.status()) << r.error(); // master echo only
+}
+
+TEST(Aux68k, ChildSignalInterruptsReadAndRestoresCarry)
+{
+    // Install a handler which records signo and clobbers D0/CCR before RTS.
+    // Parent parks in read before the child exits. No input can wake it.
+    Runtime r;
+    ASSERT_TRUE(r.put("/test", program({
+        0x21fc, 0x21ef, 4, 0x2100, 0x21fc, 0x2010, 0x7000, 0x2104, 0x31fc, 0x4e75, 0x2108,
+        0x307c, 18, 0x223c, 0, 0x2100, 0x7030, 0x4e4f, // signal(SIGCLD, $2100)
+        0x7002, 0x4e4f, 0x4a01, 0x670a, // fork
+        0x7014, 0x4e4f, 0x91c8, 0x7001, 0x4e4f, // child yields at getpid, then exits
+        0x91c8, 0x223c, 0, 0x2000, 0x327c, 1, 0x7003, 0x4e4f, // read(0, $2000, 1)
+        0x6502, 0x4afc, 0x0c80, 0, 4, 0x6702, 0x4afc, // carry and EINTR
+        0x2078, 0x2010, 0x7001, 0x4e4f // exit(saved signo)
+    })));
+    ASSERT_EQ("", r.start({"/test"}));
+    r.run(32);
+    EXPECT_EQ(18, r.status()) << r.error();
+}
+
+TEST(Aux68k, MaskedPtyInterruptReturnsToSameProcess)
+{
+    Runtime r;
+    ASSERT_TRUE(r.put("/test", ptyProgram({
+        0x42a7, 0x4878, 2, 0x4878, 0x0400, 0x42a7, 0x7005, 0x4e40,
+        0x42a7, 0x4878, 2, 0x4878, 0x0410, 0x42a7, 0x7005, 0x4e40,
+        0x21fc, 0x52b8, 0x2010, 0x2100, 0x31fc, 0x4e75, 0x2104, // increment counter, RTS
+        0x307c, 2, 0x223c, 0, 0x2100, 0x7030, 0x4e4f, // signal(SIGINT, $2100)
+        0x203c, 0, 130, 0x4e4f, // block SIGINT
+        0x11fc, 3, 0x2000, 0x4878, 1, 0x4878, 0x2000, 0x4878, 3, 0x42a7,
+        0x7004, 0x4e40, 0x7004, 0x4e40, // two VINTR bytes coalesce
+        0x4ab8, 0x2010, 0x6702, 0x4afc, // no handler yet
+        0x91c8, 0x203c, 0, 131, 0x4e4f, // unblock
+        0x7004, 0x4e40, // again after sigcleanup restored the mask
+        0x2078, 0x2010, 0x7001, 0x4e4f
+    })));
+    ASSERT_EQ("", r.start({"/test"}));
+    r.run(64);
+    EXPECT_EQ(2, r.status()) << r.error();
 }
 
 TEST(Aux68k, ForkSharesOpenFilePosition)

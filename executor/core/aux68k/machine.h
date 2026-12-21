@@ -167,6 +167,8 @@ class Machine final : public cpu::Host, private cpu::GuestMemory::Io
     std::string fault;
     int trap = -1;
     bool yield = false;
+    void deliverSignal(unsigned number, uint32_t handler, uint32_t mask);
+    bool signalCleanup(uint32_t &mask);
     void exitToShell(uint32_t handler);
 
     std::string load(const FileTree &files, const std::string &program, const Args &argv, const Args &env);
