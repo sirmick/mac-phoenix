@@ -27,7 +27,8 @@ try {
         const mounted = await page.evaluate(() =>
             executor.request('aux-mount', document.querySelector('#ufs').files[0]));
         assert.equal(mounted, true, mounted.error);
-        const cmd = reload ? 'cat /tmp/ufs-test' : 'echo hello >/tmp/ufs-test';
+        const cmd = reload ? 'cat /tmp/ufs-test' : 'rm /tmp/payload && echo hello >/tmp/ufs-test';
+        if (!reload) await pipeTest(page);
         let r = await request(page, 'aux-shell', cmd);
         let output = r.output;
         for (let i = 0; i < 100 && r.status === -1; ++i) {
@@ -138,4 +139,52 @@ try {
     }
 } finally {
     await close();
+}
+
+async function pipeTest(page) {
+    // dd consumes 1021 bytes at a time while cat writes 4096. Use an odd
+    // binary length to catch a lost tail. Apple's cmp checks every byte.
+    const size = 3 * 1024 * 1024 + 137;
+    await page.evaluate(async n => {
+        const data = new Uint8Array(n);
+        let state = 42;
+        for (let i = 0; i < n; ++i) {
+            state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+            data[i] = state >>> 24;
+        }
+        await executor.request('write', ['/tmp/payload', data]);
+    }, size);
+    assert.equal(await request(page, 'aux-load', '/tmp/payload /tmp/payload'), true);
+    // Same Finder icon layout as tab_finder.mjs on the private 7.6.1 image.
+    await page.waitForTimeout(3000);
+    const box = await page.locator('#screen').boundingBox();
+    const diskOpen = async () => (await request(page, 'windows'))
+        .some(w => w.visible && w.title && !['Desktop', 'executor', 'Host'].includes(w.title));
+    assert(!await diskOpen());
+    const start = performance.now();
+    let r = await request(page, 'aux-shell', 'cat /tmp/payload | dd bs=1021 | cmp - /tmp/payload');
+    let output = r.output;
+    assert.equal(r.status, -1, JSON.stringify(r));
+    const latencies = [];
+    let opened = false;
+    await page.mouse.dblclick(box.x + box.width * 600 / 640, box.y + box.height * 155 / 480);
+    assert(await until(async () => {
+        const t = performance.now();
+        assert.equal(await request(page, 'app'), 'Finder');
+        latencies.push(Math.round(performance.now() - t));
+        const visible = await diskOpen();
+        r = await request(page, 'aux-poll');
+        if (visible && r.status === -1 && !opened) {
+            console.log('opened disk during transfer at', Math.round(performance.now() - start), 'ms');
+            opened = true;
+        }
+        output += r.output;
+        return r.status !== -1;
+    }, 60000, 50), 'transfer stalled');
+    latencies.sort((a, b) => a - b);
+    console.log('elapsed', Math.round(performance.now() - start), 'ms, polls', latencies.length,
+        'median', latencies[latencies.length >> 1], 'max', latencies.at(-1), JSON.stringify(output));
+    assert.equal(r.status, 0, r.error + output);
+    assert.equal(output, '3081+1 blocks in\n3081+1 blocks out\n');
+    assert(opened, 'disk did not open while the pipeline was running');
 }

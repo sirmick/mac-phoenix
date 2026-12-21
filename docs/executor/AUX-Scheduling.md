@@ -51,6 +51,9 @@ directory. The relative paths below start there.
   including a partial one ending at a trap, consumes the shared budget.
   Ordinary worker turns get 128 slices, hybrid turns 256 and the initial
   command or input request 512 to retain immediate short shell replies.
+  On the Mac slice hook the automation session can now run 32 rounds
+  within the existing 128-slice budget. The packaged Terminal keeps
+  its two rounds.
   This bounds guest CPU work. A long host function can still overrun a
   frame. A pure UNIX poll collects status and output. Hybrid polls still
   supply event turns.
@@ -133,6 +136,45 @@ ctest --test-dir build -R 'AuxScheduler\.' -LE xfail --repeat until-fail:10 --ou
   instruction finishes correctly, the test passes in both modes.
   Always use CTest to run the negative case. The deadline is a hang
   detector, not a real-time target for ordinary slices.
+
+## Pipe backpressure
+
+The private 3.1.1 Q800 kernel reported 8192 in fifoinfo at 1100dce8.
+The installed limits.h agrees for PIPE_BUF. A C producer issued one
+1,048,713-byte write to a pipe through `dd bs=1021`. The write returned
+the full count and cmp matched the file. Three copies concatenated and
+sent through cat and dd also compared equal. The native Qt replay of
+the single large write checked the count in the producer and the bytes
+in cmp. These are emulated runs.
+
+The old native replay of `cat /tmp/payload | dd bs=1021 | cmp - /tmp/payload`
+reported a cat output error and early EOF at cmp. The new run passed
+3 MiB plus 137 bytes, including the final 164-byte partial dd block.
+The browser uses a fresh test profile with System 7.6.1. Mounted WASM
+uses local slices on both builds. A double-click opened the image in
+Finder while the pipeline was still running.
+
+| Chromium build | Transfer | Finder window open | Median app request | Slowest app request |
+|---|---:|---:|---:|---:|
+| Single-thread WASM | 19.80 s | 603 ms | 16 ms | 37 ms |
+| Threaded WASM | 20.46 s | 743 ms | 16 ms | 115 ms |
+
+These measurements are from the final mounted replays on devel.
+Earlier trials saw an app request take 369 ms during a concurrent build.
+With only two rounds per Mac hook, both transfers exceeded 60 seconds.
+A single-thread diagnostic with intermediate dd counts completed in
+144 seconds. At 32 rounds, capping execution at 64 slices took about
+37 seconds. Using the standard 128-slice cap took about 20 seconds.
+The native worker completed the comparison in 1.36 seconds between
+the initial shell reply and completion, with 966 interleaved Finder
+replies. Request timing includes frontend and host scheduling.
+
+* **PipeBackpressure** parks a guest producer in write and writev. The
+  parent waits on stdin before draining 257 bytes at a time. The test
+  checks the completion marker, byte order and EOF with one-slice turns.
+* **PipeReaderExit** closes the reader with and without a SIGCLD handler.
+  A two-byte write cannot fill the one free byte. A larger write reports
+  its accepted prefix once. Both cases exercise interruption and close.
 
 ## Local measurements
 

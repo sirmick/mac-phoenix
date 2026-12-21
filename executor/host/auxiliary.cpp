@@ -329,7 +329,9 @@ void aux_tick()
         return;
     }
     if (Clock::now() < next) return;
-    if (unixReady) runtime->run(2);
+    // A pipe chain can spend most rounds on short traps or parked I/O.
+    // Allow more rounds but bound the total guest work on the Mac thread.
+    if (unixReady) runtime->run(32);
     if (terminalReady) terminal->run(2);
     next = Clock::now() + std::chrono::milliseconds(1);
 }

@@ -117,9 +117,14 @@ times (#43). They completed these builds without those calls.
 
 ## Next session
 
-Measure pipe backpressure with more than 1 MiB sent to a slow reader.
-Check output integrity and Finder responsiveness. Keep the packaged
-Terminal and live demos separate.
+The [pipe replay](AUX-Scheduling.md#pipe-backpressure) passed on Qt and
+both mounted WASM builds. The targeted suites passed 112 native, 107
+threaded WASM and 104 single-thread WASM checks. The Q800 snapshot
+was stopped. Private probes and logs are under `build/aux-pipe/`.
+
+A useful next comparison is an early reader exit with a live producer.
+Check default and ignored SIGPIPE on Q800 before extending the current
+EPIPE path. Keep the packaged Terminal and live demos separate.
 
 ## Background jobs and vi
 
