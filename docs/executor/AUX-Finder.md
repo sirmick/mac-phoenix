@@ -64,3 +64,17 @@ the change. All 97 selected native checks passed, including stock Apple
 ctest --test-dir build -j4 --output-on-failure \
   -R '^executor\.(HeapZone|FullHeap|ResourceTest|QuickDraw|Dialogs|desktop\.(finder|apple761))'
 ```
+
+## Independent interaction checks
+
+On c6de696fa, both Chromium builds passed all 22 normal
+[Finder replay checks](AUX-Finder-Replay.md). In Qt, open the test folder
+and wait until Finder shows the host-written seed before duplicating it.
+An immediate duplicate during setup produced empty copies.
+
+The separate Trash run failed on all three frontends. Qt aborted at
+OSDispatch selector 4 from 07d82034. Both browser builds stopped drawing
+and timed out on app and window queries after Command-W, even though
+the worker still answered filesystem requests. All three original files
+survived restart, with no copy at the Trash destination. Verify a successful
+drag with both a file lookup and a subsequent Finder interaction.
