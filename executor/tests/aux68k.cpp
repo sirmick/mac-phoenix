@@ -422,6 +422,43 @@ int argc;
 )");
     shell("./dirtimes saved; echo saved=$?", "saved=0");
     shell("./dirtimes saved again; echo replacement=$?", "replacement=0");
+    // Match Q800 block boundaries even when a request reaches into the next record.
+    shell("cc probe.c -o dirblocks && ./dirblocks; echo blocks=$?", "blocks=0", R"(
+char listing[4096],part[5120],name[32];
+fetch(d,at,count,want) int d,at,count,want; {
+    long base=-1;
+    int n=getdirentries(d,part+at,count,&base);
+    long pos=lseek(d,0L,1);
+    if(n==want && base==at && pos==at+want)return 0;
+    printf("at %d count %d returned %d base %ld position %ld\n",at,count,n,base,pos);
+    return 1;
+}
+main(){
+    int d,i,k,n,second;
+    long base=-1;
+    if(mkdir("many",0700))return 1;
+    for(i=0;i<80;i++){
+        sprintf(name,"many/entry%03d",i);
+        if(close(creat(name,0600)))return 2;
+    }
+    d=open("many",0);
+    if(d<0 || getdirentries(d,listing,4096,&base)!=2048 || base ||
+       lseek(d,0L,1)!=2048)return 3;
+    for(second=513;second>=512;second--){
+        memset(part,0,sizeof part);
+        if(lseek(d,0L,0) || fetch(d,0,513,512) || fetch(d,512,second,512) ||
+           fetch(d,1024,4096,1024) || fetch(d,2048,512,0))return 4;
+        if(memcmp(part,listing,2048))return 5;
+        for(k=0;k<2048;k+=n){
+            n=(part[k+4]&255)*256+(part[k+5]&255);
+            if(n<12 || k%512+n>512 || (k==512 && n!=20))return 6;
+        }
+    }
+    memset(part,0,sizeof part);
+    if(lseek(d,0L,0) || read(d,part,513)!=513 || lseek(d,0L,1)!=513)return 7;
+    return memcmp(part,listing,513)!=0;
+}
+)");
     // Separate the metadata-only edit from creation and the two libc layouts.
     shell("echo test >meta && ln meta peer && ls -ln meta", "-rw-r--r--   2");
     shell("chmod 640 peer && chown 123 peer && chgrp 45 peer && ls -ln meta", "-rw-r-----   2 123");

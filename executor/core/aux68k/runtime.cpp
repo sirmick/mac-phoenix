@@ -858,6 +858,8 @@ struct Runtime::State : FileTree
                 {
                     // A/UX rejects less than one directory block before access.
                     if (c < 512) return done(invalid);
+                    // Q800 returns whole blocks from aligned positions.
+                    if (fd->offset % 512 == 0) c -= c % 512;
                 }
                 else
                 {

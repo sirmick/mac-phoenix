@@ -80,6 +80,6 @@ with starting offsets 0, 512 and 1024. The next call returned zero at
 2048. Using 512 for the second request gave the same result. Both
 sequences reproduced the full listing and matched four aligned reads.
 
-Executor on 8a61908f7 split that record. Fix mounted getdirentries
+Executor on 8a61908f7 split that record. The [verified correction](AUX-Ext2-Directory-Blocks.md) handles mounted getdirentries
 separately from ordinary read. These measurements began at offset zero
 and do not establish behavior after an unaligned seek.
