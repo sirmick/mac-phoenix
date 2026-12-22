@@ -23,10 +23,9 @@ the original again. The merged native test overlay passed e2fsck -fn.
 
 ## lwext4 boundaries
 
-* At b2d8fe0, ext4_path_check needs the delimiter within 255 bytes.
-  Mounted ext2 rejects components longer than 254 bytes with A/UX errno
-  83. A target is literal data up to 1024 bytes. A 255-byte component
-  round-trips through readlink even though following it fails.
+* The [build-only correction](AUX-Ext2-Names.md) allows 255-byte
+  components on mounted ext2. A symlink can store up to 1024 bytes of
+  literal target data. Traversal checks each component separately.
 * ext4_fsymlink can overwrite an existing link or create missing parents.
   The runtime walks parents first and the driver checks the destination.
   A failed block allocation can leave an empty link, so the driver tries

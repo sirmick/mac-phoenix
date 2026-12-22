@@ -39,5 +39,5 @@ In a fresh guest directory, link an existing seed file to a name made
 of repeated ASCII a bytes. A 254-byte name succeeded and reopened.
 A 255-byte name failed with EIO even on its own and remained absent
 after remount. A 256-byte name returned errno 83. The merged image
-remained consistent. Check lwext4's ext4_path_check loop, which stops
-before examining the terminator of a 255-byte component.
+remained consistent. The [filename fix](AUX-Ext2-Names.md)
+allows the 255-byte alias to be created and reopened after remount.

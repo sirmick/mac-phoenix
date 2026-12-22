@@ -274,8 +274,6 @@ int volumePath(WritableVolume &volume, std::string pending, const std::string &c
             path.resize(std::max<size_t>(1, path.rfind('/')));
             continue;
         }
-        // lwext4's ext4_path_check must see the delimiter within 255 bytes.
-        if (part.size() >= 255) return -83;
         auto next = path == "/" ? "/" + part : path + "/" + part;
         if (next == "/.aux-open") return -90;
         if (next.size() > 1024) return -83;

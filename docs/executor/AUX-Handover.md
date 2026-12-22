@@ -141,7 +141,9 @@ passed native and all four browser configurations on 74fe3debd.
 [Guest symlink and readlink](AUX-Ext2-Symlinks.md) passed independent
 QA on 852e064a1 in native and both Chromium builds, with server and
 local storage. Native also checked the removed working directory and
-COFF resource companion. The 255-byte filename boundary remains open.
+COFF resource companion. [Full-length ext2 names](AUX-Ext2-Names.md) passed
+native and both browser storage modes on f58da7b88. Next verify guest
+mode and ownership changes across remount.
 
 The [pipe replay](AUX-Scheduling.md#pipe-backpressure) passed on Qt and
 both mounted WASM builds. The targeted suites passed 112 native, 107

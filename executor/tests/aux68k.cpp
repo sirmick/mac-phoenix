@@ -151,6 +151,73 @@ TEST(Aux68k, Ext2DeveloperImage)
     shell("mkdir sub && mkdir sub/nest && echo keep >sub/data && "
           "ln -s sub/nest via && ln -s /tmp/via absolute && ln -s loop loop && echo made", "made");
     checkExt2Fork(image, changes);
+    // Names share all 254 leading bytes. Reopen in another runtime to
+    // catch truncation, aliasing and changes lost across remount.
+    shell("cc probe.c -o names && ./names; echo names=$?", "names=0", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+#define tooLong(call) ((call)==-1 && errno==83)
+put(path,c)
+char *path;
+{
+    int f;
+    char buf;
+    buf=c;
+    f=creat(path,0600);
+    return f>=0 && write(f,&buf,1)==1 && !close(f);
+}
+get(path,c)
+char *path;
+{
+    int f;
+    char buf[2];
+    f=open(path,0);
+    return f>=0 && read(f,buf,2)==1 && buf[0]==c && !close(f);
+}
+main(argc)
+int argc;
+{
+    char dir[260],prefix[255],file[256],alias[256],sym[256],moved[256],bad[257],buf[256];
+    struct stat a,b;
+    int i;
+    memset(prefix,'n',254);
+    prefix[254]=0;
+    for(i=254;i<=255;i++){
+        int marker=i==254 ? 'a' : 'b';
+        memset(dir,'d',i);
+        dir[i]=0;
+        if(argc==1 && mkdir(dir,0700))return 1;
+        strcat(dir,"/x");
+        if(argc==1 && !put(dir,marker))return 2;
+        if(!get(dir,marker))return 3;
+    }
+    dir[255]='d';
+    strcpy(dir+256,"/x");
+    if(!tooLong(open(dir,0)) || !tooLong(creat(dir,0600)))return 4;
+    dir[255]=0;
+    if(chdir(dir))return 5;
+    strcpy(file,prefix); strcat(file,"f");
+    strcpy(alias,prefix); strcat(alias,"a");
+    strcpy(sym,prefix); strcat(sym,"s");
+    strcpy(moved,prefix); strcat(moved,"m");
+    strcpy(bad,file); strcat(bad,"x");
+    if(argc==1){
+        if(!put(prefix,'p') || !put(file,'f'))return 6;
+        if(link(file,alias) || symlink(file,sym) || rename(alias,moved))return 7;
+        if(!tooLong(creat(bad,0600)) || !tooLong(link(file,bad)) ||
+           !tooLong(symlink(file,bad)) || !tooLong(rename(file,bad)))return 8;
+    }
+    if(!tooLong(open(bad,0)) || !get(prefix,'p') || !get(file,'f') ||
+       !get(moved,'f') || !get(sym,'f'))return 9;
+    if(stat(file,&a) || stat(moved,&b) || a.st_ino!=b.st_ino || a.st_nlink!=2)return 10;
+    if(!lstat(alias,&a) || errno!=2 || readlink(sym,buf,256)!=255 || strncmp(buf,file,255))return 11;
+    return 0;
+}
+)");
+    shell("./names again; echo names=$?", "names=0");
+    const std::string prefix(254, 'n');
+    shell("ls " + std::string(255, 'd'), prefix + "\n" + prefix + "f\n" + prefix + "m\n" + prefix + "s\nx\n");
     shell("cc probe.c -o sym && ./sym; echo sym=$?", "sym=0", R"(
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -186,11 +253,11 @@ main(){
     for(i=0;i<1025;i++)name[i]='a';
     name[i]=0;
     if(!fails(symlink(name,"bad"),83))return 15;
-    name[255]=0;
+    name[256]=0;
     if(!fails(symlink("x",name),83) || !fails(readlink(name,buf,1),83) ||
        symlink(name,"long") || !fails(stat("long",&a),83) ||
-       readlink("long",buf,sizeof buf)!=255 || strncmp(name,buf,255) || buf[255]!='!')return 16;
-    name[254]=0;
+       readlink("long",buf,sizeof buf)!=256 || strncmp(name,buf,256) || buf[256]!='!')return 16;
+    name[255]=0;
     if(symlink("via",name) || readlink(name,buf,4)!=3 || unlink(name))return 17;
     name[60]=0;
     if(symlink(name,"block") || readlink("block",buf,61)!=60 || strncmp(name,buf,60) ||
