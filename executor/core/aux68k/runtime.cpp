@@ -527,6 +527,37 @@ struct Runtime::State : FileTree
         return count;
     }
 
+    struct DirectoryRemoval
+    {
+        std::set<File *> open;
+        std::shared_ptr<WritableVolume::Metadata> info;
+
+        void detach()
+        {
+            for (auto f : open)
+            {
+                f->removedDir = info;
+                f->data->clear();
+            }
+        }
+    };
+
+    // Independent opens share metadata. Skip prior removals of a reused inode.
+    bool snapshotDirectory(uint32_t ino, DirectoryRemoval &removal)
+    {
+        for (auto &task : tasks)
+            for (auto &f : task.files)
+                if (f && f->kind == directory && !f->removedDir && f->ino == ino)
+                    removal.open.insert(f.get());
+        if (removal.open.empty()) return true;
+        auto &info = removal.info;
+        info = std::make_shared<WritableVolume::Metadata>();
+        if (!volume->metadata(ino, *info)) return false;
+        info->links = 0;
+        info->atime = info->mtime = info->ctime = std::time(nullptr);
+        return true;
+    }
+
     void directoryMoved(const std::string &from, const std::string &to, WritableVolume::DirectoryMove moved)
     {
         auto prefix = from + "/";
@@ -1082,8 +1113,21 @@ struct Runtime::State : FileTree
                 auto it = readers.find(std::to_string(dst.number));
                 auto open = it == readers.end() ? nullptr : it->second.lock();
                 WritableVolume::DirectoryMove moved;
-                int err = volume->rename(path, to, dst, open ? &open->held : nullptr, moved);
-                if (!err && moved.ino) directoryMoved(path, to, moved);
+                DirectoryRemoval removal;
+                bool busy = false;
+                if (dst.kind == Ufs::directory && path != to)
+                {
+                    // A path-based cwd must not silently switch to another tree.
+                    for (auto &task : tasks)
+                        if (task.exitStatus < 0 && task.cwd == to) busy = true;
+                    if (!snapshotDirectory(dst.number, removal)) return done(-5);
+                }
+                int err = volume->rename(path, to, dst, busy, open ? &open->held : nullptr, moved);
+                if (!err && moved.ino)
+                {
+                    removal.detach();
+                    directoryMoved(path, to, moved);
+                }
                 return done(err);
             }
             case 10:
@@ -1135,27 +1179,10 @@ struct Runtime::State : FileTree
                     std::set<std::string> contents;
                     if (!volume->list(path, contents)) return done(-5);
                     if (!contents.empty()) return done(-86);
-                    // Independent opens share the removed directory's metadata.
-                    // A previous removal may already have freed this inode number.
-                    std::set<File *> open;
-                    for (auto &task : tasks)
-                        for (auto &f : task.files)
-                            if (f && f->kind == directory && !f->removedDir && f->ino == node.number)
-                                open.insert(f.get());
-                    std::shared_ptr<WritableVolume::Metadata> info;
-                    if (!open.empty())
-                    {
-                        info = std::make_shared<WritableVolume::Metadata>();
-                        if (!volume->metadata(node.number, *info)) return done(-5);
-                        info->links = 0;
-                        info->atime = info->mtime = info->ctime = std::time(nullptr);
-                    }
+                    DirectoryRemoval removal;
+                    if (!snapshotDirectory(node.number, removal)) return done(-5);
                     if (int err = volume->remove(path, true, nullptr)) return done(err);
-                    for (auto f : open)
-                    {
-                        f->removedDir = info;
-                        f->data->clear();
-                    }
+                    removal.detach();
                     return done(0);
                 }
                 if (node.kind == Ufs::directory && !base->entries(node)) return done(-5);

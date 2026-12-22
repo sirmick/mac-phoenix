@@ -759,8 +759,7 @@ main(){
     f=open("moved/entry000",0);
     if(d<0 || c<0 || f<0 || fstat(d,&src) || fstat(c,&sub) || fstat(f,&file) ||
        stat(".",&old) || stat("dest",&new))return 2;
-    if(mkdir("dest/empty",0700) || !fails(rename("moved","dest/empty"),102) ||
-       rmdir("dest/empty") || !fails(rename("into/","badmove"),20) ||
+    if(!fails(rename("moved","/dev"),16) || !fails(rename("into/","badmove"),20) ||
        !fails(rename("moved/.","badmove"),22) || !fails(rename("moved/sub/..","badmove"),22) ||
        !fails(rename("/tmp","/lost"),16) || !fails(rename("/","/lost"),16) ||
        rename("moved","moved") || !fails(rename("moved","into/x"),22) ||
@@ -791,6 +790,55 @@ main(){
 )");
     shell("test -f dest/tree/sub/here && test -f dest/tree/entry079 && test -f dest/full/keep && "
           "test ! -d moved && test ! -d moved2 && echo tree-ok", "tree-ok");
+    shell("cc probe.c -o replace && mkdir same cross && ./replace && ./replace cross; echo replace=$?",
+          "replace=0", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+#define fails(call,e) ((call)==-1 && errno==(e))
+main(n)
+int n;
+{
+    struct stat src,child,victim,old,parent,s;
+    char *to,*keep;
+    long buf[128],base;
+    int a,b,d,f;
+    to=n==1?"t":"p/t";
+    keep=n==1?"t/keep":"p/t/keep";
+    if(chdir(n==1?"same":"cross") || mkdir("p",0700) || mkdir("s",0700) ||
+       mkdir(to,0755) || close(creat("s/k",0600)) || close(creat(keep,0600)))return 1;
+    d=open("s",0);
+    f=open("s/k",0);
+    a=open(to,0);
+    if(d<0 || f<0 || a<0 || fstat(d,&src) || fstat(f,&child) || fstat(a,&victim) ||
+       stat(".",&old) || stat("p",&parent))return 2;
+    if(!fails(rename("s",to),86) || stat(keep,&s) || stat("s/k",&s) ||
+       s.st_ino!=child.st_ino || stat(to,&s) || s.st_ino!=victim.st_ino ||
+       fstat(a,&s) || s.st_nlink!=2 || read(a,buf,512)!=512 || unlink(keep))return 3;
+    if(chdir(to) || !fails(rename(n==1?"../s":"../../s","../t"),16) ||
+       stat(".",&s) || s.st_ino!=victim.st_ino || chdir(n==1?"..":"../.."))return 4;
+    b=open(to,0);
+    if(b<0 || read(d,buf,512)!=512 || chdir("s") ||
+       rename("../s",n==1?"../t":"../p/t"))return 5;
+    if(stat(".",&s) || s.st_ino!=src.st_ino || stat("k",&s) || s.st_ino!=child.st_ino ||
+       fstat(f,&s) || s.st_ino!=child.st_ino || fstat(d,&s) || s.st_ino!=src.st_ino ||
+       lseek(d,0L,1)!=512 || lseek(d,0L,0) || getdirentries(d,buf,512,&base)!=512 ||
+       base || buf[0]!=src.st_ino ||
+       buf[3]!=(n==1?old.st_ino:parent.st_ino))return 6;
+    if(fstat(b,&s) || s.st_ino!=victim.st_ino || s.st_size || s.st_nlink ||
+       read(b,buf,512) || getdirentries(b,buf,512,&base) || base || lseek(b,0L,1) ||
+       lseek(a,0L,1)!=512 || lseek(a,0L,0) || read(a,buf,512))return 7;
+    if(chdir(n==1?"..":"../..") || !fails(stat("s",&s),2) || stat(".",&s) ||
+       s.st_nlink!=old.st_nlink-1 || stat("p",&s) || s.st_nlink!=parent.st_nlink)return 8;
+    if(mkdir("again",0755) || fchmod(a,0711) || fstat(b,&s) || s.st_mode!=040711 ||
+       stat("again",&s) || s.st_ino!=victim.st_ino || s.st_mode!=040755 ||
+       stat(to,&s) || s.st_mode!=040700 ||
+       s.st_ino!=src.st_ino || s.st_nlink!=2)return 9;
+    return 0;
+}
+)");
+    shell("test -f same/t/k && test -f cross/p/t/k && test ! -d same/s && test ! -d cross/s && "
+          "test -d same/again && test -d cross/again && echo replaced", "replaced");
     shell("echo 'int main(){return 42;}' >main.c; echo 'sum: main.c; cc main.c -o sum' >makefile; "
           "make && ./sum; echo first=$?", "first=42");
     std::this_thread::sleep_for(std::chrono::milliseconds(1100));
@@ -925,23 +973,24 @@ int argc; char **argv;
 #include <sys/types.h>
 #include <sys/stat.h>
 extern int errno;
-main(argc)
-int argc;
+main(argc,argv)
+int argc; char **argv;
 {
     struct stat a,b;
     char buf[6];
-    int f,r,e,g;
+    int f,r,e,g,check;
+    check=argc>1 && argv[1][0]=='c';
     f=open("d/file",0);
     if(f<0 || fstat(f,&a))return 1;
-    if(argc==1){
+    if(!check){
         g=creat("other",0644);
         if(g<0 || write(g,&a.st_ino,sizeof a.st_ino)!=sizeof a.st_ino || close(g))return 7;
         stat("arm",&b);
-        r=rmdir("d");
+        r=argc>1 ? rename("incoming","d") : rmdir("d");
         e=errno;
         stat("off",&b);
         if(r!=-1 || e!=5){
-            printf("rmdir=%d errno=%d child=%d\n",r,e,stat("d/file",&b));
+            printf("operation=%d errno=%d child=%d\n",r,e,stat("d/file",&b));
             return 2;
         }
         if(rmdir("d")!=-1 || errno!=86 || fchmod(f,0610) || fchown(f,81,82))return 3;
@@ -951,7 +1000,7 @@ int argc;
     if(stat("other",&b) || b.st_uid || b.st_gid || b.st_mode!=0100644)return 5;
     g=open("other",0);
     if(g<0 || read(g,&b.st_ino,sizeof b.st_ino)!=sizeof b.st_ino || b.st_ino!=a.st_ino)return 8;
-    if(argc>1 && (close(f) || unlink("d/file") || rmdir("d")))return 6;
+    if(check && (close(f) || unlink("d/file") || rmdir("d")))return 6;
     return 0;
 }
 )");
@@ -963,7 +1012,12 @@ int argc;
         shell("mkdir d && echo keep >d/file && ./walk; echo walk=$?", "walk=0");
         EXPECT_TRUE(fault.fired);
         fault = {};
-        shell("./walk again; echo intact=$?", "intact=0");
+        shell("./walk check; echo intact=$?", "intact=0");
+        fault.walk = step;
+        shell("mkdir d incoming && echo keep >d/file && ./walk replace; echo rename=$?", "rename=0");
+        EXPECT_TRUE(fault.fired);
+        fault = {};
+        shell("./walk check && rmdir incoming && echo preserved", "preserved");
     }
     shell("rm selected && mkdir selected && echo ready", "ready");
     fault = {1};
@@ -1034,6 +1088,8 @@ int argc;
     if(mkdir("selected/more",0700)!=-1 || errno!=31 ||
        stat("selected/more",&s)!=-1 || errno!=2)return 9;
     if(close(creat("selected/file",0600)) || stat("selected",&s) || s.st_nlink!=32767)return 10;
+    if(rename("low/b","selected/z") || stat("selected/z/file",&s) || s.st_ino!=file.st_ino ||
+       stat("selected",&s) || s.st_nlink!=32767 || stat("low",&s) || s.st_nlink!=2)return 13;
     return 0;
 }
 )");
@@ -1042,7 +1098,7 @@ int argc;
     shell("./limit check; echo remount=$?", "remount=0");
     EXPECT_TRUE(fault.fired);
     fault = {};
-    shell("test -d selected/z && test ! -d selected/b && cat low/b/file", "keep");
+    shell("test ! -d low/b && test ! -d selected/b && cat selected/z/file", "keep");
 #endif
     fs::remove_all(dir);
 }
