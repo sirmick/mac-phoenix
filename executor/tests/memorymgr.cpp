@@ -55,6 +55,19 @@ syn68k_addr_t test_gz(syn68k_addr_t, void *)
 }
 }
 
+TEST_F(HeapZone, ReloadEmptyHandleInNestedZone)
+{
+    Handle h = NewEmptyHandle();
+    ASSERT_NE(nullptr, h);
+    EXPECT_EQ(zone, HandleZone(h));
+    ReallocateHandle(h, 4096);
+    ASSERT_EQ(noErr, MemError());
+    ASSERT_NE(nullptr, *h);
+    EXPECT_GE((Ptr)*h, mem);
+    EXPECT_LE((Ptr)*h + 4096, mem + kSize);
+    DisposeHandle(h);
+}
+
 /* An unlocked handle under the free space moves up, into the free block
    just above it; the pointer takes the bottom. */
 TEST_F(HeapZone, PointerGoesBelowUnlockedHandle)

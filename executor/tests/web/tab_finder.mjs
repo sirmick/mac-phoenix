@@ -1,7 +1,7 @@
 // W3's Finder check (docs/executor/DIRECTION.md): Apple's System and
 // Finder from an uploaded disk image, in the tab.
 //
-//   node executor/tests/web/tab_finder.mjs DIR IMAGE
+//   node executor/tests/web/tab_finder.mjs DIR IMAGE [--aux-finder]
 //
 // IMAGE: an HFS disk image with a blessed System Folder and a Finder (the
 // tests use tests-7.5.5.img; it is only read: mounted read-only, its System
@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { open, firstFrame, request, until, pickSystem } from './harness.mjs';
 
-const [dir, image] = process.argv.slice(2);
+const [dir, image, mode] = process.argv.slice(2);
 if (!image || !fs.existsSync(image)) {
     console.log(`SKIP: no System image (${image || 'none given'})`);
     process.exit(77);
@@ -57,7 +57,25 @@ for (const y of [155, 103, 207]) {
 }
 console.log('opened:', JSON.stringify(opened));
 check(opened && opened.visible, "a double-click opens the image's disk window");
-await page.locator('#screen').screenshot({ path: path.join(dir, 'tab_finder.png') });
+if (mode === '--aux-finder') {
+    // The private 7.6.1 disk made by tools/aux311/finder.py. Exercise the
+    // open window and leave no screenshot in the served directory.
+    check(opened?.title === 'Macintosh HD', 'the fixture volume opened');
+    await page.mouse.dblclick(...at(522, 110));
+    const folder = await until(() => request(page, 'windows')
+        .then((ws) => ws.find((w) => w.visible && w.title === 'System Folder')), 8000);
+    check(folder, 'a second double-click opens System Folder');
+    if (folder) {
+        const [top, left] = folder.rect;
+        await page.mouse.click(...at(left + 15, top + 9));
+        check(await until(() => request(page, 'windows').then((ws) =>
+            !ws.some((w) => w.visible && w.title === 'System Folder') &&
+            ws.some((w) => w.visible && w.title === 'Macintosh HD')), 8000),
+            'closing System Folder returns to the disk window');
+    }
+} else {
+    await page.locator('#screen').screenshot({ path: path.join(dir, 'tab_finder.png') });
+}
 await close();
 console.log(failed ? `${failed} check(s) failed` : 'all passed');
 process.exit(failed ? 1 : 0);

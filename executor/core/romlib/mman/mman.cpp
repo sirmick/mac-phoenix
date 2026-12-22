@@ -1147,18 +1147,7 @@ THz HandleZone(Handle h)
         }
         syszone_p = true;
     }
-    /* MacPhoenix: temp memory handles live in the Process Manager heap. An
-       empty one belongs there too: real 7.5.5 Finder reloads purged code
-       with ReallocateHandle and TheZone = 0, and the block lands in the PM
-       heap. A zone nested in the PM heap (Finder's code heap) still owns
-       its own handles, so TheZone wins when it holds the master pointer. */
-    /* TheZone has to be a real zone for that: Finder Scripting Extension
-       runs Finder's segment loader with TheZone set from its own A5 world,
-       which holds a temp handle ($22E0B8 on 7.5.5), not a zone; the master
-       pointers after it are the PM heap's. */
-    else if(ROMlib_pm_zone && HANDLE_IN_ZONE_P(h, ROMlib_pm_zone)
-            && !(LM(TheZone) && LM(TheZone) != ROMlib_pm_zone && known_zone(LM(TheZone))
-                 && HANDLE_IN_ZONE_P(h, LM(TheZone))))
+    else if(ROMlib_pm_zone && HANDLE_IN_ZONE_P(h, ROMlib_pm_zone))
         pmzone_p = true;
     /*
    * Prevent us from returning a zone when a dereference of the handle would
@@ -1184,6 +1173,12 @@ THz HandleZone(Handle h)
 
     if(block)
         zone = (THz)((Ptr)h - (int32_t)BLOCK_LOCATION_OFFSET(block));
+    /* An empty handle has no block offset. Finder nests its code zone in
+       the application heap (A/UX 7.0.1) or PM heap (7.5.5). Reload into
+       that zone when current. Finder Scripting Extension can leave a temp
+       handle in TheZone, so only trust a known zone. */
+    else if(known_zone(LM(TheZone)) && HANDLE_IN_ZONE_P(h, LM(TheZone)))
+        zone = LM(TheZone);
     else if(applzone_p)
         zone = LM(ApplZone);
     else if(syszone_p)
