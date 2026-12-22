@@ -2,6 +2,7 @@
 #include "cpu_core.h"
 #include "runtime.h"
 #include "ext2.h"
+#include <cstdio>
 #include <ctime>
 #include <map>
 #include <memory>
@@ -40,7 +41,8 @@ struct RegularFile
     RegularFile(const RegularFile &) = delete;
     ~RegularFile()
     {
-        if (!held.empty()) volume->remove(held, false, nullptr);
+        if (!held.empty() && volume->remove(held, false, nullptr))
+            std::fprintf(stderr, "A/UX: final close could not reap %s\n", held.c_str());
         *used -= blocks.size();
     }
     bool truncate();

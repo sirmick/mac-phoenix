@@ -1,10 +1,12 @@
 #include "ext2.h"
 #include "overlay.h"
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <fcntl.h>
 #include "ext2_device.h"
+#include <ext4_dir.h>
 #include <ext4_fs.h>
 #include <ext4_inode.h>
 #include <ext4_super.h>
@@ -214,6 +216,91 @@ struct Volume final : WritableVolume
         return !e ? 0 : e == ENOSPC ? -28 : -5;
     }
 
+    // An empty destination needs a counted link until the original is
+    // removed. lwext4's frename skips the increment even if removal fails.
+    int moveToEmpty(const std::string &from, const std::string &to)
+    {
+        dirty = true;
+        int err = ext4_flink(from.c_str(), to.c_str());
+        if (err) return err == ENOSPC ? -28 : -5;
+        if (!ext4_fremove(from.c_str())) return 0;
+        if (ext4_fremove(to.c_str()))
+            std::fprintf(stderr, "A/UX: failed to roll back ext2 rename link\n");
+        return -5;
+    }
+
+    int rename(const std::string &from, const std::string &to, std::string *hold) override
+    {
+        auto src = lookup(from), dst = lookup(to);
+        if (src.kind == Ufs::error || dst.kind == Ufs::error) return -5;
+        if (src.kind == Ufs::missing) return -2;
+        if (src.number == dst.number) return 0;
+        if (src.kind == Ufs::directory && dst.kind == Ufs::regular) return -20;
+        if (src.kind != Ufs::regular) return -102;
+        if (dst.kind == Ufs::directory) return -21;
+        auto split = to.rfind('/');
+        auto parent = lookup(split ? to.substr(0, split) : "/");
+        if (parent.kind == Ufs::missing) return -2;
+        if (parent.kind != Ufs::directory) return -20;
+        if (dst.kind == Ufs::missing) return moveToEmpty(from, to);
+        if (dst.kind != Ufs::regular) return -102;
+
+        // Pin the destination before removing the source entry. The guest
+        // cannot run between the two edits. Keep the displaced inode linked
+        // until final close, or reap it immediately if nobody has it open.
+        auto fs = disk.device.fs;
+        auto slash = from.rfind('/');
+        auto oldParent = lookup(slash ? from.substr(0, slash) : "/");
+        ext4_inode_ref oldDir{}, newDir{}, victim{};
+        // Once the entry is switched, a retry could target a different
+        // file. Report cleanup errors separately from the rename result.
+        auto release = [](int error) {
+            if (error) std::fprintf(stderr, "A/UX: ext2 rename release failed (%d)\n", error);
+        };
+        if (ext4_fs_get_inode_ref(fs, oldParent.number, &oldDir)) return -5;
+        int err = ext4_fs_get_inode_ref(fs, parent.number, &newDir);
+        if (!err)
+        {
+            ext4_dir_search_result entry{};
+            err = ext4_dir_find_entry(&entry, &newDir, to.c_str() + split + 1, to.size() - split - 1);
+            if (!err)
+            {
+                err = ext4_fs_get_inode_ref(fs, dst.number, &victim);
+                if (!err)
+                {
+                    dirty = true;
+                    std::string saved;
+                    if (ext4_inode_get_links_cnt(victim.inode) == 1)
+                    {
+                        saved = "/.aux-open/" + std::to_string(dst.number);
+                        err = ext4_flink(to.c_str(), saved.c_str());
+                        if (err) saved.clear();
+                    }
+                    if (!err)
+                        err = ext4_dir_remove_entry(&oldDir, from.c_str() + slash + 1, from.size() - slash - 1);
+                    if (!err)
+                    {
+                        ext4_dir_en_set_inode(entry.dentry, src.number);
+                        ext4_bcache_set_dirty(entry.block.buf);
+                        ext4_inode_set_links_cnt(victim.inode, ext4_inode_get_links_cnt(victim.inode) - 1);
+                        victim.dirty = true;
+                    }
+                    release(ext4_fs_put_inode_ref(&victim));
+                    if (!saved.empty())
+                    {
+                        if (!err && hold) *hold = saved;
+                        else if (ext4_fremove(saved.c_str()))
+                            std::fprintf(stderr, "A/UX: rename could not reap %s\n", saved.c_str());
+                    }
+                }
+                release(ext4_dir_destroy_result(&newDir, &entry));
+            }
+            release(ext4_fs_put_inode_ref(&newDir));
+        }
+        release(ext4_fs_put_inode_ref(&oldDir));
+        return !err ? 0 : err == ENOSPC ? -28 : -5;
+    }
+
     int remove(const std::string &path, bool dir, std::string *hold) override
     {
         dirty = true;
@@ -225,7 +312,7 @@ struct Volume final : WritableVolume
         if (ext4_raw_inode_fill(path.c_str(), &number, &raw)) return -5;
         if (ext4_inode_get_links_cnt(&raw) > 1) return ext4_fremove(path.c_str()) ? -5 : 0;
         std::string name = "/.aux-open/" + std::to_string(number);
-        if (ext4_frename(path.c_str(), name.c_str())) return -5;
+        if (int err = moveToEmpty(path, name)) return err;
         *hold = name;
         return 0;
     }

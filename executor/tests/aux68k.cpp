@@ -9,6 +9,9 @@
 #include <thread>
 #include <filesystem>
 #include <fstream>
+#ifdef EXECUTOR_TEST_EXT2
+#include <ext4.h>
+#endif
 
 namespace
 {
@@ -105,9 +108,17 @@ TEST(Aux68k, Ext2DeveloperImage)
     auto dir = fs::temp_directory_path() / ("aux-ext2-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     ASSERT_TRUE(fs::create_directory(dir));
     auto changes = (dir / "disk.overlay").string();
-    auto shell = [&](const std::string &cmd, const std::string &expected) {
+    auto shell = [&](const std::string &cmd, const std::string &expected, const char *probe = nullptr) {
         Runtime r;
         ASSERT_EQ("", r.mount(image, changes));
+        if (probe)
+        {
+            ASSERT_TRUE(r.put("/tmp/ren.c", probe));
+            // Fixture only. A/UX symlink(2) is still unsupported.
+            ASSERT_EQ(0, ext4_fsymlink("sub/nest", "/tmp/via"));
+            ASSERT_EQ(0, ext4_fsymlink("/tmp/via", "/tmp/absolute"));
+            ASSERT_EQ(0, ext4_fsymlink("loop", "/tmp/loop"));
+        }
         ASSERT_EQ("", r.start({"/bin/sh", "-c", "cd /tmp || exit 1; " + cmd}));
         r.input("", true);
         std::string out;
@@ -118,6 +129,15 @@ TEST(Aux68k, Ext2DeveloperImage)
         }
         ASSERT_EQ(0, r.status()) << cmd << " " << r.error() << out;
         EXPECT_NE(out.npos, out.find(expected)) << cmd << " " << out;
+        // Inspect the live mount before its next startup can reap leaks.
+        ext4_dir held{};
+        ASSERT_EQ(0, ext4_dir_open(&held, "/.aux-open"));
+        while (auto entry = ext4_dir_entry_next(&held))
+        {
+            std::string name(reinterpret_cast<const char *>(entry->name), entry->name_length);
+            EXPECT_TRUE(name == "." || name == "..") << name;
+        }
+        ASSERT_EQ(0, ext4_dir_close(&held));
         ASSERT_EQ("", r.sync());
         auto saved = fs::file_size(changes);
         ASSERT_EQ("", r.sync());
@@ -127,6 +147,47 @@ TEST(Aux68k, Ext2DeveloperImage)
     shell("echo marker >word; dd if=word of=sparse bs=4096 seek=1536", "0+1 blocks out");
     shell("dd if=sparse bs=4096 skip=1536", "marker\n");
     EXPECT_LT(fs::file_size(changes), 1024u * 1024);
+    // Exercise the installed libc rename stub directly. mv can fall back
+    // to copying or linking and would mask a missing syscall.
+    shell("echo old >dst; echo new >src; mkdir sub; mkdir sub/nest; echo keep >sub/data; "
+          "echo left >left; echo right >right; echo moved >other; echo closed >sub/closed; "
+          "cc ren.c -o ren && ./ren; echo rename=$?", "rename=0", R"(
+extern int errno;
+bad(a,b,e) char *a,*b; int e; {
+    if(rename(a,b)!=-1 || errno!=e) {
+        printf("unexpected rename %s -> %s errno %d\n",a,b,errno);
+        exit(10);
+    }
+}
+main(){
+    int f; char buf[4];
+    bad("left","right/.",20);
+    bad("left/.","right",20);
+    bad("left","right/",20);
+    bad("left/","right",20);
+    bad("left","missing/../right",2);
+    bad("missing/../left","right",2);
+    bad("left","src/../right",20);
+    bad("dst/../left","right",20);
+    bad("loop/../left","right",90);
+    bad("left","loop/../right",90);
+    bad("left","absent/",2);
+    f=open("dst",0);
+    if(f<0 || rename("src","dst"))return 1;
+    if(read(f,buf,4)!=4 || strncmp(buf,"old",3))return 2;
+    close(f);
+    if(open("src",0)>=0)return 3;
+    if(rename("/bin/ed","/bin/red") || open("/bin/ed",0)<0 || open("/bin/red",0)<0)return 4;
+    if(rename("dst","dst"))return 5;
+    bad("dst","sub",21);
+    bad("sub","dst",20);
+    bad("src","dst",2);
+    if(rename("sub/../other","./sub/new"))return 6;
+    if(rename("absolute/../data","through"))return 7;
+    return rename("through","via/../closed");
+}
+)");
+    shell("cat left right dst sub/closed sub/new", "left\nright\nnew\nkeep\nmoved\n");
     shell("echo 'int main(){return 42;}' >main.c; echo 'sum: main.c; cc main.c -o sum' >makefile; "
           "make && ./sum; echo first=$?", "first=42");
     std::this_thread::sleep_for(std::chrono::milliseconds(1100));

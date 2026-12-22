@@ -151,8 +151,8 @@ Other media variants may differ. Inspect them before assigning roles.
 * The [lwext4 ext2 probe](../../tools/aux311/ext2/README.md) used image_io
   and the existing overlays on native and both WASM builds. A one-byte
   edit with mtime dirtied two blocks. The [opt-in ext2 driver](AUX311.md#private-ext2-developer-image)
-  passes open-unlink-recreate and sparse extension. Guest rename over
-  an existing target remains open. Keep UFS for the reference disk.
+  passes open-unlink-recreate and sparse extension. [Regular-file rename](AUX-Ext2-Rename.md)
+  preserves open destinations. Keep UFS for the reference disk.
   Check licensing, open-unlink, hard links, symlinks, rename, permissions,
   fork data, case collisions and Finder identity across remount. The
   reference tree had 504 symlinks and 522 regular inodes with multiple
@@ -171,8 +171,8 @@ issue separate. The ROM machine remains an optional hardware investigation.
 
 ## Kernel work remaining
 
-The [inventory](AUX-Coverage.md) and runtime dispatch agree on 49 of
-148 installed syscall slots with handlers. 99 lack routes. This count
+The [inventory](AUX-Coverage.md) and runtime dispatch agree on 50 of
+148 installed syscall slots with handlers. 98 lack routes. This count
 excludes ioctl, whose request families are counted separately. It includes
 partial handlers and counts aliases as separate slots. The four Q800
 Commando workloads used 20 slots. The two missing routes in that sample
@@ -182,7 +182,7 @@ were getdomainname (100) and _gettimeofday (136).
 |---|---|---|
 | Signals, job control and child lifetime | Guest kill, SIGHUP, SIGCLD, PTY SIGINT and integer sigcleanup cover the measured jobs. No waitpid, general sessions or foreground group switching. The initial task exiting ends the job. | Compare a background reader competing for the same PTY on Q800. |
 | Blocking I/O and time | Blocking pipe writers park and resume. Select handles read readiness with zero or infinite timeout. No general timers, alarm or gettimeofday. | Check SIGPIPE on early reader exit, write readiness, read timeout and alarm interruption. |
-| UNIX file semantics | [Block overlays](AUX311.md#mount-the-q800-disk) persist. Missing rename, link creation, readlink, truncate by length, fsync, locking, filesystem statistics and most metadata mutation. | Save via temporary file and rename, reopen after reset, then compile, link and run a small C program from the mounted tools. |
+| UNIX file semantics | [Block overlays](AUX311.md#mount-the-q800-disk) persist. Missing directory rename, link creation, readlink, truncate by length, fsync, locking, filesystem statistics and most metadata mutation. | Save via temporary file and rename, reopen after reset, then compile, link and run a small C program from the mounted tools. |
 | Identity and access | Fixed root identity, partial mode metadata, no permissions enforcement, user or group switching. | Compare file creation, umask and access checks as two users on Q800. |
 | Address spaces and IPC | Fork copies pages. Per-task mappings and heap growth are bounded. Only the Toolbox low-memory shared segment is modeled. Message queues and semaphore services are absent. | Measure the first failing allocation in a compiler workload. Test two processes sharing a segment and a semaphore. |
 | Sockets and devices | No socket family, local socket pairs, general device drivers or network stack. PTYs and uinter0 implement selected operations. | Start with socketpair and select. An X client also needs a functioning X server and the separate Macintosh communications path. |
@@ -197,14 +197,14 @@ Snapshot from the Q800 disk on 2026-12-21. Each number is an installed
 slot without a runtime case. Some names are kernel entry points, some
 slots are aliases and some network entries point to `netdown` on this
 kernel. Check the guest wrapper and reference behaviour before adding a
-handler. This list excludes missing behaviour inside the 49 routed slots,
+handler. This list excludes missing behaviour inside the 50 routed slots,
 including signal delivery, nonblocking pipe writes and timed select.
 
 | Area | Count | Slot and name |
 |---|---:|---|
 | Signals, process groups and waiting | 7 | `29 pause`, `132 sigpause`, `133 sigstack`, `147 setpgid`, `148 getcterm`, `149 sigpending`, `151 waitpid` |
 | Clocks, alarms and accounting | 12 | `25 stime`, `27 alarm`, `43 times`, `44 profil`, `51 sysacct`, `134 getitimer`, `135 setitimer`, `136 _gettimeofday`, `137 _settimeofday`, `138 adjtime`, `168 gettimeofday`, `169 settimeofday` |
-| Names, metadata and permissions | 15 | `9 link`, `14 mknod`, `15 chmod`, `16 chown`, `18 ostat`, `28 ofstat`, `112 symlink`, `113 readlink`, `123 rename`, `143 fchmod`, `144 fchown`, `145 utimes`, `160 chnod`, `164 fsetxinfo`, `165 setxinfo` |
+| Names, metadata and permissions | 14 | `9 link`, `14 mknod`, `15 chmod`, `16 chown`, `18 ostat`, `28 ofstat`, `112 symlink`, `113 readlink`, `143 fchmod`, `144 fchown`, `145 utimes`, `160 chnod`, `164 fsetxinfo`, `165 setxinfo` |
 | File data, locking and async I/O | 12 | `36 sync`, `45 lock`, `56 locking`, `105 flock`, `106 readv`, `114 truncate`, `115 ftruncate`, `116 fsync`, `153 asioread`, `154 asiowrite`, `155 asiowait`, `170 fexpand` |
 | Filesystems and mounts | 6 | `22 unmount`, `61 chroot`, `117 statfs`, `118 fstatfs`, `141 mount`, `142 umount` |
 | User and group identity | 6 | `23 setuid`, `46 setgid`, `88 setregid`, `89 setreuid`, `102 getgroups`, `103 setgroups` |

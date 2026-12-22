@@ -253,6 +253,60 @@ bool stringAt(Machine &m, uint32_t address, std::string &out)
     return false;
 }
 
+// A rename can destroy the destination. Walk both paths before editing
+// either entry. In particular, "file/.." must fail before consuming "..".
+// Follow intermediate symlinks relative to their containing directory.
+int renamePath(WritableVolume &volume, Machine &m, uint32_t address,
+               const std::string &cwd, std::string &path)
+{
+    std::string pending;
+    if (!stringAt(m, address, pending)) return badAddress;
+    if (pending.empty()) return noEntry;
+    if (!validPath(pending)) return -83;
+    path = pending.front() == '/' ? "/" : cwd;
+    unsigned hops = 0;
+    size_t start = 0;
+    while (start < pending.size())
+    {
+        auto slash = pending.find('/', start);
+        auto part = pending.substr(start, slash - start);
+        start = slash == pending.npos ? pending.size() : slash + 1;
+        if (part.empty() || part == ".") continue;
+        if (part == "..")
+        {
+            path.resize(std::max<size_t>(1, path.rfind('/')));
+            continue;
+        }
+        auto next = path == "/" ? "/" + part : path + "/" + part;
+        if (next == "/.aux-open") return -90;
+        if (next.size() > 1024) return -83;
+        // A trailing slash requires a directory too. Leave only a bare
+        // final component unresolved so rename never follows a leaf link.
+        if (slash != pending.npos)
+        {
+            auto node = volume.lookup(next);
+            if (node.kind == Ufs::missing) return noEntry;
+            if (node.kind == Ufs::error) return -5;
+            if (node.kind == Ufs::link)
+            {
+                if (++hops > 16) return -90;
+                if (node.size > 1024) return -83;
+                std::string target(node.size, 0);
+                if (!volume.readlink(next, target)) return -5;
+                if (target.empty()) return noEntry;
+                if (target.front() == '/') path = "/";
+                pending = target + pending.substr(slash);
+                if (!validPath(pending)) return -83;
+                start = 0;
+                continue;
+            }
+            if (node.kind != Ufs::directory) return -20;
+        }
+        path = std::move(next);
+    }
+    return 0;
+}
+
 bool stringsAt(Machine &m, uint32_t address, Args &out)
 {
     if (!address) return true;
@@ -863,6 +917,17 @@ struct Runtime::State : FileTree
                 return children ? false : done(-10);
             }
             case 8: return done(open(p, path, 0x301));
+            case 123: // rename
+            {
+                if (!volume) return done(notImplemented);
+                std::string to;
+                if (int err = renamePath(*volume, m, a, p.cwd, path)) return done(err);
+                if (int err = renamePath(*volume, m, b, p.cwd, to)) return done(err);
+                if (trace) fprintf(stderr, "  path %s\n", path.c_str());
+                auto it = readers.find(std::to_string(lower(to).number));
+                auto open = it == readers.end() ? nullptr : it->second.lock();
+                return done(volume->rename(path, to, open ? &open->held : nullptr));
+            }
             case 10:
                 if (isDir(path)) return done(-21);
                 if (!fs.count(path) && lower(path).kind != Ufs::regular && lower(path).kind != Ufs::link)
