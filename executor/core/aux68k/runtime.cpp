@@ -257,7 +257,7 @@ bool stringAt(Machine &m, uint32_t address, std::string &out)
 // Resolve each directory before consuming "..". Entry operations leave
 // a bare final component alone so dangling links can be read or removed.
 int volumePath(WritableVolume &volume, std::string pending, const std::string &cwd,
-               std::string &path, bool follow, int loopError = -90)
+               std::string &path, bool follow, int loopError = -90, bool renaming = false)
 {
     if (pending.empty()) return noEntry;
     if (!validPath(pending)) return -83;
@@ -269,6 +269,10 @@ int volumePath(WritableVolume &volume, std::string pending, const std::string &c
         auto slash = pending.find('/', start);
         auto part = pending.substr(start, slash - start);
         start = slash == pending.npos ? pending.size() : slash + 1;
+        // Never rename the target of a final symlink with a trailing
+        // slash, or the directory represented by a final . or ..
+        bool last = renaming && pending.find_first_not_of('/', start) == pending.npos;
+        if (last && (part == "." || part == "..")) return invalid;
         if (part.empty() || part == ".") continue;
         if (part == "..")
         {
@@ -285,6 +289,7 @@ int volumePath(WritableVolume &volume, std::string pending, const std::string &c
             if (node.kind == Ufs::error) return -5;
             if (node.kind == Ufs::link)
             {
+                if (last) return -20;
                 if (++hops > 16) return loopError;
                 if (node.size > 1024) return -83;
                 std::string target(node.size, 0);
@@ -519,6 +524,24 @@ struct Runtime::State : FileTree
             ++count;
         }
         return count;
+    }
+
+    void directoryMoved(const std::string &from, const std::string &to, WritableVolume::DirectoryMove moved)
+    {
+        auto prefix = from + "/";
+        for (auto &task : tasks)
+        {
+            if (task.cwd == from || task.cwd.starts_with(prefix))
+                task.cwd.replace(0, from.size(), to);
+            // Open directories snapshot the listing. Keep offsets and all
+            // other records intact. The 12-byte "." record precedes "..".
+            for (auto &f : task.files)
+                if (f && f->kind == directory && !f->removedDir && f->ino == moved.ino)
+                {
+                    (*f->data)[14] = moved.parent >> 8;
+                    (*f->data)[15] = moved.parent;
+                }
+        }
     }
 
     // A/UX getdirentries uses BSD variable-length records and 512-byte blocks.
@@ -768,7 +791,7 @@ struct Runtime::State : FileTree
         auto entryPath = [&](uint32_t address, std::string &path) {
             std::string raw;
             if (!stringAt(m, address, raw)) return badAddress;
-            return volumePath(*volume, std::move(raw), p.cwd, path, false);
+            return volumePath(*volume, std::move(raw), p.cwd, path, false, -90, nr == 123);
         };
         std::string path;
         switch (nr)
@@ -1057,7 +1080,10 @@ struct Runtime::State : FileTree
                 if (dst.kind == Ufs::error) return done(-5);
                 auto it = readers.find(std::to_string(dst.number));
                 auto open = it == readers.end() ? nullptr : it->second.lock();
-                return done(volume->rename(path, to, dst, open ? &open->held : nullptr));
+                WritableVolume::DirectoryMove moved;
+                int err = volume->rename(path, to, dst, open ? &open->held : nullptr, moved);
+                if (!err && moved.ino) directoryMoved(path, to, moved);
+                return done(err);
             }
             case 10:
                 if (volume)
@@ -1085,8 +1111,8 @@ struct Runtime::State : FileTree
                 return done(0);
             case 108:
                 if (isDir(path) || fs.count(path) || lower(path).kind != Ufs::missing) return done(-17);
-                if (!parentExists(path)) return done(noEntry);
                 if (volume) return done(volume->create(path, true, b & ~p.mask & 07777));
+                if (!parentExists(path)) return done(noEntry);
                 if (directories.size() >= maxEntries()) return done(-28);
                 directories.insert(path);
                 dirty = true;

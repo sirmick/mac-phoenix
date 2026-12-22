@@ -16,6 +16,8 @@
 #include "overlay.h"
 #include <ext4.h>
 #include <ext4_dir.h>
+#include <ext4_fs.h>
+#include <ext4_inode.h>
 #endif
 
 namespace
@@ -739,6 +741,56 @@ main(){
     shell("cat left right dst sub/closed sub/new", "left\nright\nnew\nkeep\nmoved\n");
     shell("test ! -f original && test ! -f sub/peer && test ! -f unused && "
           "cat alias && echo remounted >alias && cat another", "spare\nremounted\n");
+    shell("mv many moved && test ! -d many && test -f moved/entry000 && test -f moved/entry079 && echo moved-ok",
+          "moved-ok");
+    shell("cc probe.c -o dirmove && ./dirmove; echo move=$?", "move=0", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+#define fails(call,e) ((call)==-1 && errno==(e))
+main(){
+    struct stat src,old,new,sub,file,s;
+    long buf[1024],base;
+    int d,c,f,status,pid;
+    if(mkdir("moved/sub",0700) || mkdir("dest",0700) || mkdir("dest/full",0700) ||
+       close(creat("dest/full/keep",0600)) || symlink("moved/sub","into"))return 1;
+    d=open("moved",0);
+    c=open("moved/sub",0);
+    f=open("moved/entry000",0);
+    if(d<0 || c<0 || f<0 || fstat(d,&src) || fstat(c,&sub) || fstat(f,&file) ||
+       stat(".",&old) || stat("dest",&new))return 2;
+    if(mkdir("dest/empty",0700) || !fails(rename("moved","dest/empty"),102) ||
+       rmdir("dest/empty") || !fails(rename("into/","badmove"),20) ||
+       !fails(rename("moved/.","badmove"),22) || !fails(rename("moved/sub/..","badmove"),22) ||
+       !fails(rename("/tmp","/lost"),16) || !fails(rename("/","/lost"),16) ||
+       rename("moved","moved") || !fails(rename("moved","into/x"),22) ||
+       !fails(rename("moved","moved/child"),22) ||
+       !fails(rename("moved","absent/x"),2) || !fails(rename("moved","/.aux-open/x"),90) ||
+       !fails(rename("/.aux-open","gone"),90) || !fails(rename("moved","dest/full/keep"),20) ||
+       !fails(rename("moved","dest/full"),86) || stat("dest/full/keep",&s) ||
+       stat("moved",&s) || s.st_ino!=src.st_ino || stat("into/x",&s)==0)return 3;
+    if(chdir("moved") || rename("../moved","../moved2") || stat(".",&s) ||
+       s.st_ino!=src.st_ino || stat("..",&s) || s.st_nlink!=old.st_nlink ||
+       chdir("sub") || (pid=fork())<0)return 4;
+    if(!pid){
+        if(rename("/tmp/moved2","/tmp/dest/tree") || stat(".",&s) || s.st_ino!=sub.st_ino)exit(1);
+        exit(0);
+    }
+    if(wait(&status)!=pid || status || stat(".",&s) || s.st_ino!=sub.st_ino ||
+       stat("../entry000",&s) || s.st_ino!=file.st_ino ||
+       stat("../..",&s) || s.st_ino!=new.st_ino || stat("/tmp/moved2",&s)==0)return 5;
+    if(fstat(d,&s) || s.st_ino!=src.st_ino || s.st_nlink!=src.st_nlink ||
+       stat("..",&s) || s.st_ino!=src.st_ino || fstat(c,&s) || s.st_ino!=sub.st_ino ||
+       fstat(f,&s) || s.st_ino!=file.st_ino)return 6;
+    if(getdirentries(d,buf,sizeof buf,&base)<512 || base || buf[0]!=src.st_ino ||
+       buf[3]!=new.st_ino || getdirentries(c,buf,512,&base)!=512 || buf[3]!=src.st_ino)return 7;
+    if(stat("/tmp",&s) || s.st_nlink!=old.st_nlink-1 ||
+       stat("../..",&s) || s.st_nlink!=new.st_nlink+1)return 8;
+    return close(creat("here",0600));
+}
+)");
+    shell("test -f dest/tree/sub/here && test -f dest/tree/entry079 && test -f dest/full/keep && "
+          "test ! -d moved && test ! -d moved2 && echo tree-ok", "tree-ok");
     shell("echo 'int main(){return 42;}' >main.c; echo 'sum: main.c; cc main.c -o sum' >makefile; "
           "make && ./sum; echo first=$?", "first=42");
     std::this_thread::sleep_for(std::chrono::milliseconds(1100));
@@ -893,6 +945,67 @@ int argc;
     EXPECT_TRUE(fault.fired);
     fault = {};
     shell("./fault x; echo exists=$?", "exists=0");
+
+    // Synthesize a nearly full parent on its own disposable overlay.
+    // The normal remount/fsck fixture must retain real link counts.
+    changes = (dir / "limit.overlay").string();
+    {
+        auto volume = aux68k::mountExt2(image, changes);
+        ASSERT_TRUE(volume);
+        ASSERT_EQ(0, volume->create("/tmp/selected", true, 0700));
+        ext4_inode_ref ref{};
+        auto ino = volume->lookup("/tmp/selected").number;
+        ASSERT_EQ(0, ext4_fs_get_inode_ref(registeredDevice->fs, ino, &ref));
+        ext4_inode_set_links_cnt(ref.inode, INT16_MAX - 1);
+        ref.dirty = true;
+        ASSERT_EQ(0, ext4_fs_put_inode_ref(&ref));
+        ASSERT_TRUE(volume->sync());
+    }
+    fault = {2}; // Fail the parent lookup after the intermediate path walk.
+    shell("mkdir low low/a low/b && echo keep >low/b/file && cc probe.c -o limit && ./limit; echo limit=$?",
+          "limit=0", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+main(argc)
+int argc;
+{
+    struct stat a,b,file,s;
+    if(argc>1){
+        stat("arm",&s);
+        if(mkdir("selected/more",0700)!=-1 || errno!=5)return 11;
+        stat("off",&s);
+        if(stat("selected",&s) || s.st_nlink!=32767 || stat("selected/more",&s)!=-1 ||
+           errno!=2 || stat("selected/file",&s))return 12;
+        return 0;
+    }
+    if(mkdir("selected/child",0700) || stat("selected",&s) || s.st_nlink!=32767 ||
+       rmdir("selected/child") || stat("selected",&s) || s.st_nlink!=32766)return 7;
+    if(stat("low/a",&a) || stat("low/b",&b) || stat("low/b/file",&file))return 1;
+    if(rename("low/a","selected/a") || stat("selected",&s) || s.st_nlink!=32767 ||
+       stat("low",&s) || s.st_nlink!=3)return 2;
+    if(rename("selected/a","selected/z") || stat("selected/z",&s) || s.st_ino!=a.st_ino ||
+       stat("selected",&s) || s.st_nlink!=32767)return 3;
+    stat("arm",&s);
+    if(rename("low/b","selected/b")!=-1 || errno!=5)return 6;
+    stat("off",&s);
+    if(rename("low/b","selected/b")!=-1 || errno!=31 || stat("selected/b",&s)!=-1 || errno!=2)return 4;
+    if(stat("low/b",&s) || s.st_ino!=b.st_ino || stat("low/b/file",&s) ||
+       s.st_ino!=file.st_ino || stat("low",&s) || s.st_nlink!=3 ||
+       stat("selected",&s) || s.st_nlink!=32767)return 5;
+    if(mkdir("selected/z",0700)!=-1 || errno!=17)return 8;
+    if(mkdir("selected/more",0700)!=-1 || errno!=31 ||
+       stat("selected/more",&s)!=-1 || errno!=2)return 9;
+    if(close(creat("selected/file",0600)) || stat("selected",&s) || s.st_nlink!=32767)return 10;
+    return 0;
+}
+)");
+    EXPECT_TRUE(fault.fired);
+    fault = {2};
+    shell("./limit check; echo remount=$?", "remount=0");
+    EXPECT_TRUE(fault.fired);
+    fault = {};
+    shell("test -d selected/z && test ! -d selected/b && cat low/b/file", "keep");
 #endif
     fs::remove_all(dir);
 }

@@ -24,7 +24,7 @@ through aux-shell. Threaded WASM and local storage were not tested.
 
 In that browser session, mv many moved exited 1 reporting rename as
 unimplemented. A file check found many/entry000 and no moved/entry000.
-Directory rename remains open.
+The [directory move fix](AUX-Ext2-Directory-Rename.md) passed that case.
 
 ## Independent verification on e505e657e
 

@@ -240,8 +240,29 @@ struct Volume final : WritableVolume
         return done || !err ? done : err == ENOSPC ? -28 : -5;
     }
 
+    int destinationParent(const std::string &path, Ufs::Node &parent, bool addLink)
+    {
+        auto split = path.rfind('/');
+        parent = lookup(split ? path.substr(0, split) : "/");
+        if (parent.kind == Ufs::error) return -5;
+        if (parent.kind == Ufs::missing) return -2;
+        if (parent.kind != Ufs::directory) return -20;
+        if (addLink)
+        {
+            Metadata info;
+            if (!metadata(parent.number, info)) return -5;
+            if (info.links >= INT16_MAX) return -31;
+        }
+        return 0;
+    }
+
     int create(const std::string &path, bool dir, uint16_t mode) override
     {
+        if (dir)
+        {
+            Ufs::Node parent;
+            if (int err = destinationParent(path, parent, true)) return err;
+        }
         dirty = true;
         ext4_file f{};
         int e = dir ? ext4_dir_mk(path.c_str()) : ext4_fopen(&f, path.c_str(), "wb");
@@ -331,21 +352,43 @@ struct Volume final : WritableVolume
         return -5;
     }
 
-    int rename(const std::string &from, const std::string &to, const Ufs::Node &dst, std::string *hold) override
+    int rename(const std::string &from, const std::string &to, const Ufs::Node &dst,
+               std::string *hold, DirectoryMove &moved) override
     {
         // Use the exact destination checked for open descriptions.
         auto src = lookup(from);
         if (src.kind == Ufs::error || dst.kind == Ufs::error) return -5;
         if (src.kind == Ufs::missing) return -2;
         if (src.number == dst.number) return 0;
-        if (src.kind == Ufs::directory && dst.kind == Ufs::regular) return -20;
-        if (src.kind != Ufs::regular) return -102;
+        if (src.kind == Ufs::directory)
+        {
+            if (from == "/" || from == "/tmp" || from == "/dev") return -16;
+            if (to.starts_with(from + "/")) return -22;
+            if (dst.kind == Ufs::regular) return -20;
+            if (dst.kind == Ufs::directory)
+            {
+                std::set<std::string> contents;
+                if (!list(to, contents)) return -5;
+                return contents.empty() ? -102 : -86;
+            }
+            if (dst.kind != Ufs::missing) return -102;
+        }
+        else if (src.kind != Ufs::regular) return -102;
         if (dst.kind == Ufs::directory) return -21;
         auto split = to.rfind('/');
-        auto parent = lookup(split ? to.substr(0, split) : "/");
-        if (parent.kind == Ufs::error) return -5;
-        if (parent.kind == Ufs::missing) return -2;
-        if (parent.kind != Ufs::directory) return -20;
+        // Only a change of parent adds a net link. Both paths are canonical.
+        bool addLink = src.kind == Ufs::directory && from.compare(0, from.rfind('/'), to, 0, split) != 0;
+        Ufs::Node parent;
+        if (int err = destinationParent(to, parent, addLink)) return err;
+        if (src.kind == Ufs::directory)
+        {
+            // lwext4 rewrites .. and adjusts both parents' link counts.
+            dirty = true;
+            int err = ext4_dir_mv(from.c_str(), to.c_str());
+            if (err) return err == ENOSPC ? -28 : -5;
+            moved = {src.number, parent.number};
+            return 0;
+        }
         if (dst.kind == Ufs::missing) return moveToEmpty(from, to);
         if (dst.kind != Ufs::regular) return -102;
 

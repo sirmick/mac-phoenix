@@ -19,7 +19,10 @@ either visible name. A missing destination gets a counted link before the
 source is unlinked. A failed unlink rolls back the new link. Cleanup and
 release errors are logged. Leftover private links are reaped on mount.
 There is no crash or backing-store failure guarantee.
-Directory moves and final symlinks remain unsupported. UFS is unchanged.
+[Directory moves](AUX-Ext2-Directory-Rename.md) support unused destinations
+on ext2. Moving to a different parent at the A/UX limit of 32,767 links
+fails with EMLINK. Renaming within that parent still works. Replacing a
+directory and moving a final symlink remain unsupported. UFS is unchanged.
 
 A separate guest shell trace saw mv use 123 and exit zero. ln and ln -s
 failed on 9 and 112. chmod and chown failed on 15 and 16 respectively.

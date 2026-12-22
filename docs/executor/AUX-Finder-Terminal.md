@@ -81,3 +81,16 @@ in the parent, plain child and explicitly interactive child. In Apple's
 CommandShell on the guest PTY the same checks returned 0 and plain sh
 prompted. Both plain shells reported flag s, so that flag alone does
 not establish whether the shell displays a prompt.
+
+### Guest terminal detection
+
+On e505e657e the original /bin/sh issued ioctl (trap 0, syscall 54)
+with TCGETA (0x40125401) at 00009c20. In packaged Terminal the first
+check on stderr returned ENOTTY. The shell proceeded to read without
+checking stdin or writing a prompt. In CommandShell both stderr and
+stdin succeeded and the shell wrote two prompt bytes on stderr.
+With piped input stderr succeeded but stdin returned ENOTTY. That
+child wrote its output without a prompt. No startup check used stdout.
+
+The long PTY debugger run failed during teardown after the checks.
+The ordinary PTY trace and shorter piped control completed.
