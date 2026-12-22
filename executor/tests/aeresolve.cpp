@@ -2,9 +2,10 @@
    in through the installed accessors, as PowerPC MacPerl 5.2's Run Front
    Window needs ('cspt' 1 of 'docu' 1: the script to run). Its 'from' can
    be a specifier with the record header (made here) or without it, as a
-   record is kept inside an aggregate (MacPerl's). And AESend with
-   kAEDontExecute doesn't run the event (MacPerl sends its typing as
-   'setd' so). */
+   record is kept inside an aggregate (MacPerl's). With it: a descriptor
+   coerced to typeAEList is a list of that one item (MacPerl's 'dosc'
+   handler asks its direct object so), and AESend with kAEDontExecute
+   doesn't run the event (MacPerl sends its typing as 'setd' so). */
 #include "gtest/gtest.h"
 
 #include <base/common.h>
@@ -162,6 +163,25 @@ TEST_F(AEResolveTest, NotASpecifier)
     C_AECreateDesc(typeLongInteger, &v, sizeof v, &d);
     EXPECT_EQ(errAENotAnObjSpec, AEResolve(&d, kAEIDoMinimum, &token));
     EXPECT_EQ(0u, calls.size());
+    AEDisposeDesc(&d);
+}
+
+TEST(AECoerce, AnyDescriptorToAListOfIt)
+{
+    static AEDesc d, list, item;
+    ae_up();
+    GUEST<int32_t> v = 42;
+    C_AECreateDesc(typeLongInteger, &v, sizeof v, &d);
+    ASSERT_EQ(noErr, AECoerceDesc(&d, typeAEList, &list));
+    EXPECT_EQ((DescType)typeAEList, (DescType)list.descriptorType);
+    GUEST<int32_t> n;
+    ASSERT_EQ(noErr, AECountItems(&list, &n));
+    EXPECT_EQ(1, (int32_t)n);
+    GUEST<AEKeyword> kw;
+    ASSERT_EQ(noErr, AEGetNthDesc(&list, 1, typeWildCard, &kw, &item));
+    EXPECT_EQ(42, long_of(&item));
+    AEDisposeDesc(&item);
+    AEDisposeDesc(&list);
     AEDisposeDesc(&d);
 }
 
