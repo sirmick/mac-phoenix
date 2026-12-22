@@ -33,7 +33,8 @@ live directory descriptors. Short getdirentries requests fail before
 access. The base offset is copied out after consuming entries.
 Opening a directory builds a listing without an atime write. Internal
 enumeration and regular file reads retain their existing behaviour.
-After rmdir the cleared inode number prevents writes to a replacement.
+After rmdir, [detached metadata](AUX-Ext2-Removed-Directory.md) isolates
+open descriptors from a replacement.
 
 Run Aux68k.Ext2DeveloperImage with the [private developer image](AUX311.md#private-ext2-developer-image).
 Before the change the new guest probe failed at the short request and
@@ -47,14 +48,14 @@ stamp probe in scratch to check that open preserved 111, getdirentries
 advanced it and reload retained the change. The private harness used
 assigned loopback ports. Threaded WASM was not run.
 
-## Next measured gap
+## Original removed-directory gap
 
 After open, rmdir and mkdir of the same name, Q800 fstat on the old
 descriptor succeeded with zero links and a 512-byte read returned EOF.
 A temporary Executor probe got EIO (5) from fstat and read 512 bytes
 from the cached listing. This affects programs holding a directory open
 across removal. The regression only requires that a stale read leave the
-replacement's atime alone. Descriptor lifetime semantics remain open.
+replacement's atime alone. The [follow-up](AUX-Ext2-Removed-Directory.md) resolved this mismatch.
 
 ## Independent checks on 8a61908f7
 

@@ -139,6 +139,7 @@ struct File
     unsigned ino = 0;
     std::shared_ptr<std::string> data;
     std::shared_ptr<RegularFile> file;
+    std::shared_ptr<WritableVolume::Metadata> removedDir;
     std::weak_ptr<File> peer;
     std::shared_ptr<Pty> pty;
 
@@ -572,7 +573,9 @@ struct Runtime::State : FileTree
         WritableVolume::Metadata info;
         info.mode = fd->mode;
         info.mtime = fd->file ? fd->file->mtime : fd->diskMtime;
-        if (volume && fd->mode)
+        if (fd->removedDir)
+            info = *fd->removedDir;
+        else if (volume && fd->mode)
         {
             if (!fd->ino || !volume->metadata(fd->ino, info)) return -5;
             // Hide the private link retaining an unlinked file until close.
@@ -867,9 +870,11 @@ struct Runtime::State : FileTree
                 if (!fd || (fd->flags & 3) == 1) return done(badFd);
                 if (fd->kind == userInterface || fd->kind == console) return done(badFd);
                 if (!c || fd->kind == nullDevice) return done(0);
-                // Count EOF and EFAULT, but skip detached directory snapshots.
-                if (volume && (fd->file || (fd->kind == directory && fd->ino)) &&
-                    !volume->accessed(fd->ino, std::time(nullptr))) return done(-5);
+                // Count EOF and EFAULT, including reads after rmdir.
+                if (fd->removedDir)
+                    fd->removedDir->atime = std::time(nullptr);
+                else if (volume && (fd->file || fd->kind == directory) &&
+                         !volume->accessed(fd->ino, std::time(nullptr))) return done(-5);
                 if (fd->file)
                 {
                     if (fd->offset >= fd->file->size) return done(0);
@@ -1095,12 +1100,27 @@ struct Runtime::State : FileTree
                     std::set<std::string> contents;
                     if (!volume->list(path, contents)) return done(-5);
                     if (!contents.empty()) return done(-86);
-                    if (int err = volume->remove(path, true, nullptr)) return done(err);
-                    // Directory opens hold a listing, not an inode link.
-                    // Never let a stale fd modify a recycled inode.
+                    // Independent opens share the removed directory's metadata.
+                    // A previous removal may already have freed this inode number.
+                    std::set<File *> open;
                     for (auto &task : tasks)
                         for (auto &f : task.files)
-                            if (f && f->kind == directory && f->ino == node.number) f->ino = 0;
+                            if (f && f->kind == directory && !f->removedDir && f->ino == node.number)
+                                open.insert(f.get());
+                    std::shared_ptr<WritableVolume::Metadata> info;
+                    if (!open.empty())
+                    {
+                        info = std::make_shared<WritableVolume::Metadata>();
+                        if (!volume->metadata(node.number, *info)) return done(-5);
+                        info->links = 0;
+                        info->atime = info->mtime = info->ctime = std::time(nullptr);
+                    }
+                    if (int err = volume->remove(path, true, nullptr)) return done(err);
+                    for (auto f : open)
+                    {
+                        f->removedDir = info;
+                        f->data->clear();
+                    }
                     return done(0);
                 }
                 if (node.kind == Ufs::directory && !base->entries(node)) return done(-5);
@@ -1161,6 +1181,19 @@ struct Runtime::State : FileTree
                 {
                     if (!fd) return done(badFd);
                     if (!fd->mode || !fd->ino) return done(invalid);
+                    if (fd->removedDir)
+                    {
+                        auto &info = *fd->removedDir;
+                        if (nr == 143)
+                            info.mode = 0040000 | (b & 07777);
+                        else
+                        {
+                            if (uint16_t(b) != UINT16_MAX) info.uid = uint16_t(b);
+                            if (uint16_t(c) != UINT16_MAX) info.gid = uint16_t(c);
+                        }
+                        info.ctime = std::time(nullptr);
+                        return done(0);
+                    }
                     number = fd->ino;
                 }
                 // Q800 truncates both IDs to words, including the -1 sentinel.

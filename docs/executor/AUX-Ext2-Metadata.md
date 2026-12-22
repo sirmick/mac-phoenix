@@ -36,10 +36,10 @@ creating an entry. Existing overlays need no migration. Metadata uses
 the same block sync as data. There is no new crash recovery guarantee.
 
 Open regular files retain the same inode through hard links, rename and
-last unlink. fstat hides the private hold link. Directory descriptors
-hold a listing only. After rmdir they reject metadata writes with EINVAL
-and fstat returns EIO so a reused inode cannot be targeted. These errors
-are Executor policy. Guest device endpoints have no writable ext2 inode.
+last unlink. fstat hides the private hold link. After rmdir, open directory
+descriptors share [detached metadata](AUX-Ext2-Removed-Directory.md).
+Edits through those descriptors leave a replacement inode untouched.
+Guest device endpoints have no writable ext2 inode.
 UFS and temporary sessions keep ENOSYS for all four mutations.
 
 No host permission calls, account switching or access enforcement.

@@ -358,15 +358,43 @@ main(argc)
 int argc;
 {
     struct stat a,b;
-    int d,i;
+    int d,i,other,copy,pid,status;
     long now;
-    if(argc>1){
+    if(argc==2){
         if(stat("clockdir",&b) || b.st_atime<b.st_ctime ||
            b.st_atime>time(0) || b.st_mtime!=222)return 1;
         d=open("clockdir",0);
-        if(d<0 || rmdir("clockdir") || mkdir("clockdir",0700) ||
-           utimes("clockdir",t) || stat("clockdir",&a) || a.st_ino!=b.st_ino)return 2;
-        if(read(d,buf,512)<0 || stat("clockdir",&a) || a.st_atime!=111)return 3;
+        if(d<0 || close(creat("clockdir/file",0600)) ||
+           !fails(rmdir("clockdir"),86) || fchmod(d,0711) ||
+           stat("clockdir",&a) || a.st_mode!=040711 ||
+           read(d,buf,512)!=512 || lseek(d,0,0) || unlink("clockdir/file"))return 2;
+        other=open("clockdir",0);
+        copy=dup(d);
+        if(other<0 || copy<0 || chown("clockdir",23,34) ||
+           utimes("clockdir",t) || fstat(d,&b))return 3;
+        now=time(0);
+        pid=fork();
+        if(pid<0)return 4;
+        if(!pid){
+            if(close(other) || rmdir("clockdir") || mkdir("clockdir",0700) ||
+               utimes("clockdir",t) || stat("clockdir",&a) || a.st_ino!=b.st_ino)return 5;
+            return 0;
+        }
+        if(wait(&status)!=pid || status)return 6;
+        if(fstat(d,&a) || read(d,buf,512))return 7;
+        if(a.st_ino!=b.st_ino || a.st_nlink || a.st_size || a.st_mode!=040711 ||
+           a.st_uid!=23 || a.st_gid!=34 || a.st_atime!=a.st_mtime ||
+           a.st_mtime<now || a.st_ctime!=a.st_mtime)return 8;
+        if(close(d) || fstat(other,&a) || a.st_atime<now ||
+           fchmod(copy,0751) || fchown(other,-1,45) || fstat(copy,&a) ||
+           a.st_mode!=040751 || a.st_uid!=23 || a.st_gid!=45)return 9;
+        base=-1;
+        if(getdirentries(other,buf,512,&base) || base || lseek(copy,0,1))return 10;
+    }
+    /* Check the replacement while the old descriptors exist and after remount. */
+    if(argc>1){
+        if(stat("clockdir",&a) || a.st_mode!=040700 || a.st_uid || a.st_gid ||
+           a.st_nlink!=2 || a.st_atime!=111 || a.st_mtime!=222)return 11;
         return 0;
     }
     d=open("clockdir",0);
@@ -393,6 +421,7 @@ int argc;
 }
 )");
     shell("./dirtimes saved; echo saved=$?", "saved=0");
+    shell("./dirtimes saved again; echo replacement=$?", "replacement=0");
     // Separate the metadata-only edit from creation and the two libc layouts.
     shell("echo test >meta && ln meta peer && ls -ln meta", "-rw-r--r--   2");
     shell("chmod 640 peer && chown 123 peer && chgrp 45 peer && ls -ln meta", "-rw-r-----   2 123");
@@ -427,8 +456,10 @@ main(){
     if(stat("saved",&b) || b.st_ino==a.st_ino || !match(b,0100640,0,0))return 10;
     if(close(creat("saved",0000)) || stat("saved",&a) || a.st_mode!=0100640 ||
        close(open("new",0x101,0766)) || stat("new",&a) || a.st_mode!=0100740)return 11;
-    if(rmdir("mdir") || mkdir("mdir",0700) || !fails(fchmod(d,0),22) ||
-       stat("mdir",&a) || a.st_mode!=040700)return 12;
+    if(rmdir("mdir") || mkdir("mdir",0700) || fchmod(d,0) ||
+       stat("mdir",&a) || a.st_mode!=040700 || rmdir("mdir") ||
+       fstat(d,&b) || b.st_ino!=a.st_ino || !match(b,040000,23,34) ||
+       mkdir("mdir",0700))return 12;
     d=open("saved",0);
     if(d<0 || rename("new","saved") || fchmod(d,0000) || fchown(d,10,11) ||
        fstat(d,&a) || a.st_nlink || !match(a,0100000,10,11) ||
@@ -738,7 +769,8 @@ int argc; char **argv;
     }else if(op=='s'){
         if(b.st_ino!=a.st_ino || b.st_mode!=a.st_mode)return 7;
     }else if(op=='r'){
-        if(mkdir(name,0700) || !fstat(f,&b) || !fchmod(f,0) || !fchown(f,8,9) ||
+        if(mkdir(name,0700) || fchmod(f,0) || fchown(f,8,9) || fstat(f,&b) ||
+           b.st_ino!=a.st_ino || b.st_nlink || b.st_mode!=040000 || b.st_uid!=8 || b.st_gid!=9 ||
            stat(name,&b) || b.st_mode!=040700 || b.st_uid || b.st_gid)return 8;
         return 0;
     }else if(op=='u' || op=='m'){
