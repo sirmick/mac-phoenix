@@ -1270,6 +1270,23 @@ TEST(Aux68k, TrapErrorReturnsThroughCarry)
     EXPECT_EQ(9, r.status()) << r.error();
 }
 
+TEST(Aux68k, TerminalDetectionOnDuplicatedOutput)
+{
+    Runtime r;
+    ASSERT_TRUE(r.put("/test", program({
+        0x4878, 1, 0x42a7, 0x7029, 0x4e40, // dup(stdout)
+        0x4878, 0x2000, 0x2f3c, 0x4012, 0x5401, 0x2f00, 0x42a7,
+        0x7036, 0x4e40, // ioctl(dup, TCGETA, buf)
+        0x2f00, 0x42a7, 0x7001, 0x4e40 // exit(result or errno)
+    })));
+    ASSERT_EQ("", r.start({"/test"}, Runtime::Stdio::Terminal));
+    r.run(10);
+    EXPECT_EQ(0, r.status()) << r.error();
+    ASSERT_EQ("", r.start({"/test"}));
+    r.run(10);
+    EXPECT_EQ(25, r.status()) << r.error(); // ENOTTY on automation streams
+}
+
 TEST(Aux68k, BlockAndResume)
 {
     Runtime r;

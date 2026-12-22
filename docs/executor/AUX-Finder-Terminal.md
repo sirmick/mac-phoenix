@@ -70,11 +70,11 @@ remained readable by relative path. After Command-Q, Finder closed the
 UNIX disk window on Command-W. The Qt Finder fork matched the reference
 and all five input and fixture image hashes stayed unchanged.
 
-## Nested shell
+## Nested shell before the [terminal detection fix](AUX-Terminal-TTY.md)
 
 On e505e657e both browser builds reproduced a blank line after `ls`
 then `sh`. Typing `expr 419 + 73` still printed 492. Exit returned to
-the same parent PID. Use `sh -i` to get a prompt in the nested shell.
+the same parent PID. On that build, `sh -i` restored the prompt.
 
 In packaged Terminal, `test -t` returned 1 for descriptors 0, 1 and 2
 in the parent, plain child and explicitly interactive child. In Apple's

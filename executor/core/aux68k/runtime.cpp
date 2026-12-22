@@ -133,6 +133,7 @@ int ptyNumber(std::string_view path)
 struct File
 {
     Kind kind;
+    bool terminalStream = false;
     int flags = 0;
     size_t offset = 0;
     unsigned mode = 0, diskSize = 0, diskMtime = 0;
@@ -1373,7 +1374,9 @@ struct Runtime::State : FileTree
                 return done(0);
             case 54:
                 if (!fd) return done(badFd);
-                if (fd->pty || fd->kind == console)
+                // Packaged Terminal handles editing and echo itself. Only expose
+                // TCGETA on its streams, including inherited and duplicated fds.
+                if (fd->pty || fd->kind == console || (fd->terminalStream && b == 0x40125401))
                 {
                     auto &tty = fd->pty ? *fd->pty : consoleDefaults;
                     auto transfer = [&](auto &data, bool set) {
@@ -1385,7 +1388,7 @@ struct Runtime::State : FileTree
                     };
                     switch (b)
                     {
-                        case 0x40125401: return transfer(tty.termio, false);
+                        case 0x40125401: return transfer(tty.termio, false); // TCGETA
                         case 0x80125402: case 0x80125403: case 0x80125404: return transfer(tty.termio, true);
                         case 0x40067474: return transfer(tty.local, false);
                         case 0x80067475: return transfer(tty.local, true);
@@ -1608,7 +1611,7 @@ bool Runtime::importFile(const std::string &path, std::istream &input)
     return true;
 }
 
-std::string Runtime::start(const Args &args)
+std::string Runtime::start(const Args &args, Stdio stdio)
 {
     if (running()) return "already running";
     if (args.empty()) return "missing program";
@@ -1634,6 +1637,7 @@ std::string Runtime::start(const Args &args)
     p.install(std::make_shared<File>(inputFile));
     p.install(std::make_shared<File>(outputFile, 1));
     p.files[2] = p.files[1];
+    p.files[0]->terminalStream = p.files[1]->terminalStream = stdio == Stdio::Terminal;
     p.files[0]->ino = 1;
     p.files[1]->ino = 2;
     return {};

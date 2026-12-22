@@ -23,3 +23,16 @@ This covers lookup before mutation. Failures during directory creation
 or subsequent mode and time writes still use the existing driver cleanup.
 A failed cleanup can leave an incomplete entry. Testing those later write
 failures is a separate gap. Browser builds and Q800 were not exercised.
+
+## Independent verification on 8b3b5f70b
+
+The selected Linux and WASM suites passed 38, 34 and 37 checks.
+Two native one-shot lookup errors returned EIO. The existing inode,
+mode and link counts survived remount and the absent name stayed
+absent. The merged image passed e2fsck.
+
+Both Chromium builds passed with server and local saves. Creation
+through a valid parent link worked. Existing files, directories and
+valid, dangling or looping symlink leaves returned EEXIST. Four more
+runs with synthetic parent counts confirmed EEXIST takes precedence
+over EMLINK at 32767. Only Linux injected lookup failures.

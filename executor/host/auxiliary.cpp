@@ -254,7 +254,7 @@ int32_t terminal_call(unsigned op, uint32_t buf, unsigned len, uint32_t name)
     if (op == termStart)
     {
         stopSession(r);
-        if (!r.start({"/bin/sh", "-i"}).empty()) return -1;
+        if (!r.start({"/bin/sh", "-i"}, aux68k::Runtime::Stdio::Terminal).empty()) return -1;
         return 0;
     }
     if (op == termStatus) return r.running() ? -1 : r.status();

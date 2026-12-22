@@ -20,6 +20,7 @@ const expect = async text => {
 const command = async text => {
     for (const key of text) {
         if (key === '|') await page.keyboard.press('Shift+Backslash');
+        else if (key === '$') await page.keyboard.press('Shift+4');
         else if (key === '+') await page.keyboard.press('Shift+Equal');
         else if (key === ':') await page.keyboard.press('Shift+Semicolon');
         else if (key === '>') await page.keyboard.press('Shift+Period');
@@ -40,6 +41,39 @@ async function editAndRecall() {
     await expect('edited');
 }
 
+async function nestedShell() {
+    // Drawn retains earlier frames. Require a prompt after this command's
+    // completed echo, before typing anything else into the shell.
+    async function prompted(text) {
+        await command(text);
+        let lines;
+        const result = await until(async () => {
+            lines = await ask('drawn');
+            const echo = lines.lastIndexOf('# ' + text);
+            const prompt = lines.lastIndexOf('# ');
+            if (echo >= 0 && prompt > echo) return lines.slice(echo + 1, prompt);
+        }, 6000);
+        assert(result, 'no fresh prompt after ' + text + ': ' + JSON.stringify(lines.slice(-16)));
+        return result;
+    }
+
+    async function pid(label) {
+        const [line] = await prompted('echo ' + label + ' $$');
+        assert.match(line, new RegExp('^' + label + ' [0-9]+$'));
+        return line.split(' ')[1];
+    }
+
+    const parent = await pid('parent');
+    assert((await prompted('ls')).length);
+    assert.deepEqual(await prompted('sh'), []);
+    assert.notEqual(await pid('child'), parent);
+    assert.deepEqual(await prompted('expr 419 + 73'), ['492']);
+    assert.deepEqual(await prompted('exit'), []);
+    assert.equal(await pid('resumed'), parent);
+    assert.deepEqual(await prompted('echo expr 27 + 5 | sh'), ['32']);
+    console.log('PASS nested sh prompts, return to parent, noninteractive piped sh');
+}
+
 // --aux-finder uses the fresh 7.0.1 (A/UX) fixture from tools/aux311/finder.py.
 // The fourth desktop icon follows executor, Host and Macintosh HD.
 async function finderSession() {
@@ -56,6 +90,8 @@ async function finderSession() {
     assert(await until(() => visible('A/UX Terminal'), 8000), 'Terminal window');
     await expect('# ');
     console.log('PASS Finder opened Terminal at the shell prompt');
+
+    await nestedShell();
 
     // Match complete QuickDraw lines so the echoed input cannot satisfy the checks.
     await command('uname -a');

@@ -56,3 +56,19 @@ links both mkdir and a move from another parent returned EMLINK.
 Same-parent rename and regular file creation succeeded. Native and
 both browser builds in server and local modes preserved the rejected
 source and payload. These checks did not create 32767 subdirectories.
+
+## Q800 reference for an open destination
+
+One same-parent and one cross-parent guest libc probe on QEMU Q800
+A/UX 3.1.1 returned ENOTEMPTY (86) for an occupied target. With the
+target empty and open, rename succeeded from inside the source directory.
+The displaced descriptor retained its original inode with zero links and
+size. Both read and getdirentries returned EOF at offset zero and the
+latter reported base zero. The cross-parent source count fell from four
+to three and the destination parent stayed at three. The same-parent
+drop from seven to six was inferred from a later listing.
+
+The guest stat inode fields matched the post-move ls values modulo
+65536. The shortened probe did not check full-width original IDs or
+relative lookup after the move. Mounted Executor on 864e60199 returned
+ENOSYS for both empty-target cases and left the target in place.
