@@ -147,12 +147,45 @@ TEST(Aux68k, Ext2DeveloperImage)
     shell("echo marker >word; dd if=word of=sparse bs=4096 seek=1536", "0+1 blocks out");
     shell("dd if=sparse bs=4096 skip=1536", "marker\n");
     EXPECT_LT(fs::file_size(changes), 1024u * 1024);
+    // Apple's ln must share data immediately. After remount the libc probe
+    // checks the names and keeps both opens through replacement and unlink.
+    shell("echo seed >original && ln original alias && echo shared >alias && cat original", "shared\n");
     // Exercise the installed libc rename stub directly. mv can fall back
     // to copying or linking and would mask a missing syscall.
     shell("echo old >dst; echo new >src; mkdir sub; mkdir sub/nest; echo keep >sub/data; "
-          "echo left >left; echo right >right; echo moved >other; echo closed >sub/closed; "
+          "echo left >left; echo right >right; echo spare >spare; echo moved >other; echo closed >sub/closed; "
           "cc ren.c -o ren && ./ren; echo rename=$?", "rename=0", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
 extern int errno;
+links(){
+    struct stat a,b;
+    int f,g;
+    char buf[7];
+    if(stat("original",&a) || stat("alias",&b) || a.st_ino!=b.st_ino ||
+       a.st_dev!=b.st_dev || a.st_nlink!=2 || b.st_nlink!=2)return 20;
+    f=open("original",0);
+    g=open("alias",2);
+    if(f<0 || g<0 || unlink("original") || fstat(f,&b) || b.st_nlink!=1)return 21;
+    if(link("alias","absolute/../peer") || fstat(f,&b) || b.st_nlink!=2)return 22;
+    if(rename("spare","alias") || stat("sub/peer",&b) || b.st_ino!=a.st_ino ||
+       b.st_nlink!=1 || fstat(g,&b) || b.st_nlink!=1 ||
+       stat("alias",&b) || b.st_ino==a.st_ino || b.st_nlink!=1)return 23;
+    if(unlink("sub/peer") || fstat(f,&b) || b.st_ino!=a.st_ino || b.st_nlink)return 24;
+    if(write(g,"closed",6)!=6 || close(g) || read(f,buf,7)!=7 || strncmp(buf,"closed",6))return 25;
+    close(f);
+    if(link("missing","unused")!=-1 || errno!=2)return 26;
+    if(link("alias","right")!=-1 || errno!=17)return 27;
+    if(link("alias","alias")!=-1 || errno!=17)return 28;
+    if(link("sub","unused")!=-1 || errno!=1)return 29;
+    if(link("alias","right/../unused")!=-1 || errno!=20)return 30;
+    if(link("loop/alias","unused")!=-1 || errno!=90)return 31;
+    if(link("alias","missing/unused")!=-1 || errno!=2)return 32;
+    if(link("alias","/.aux-open/unused")!=-1 || errno!=90)return 33;
+    if(link("alias/","unused")!=-1 || errno!=20)return 34;
+    if(link("alias","unused/")!=-1 || errno!=2)return 35;
+    return link("alias","another");
+}
 bad(a,b,e) char *a,*b; int e; {
     if(rename(a,b)!=-1 || errno!=e) {
         printf("unexpected rename %s -> %s errno %d\n",a,b,errno);
@@ -184,10 +217,13 @@ main(){
     bad("src","dst",2);
     if(rename("sub/../other","./sub/new"))return 6;
     if(rename("absolute/../data","through"))return 7;
-    return rename("through","via/../closed");
+    if(rename("through","via/../closed"))return 8;
+    return links();
 }
 )");
     shell("cat left right dst sub/closed sub/new", "left\nright\nnew\nkeep\nmoved\n");
+    shell("test ! -f original && test ! -f sub/peer && test ! -f unused && "
+          "cat alias && echo remounted >alias && cat another", "spare\nremounted\n");
     shell("echo 'int main(){return 42;}' >main.c; echo 'sum: main.c; cc main.c -o sum' >makefile; "
           "make && ./sum; echo first=$?", "first=42");
     std::this_thread::sleep_for(std::chrono::milliseconds(1100));

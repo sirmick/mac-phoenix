@@ -216,6 +216,32 @@ struct Volume final : WritableVolume
         return !e ? 0 : e == ENOSPC ? -28 : -5;
     }
 
+    int linkCount(uint32_t ino) override
+    {
+        ext4_inode_ref ref{};
+        if (ext4_fs_get_inode_ref(disk.device.fs, ino, &ref)) return -5;
+        int count = ext4_inode_get_links_cnt(ref.inode);
+        return ext4_fs_put_inode_ref(&ref) ? -5 : count;
+    }
+
+    int link(const std::string &from, const std::string &to) override
+    {
+        auto src = lookup(from);
+        if (src.kind == Ufs::error) return -5;
+        if (src.kind == Ufs::missing) return -2;
+        if (src.kind == Ufs::directory) return -1;
+        if (src.kind != Ufs::regular) return -102;
+        auto dst = lookup(to);
+        if (dst.kind == Ufs::error) return -5;
+        if (dst.kind != Ufs::missing) return -17;
+        int count = linkCount(src.number);
+        if (count < 0) return count;
+        if (count >= INT16_MAX) return -31; // A/UX LINK_MAX
+        dirty = true;
+        int err = ext4_flink(from.c_str(), to.c_str());
+        return !err ? 0 : err == ENOSPC ? -28 : -5;
+    }
+
     // An empty destination needs a counted link until the original is
     // removed. lwext4's frename skips the increment even if removal fails.
     int moveToEmpty(const std::string &from, const std::string &to)

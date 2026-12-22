@@ -253,11 +253,11 @@ bool stringAt(Machine &m, uint32_t address, std::string &out)
     return false;
 }
 
-// A rename can destroy the destination. Walk both paths before editing
-// either entry. In particular, "file/.." must fail before consuming "..".
+// Walk both paths before link or rename changes either entry.
+// In particular, "file/.." must fail before consuming "..".
 // Follow intermediate symlinks relative to their containing directory.
-int renamePath(WritableVolume &volume, Machine &m, uint32_t address,
-               const std::string &cwd, std::string &path)
+int entryPath(WritableVolume &volume, Machine &m, uint32_t address,
+              const std::string &cwd, std::string &path)
 {
     std::string pending;
     if (!stringAt(m, address, pending)) return badAddress;
@@ -281,7 +281,7 @@ int renamePath(WritableVolume &volume, Machine &m, uint32_t address,
         if (next == "/.aux-open") return -90;
         if (next.size() > 1024) return -83;
         // A trailing slash requires a directory too. Leave only a bare
-        // final component unresolved so rename never follows a leaf link.
+        // final component unresolved so neither call follows a leaf link.
         if (slash != pending.npos)
         {
             auto node = volume.lookup(next);
@@ -560,6 +560,14 @@ struct Runtime::State : FileTree
         // 2-byte alignment in sys/stat.h. xstat adds st_xerror and nine longs.
         const unsigned length = extended ? 98 : 58;
         if (!m.valid(addr, length)) return badAddress;
+        int links = 1;
+        if (volume && (fd->mode & 0170000) == 0100000)
+        {
+            // An open description can outlive every visible name. The
+            // private link keeping its inode alive must not count.
+            links = fd->file && !fd->file->held.empty() ? 0 : volume->linkCount(fd->ino);
+            if (links < 0) return links;
+        }
         auto &mem = m.mem;
         for (unsigned i = 0; i < length; i++)
             mem.write8(addr + i, 0);
@@ -570,7 +578,7 @@ struct Runtime::State : FileTree
         mem.write16(addr, 1);
         mem.write16(addr + 2, fd->ino);
         mem.write16(addr + 4, fd->mode ? fd->mode : mode);
-        mem.write16(addr + 6, 1);
+        mem.write16(addr + 6, links);
         unsigned size = fd->file ? fd->file->size : fd->data ? fd->data->size() : fd->diskSize;
         mem.write32(addr + 14, size);
         mem.write32(addr + 22, fd->ino);
@@ -917,13 +925,15 @@ struct Runtime::State : FileTree
                 return children ? false : done(-10);
             }
             case 8: return done(open(p, path, 0x301));
+            case 9: // link
             case 123: // rename
             {
                 if (!volume) return done(notImplemented);
                 std::string to;
-                if (int err = renamePath(*volume, m, a, p.cwd, path)) return done(err);
-                if (int err = renamePath(*volume, m, b, p.cwd, to)) return done(err);
+                if (int err = entryPath(*volume, m, a, p.cwd, path)) return done(err);
+                if (int err = entryPath(*volume, m, b, p.cwd, to)) return done(err);
                 if (trace) fprintf(stderr, "  path %s\n", path.c_str());
+                if (nr == 9) return done(volume->link(path, to));
                 auto it = readers.find(std::to_string(lower(to).number));
                 auto open = it == readers.end() ? nullptr : it->second.lock();
                 return done(volume->rename(path, to, open ? &open->held : nullptr));
