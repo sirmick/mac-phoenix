@@ -1110,8 +1110,14 @@ struct Runtime::State : FileTree
                 numbers.erase(path);
                 return done(0);
             case 108:
+                if (volume)
+                {
+                    auto node = lower(path);
+                    if (node.kind == Ufs::error) return done(-5);
+                    if (node.kind != Ufs::missing) return done(-17);
+                    return done(volume->create(path, true, b & ~p.mask & 07777));
+                }
                 if (isDir(path) || fs.count(path) || lower(path).kind != Ufs::missing) return done(-17);
-                if (volume) return done(volume->create(path, true, b & ~p.mask & 07777));
                 if (!parentExists(path)) return done(noEntry);
                 if (directories.size() >= maxEntries()) return done(-28);
                 directories.insert(path);

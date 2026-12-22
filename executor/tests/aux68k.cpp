@@ -818,6 +818,32 @@ int argc; char **argv;
     if(stat("/usr",&guard) || guard.st_uid || guard.st_gid)return 1;
     if(argc==1)return 0;
     op=argv[1][0];
+    if(op=='k'){
+        long saved[2];
+        int exists=argv[2][0]=='e';
+        if(argc==3){
+            if(stat(".",&a))return 20;
+            if(exists ? stat(name,&b) : (stat(name,&b)!=-1 || errno!=2))return 21;
+            saved[0]=a.st_nlink;
+            saved[1]=exists ? b.st_ino : 0;
+            f=creat("baseline",0600);
+            if(f<0 || write(f,saved,sizeof saved)!=sizeof saved || close(f))return 25;
+            stat("arm",&b);
+            r=mkdir(name,0700);
+            e=errno;
+            stat("off",&b);
+            if(r!=-1 || e!=5){
+                printf("mkdir=%d errno=%d\n",r,e);
+                return 22;
+            }
+        }else{
+            f=open("baseline",0);
+            if(f<0 || read(f,saved,sizeof saved)!=sizeof saved || close(f))return 23;
+        }
+        if(stat(".",&a) || a.st_nlink!=saved[0])return 24;
+        if(!exists)return stat(name,&b)!=-1 || errno!=2;
+        return stat(name,&b) || b.st_ino!=saved[1] || b.st_mode!=040755 || b.st_nlink!=2;
+    }
     if(op=='x'){
         stat("arm",&b);
         if(open(name,0x500,0600)!=-1 || errno!=(argc==3 ? 5 : 17))return 17;
@@ -945,6 +971,17 @@ int argc;
     EXPECT_TRUE(fault.fired);
     fault = {};
     shell("./fault x; echo exists=$?", "exists=0");
+
+    // Save the parent link count and leaf inode for the second guest mount.
+    for (std::string leaf : {"existing", "absent"})
+    {
+        if (leaf == "absent") shell("rmdir selected && echo ready", "ready");
+        fault = {1};
+        shell("./fault k " + leaf + "; echo result=$?", "result=0");
+        EXPECT_TRUE(fault.fired);
+        fault = {};
+        shell("./fault k " + leaf + " check; echo remount=$?", "remount=0");
+    }
 
     // Synthesize a nearly full parent on its own disposable overlay.
     // The normal remount/fsck fixture must retain real link counts.
