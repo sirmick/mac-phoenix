@@ -148,7 +148,7 @@ native and both browser storage modes on f58da7b88. [Mode and ownership](AUX-Ext
 passed remount checks on 0aa2ba097. [Guest utimes](AUX-Ext2-Times.md)
 passed native and all four browser replays on 960fa7a5a. Next compare
 access-time changes on reads.
-Watch for the intermittent threaded browser prompt timeout on reload.
+The [threaded local reload test](AUX-Ext2-Atime.md#threaded-local-prompt-timeout) now waits for Finder to clear the shutdown alert.
 
 The [pipe replay](AUX-Scheduling.md#pipe-backpressure) passed on Qt and
 both mounted WASM builds. The targeted suites passed 112 native, 107

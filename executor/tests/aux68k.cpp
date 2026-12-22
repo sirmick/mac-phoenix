@@ -13,6 +13,7 @@
 #include <cerrno>
 #include <string_view>
 #include "../core/aux68k/ext2.h"
+#include "overlay.h"
 #include <ext4.h>
 #include <ext4_dir.h>
 #endif
@@ -105,7 +106,15 @@ std::string ufsFixture()
 #ifdef EXECUTOR_TEST_EXT2
 static void checkExt2Fork(const char *image, const std::string &changes);
 
-#ifdef AUX_LOOKUP_FAULT
+#ifdef AUX_EXT2_FAULTS
+static ext4_blockdev *registeredDevice;
+extern "C" int __real_ext4_device_register(ext4_blockdev *, const char *);
+extern "C" int __wrap_ext4_device_register(ext4_blockdev *device, const char *name)
+{
+    registeredDevice = device;
+    return __real_ext4_device_register(device, name);
+}
+
 static struct
 {
     int nth = 0;
@@ -195,6 +204,48 @@ TEST(Aux68k, Ext2DeveloperImage)
         ASSERT_EQ("", r.sync());
         EXPECT_EQ(saved, fs::file_size(changes));
     };
+#ifdef AUX_EXT2_FAULTS
+    // Force the real write-through flush through a read-only native overlay.
+    // Take both snapshots before unmount, which itself tries dirty buffers.
+    {
+        auto save = (dir / "fault.overlay").string();
+        registeredDevice = nullptr;
+        auto volume = aux68k::mountExt2(image, save);
+        ASSERT_TRUE(volume);
+        auto ino = volume->lookup("/bin/sh").number;
+        ASSERT_NE(0u, ino);
+        ASSERT_TRUE(volume->accessed(ino, 111));
+        ASSERT_TRUE(volume->sync());
+        auto readonly = executor_host::Overlay::open(image, save, false);
+        ASSERT_TRUE(readonly);
+        ASSERT_TRUE(registeredDevice);
+        auto &io = *registeredDevice->bdif;
+        auto writes = io.bwrite_ctr;
+        auto original = io.p_user;
+        io.p_user = readonly.get();
+        EXPECT_TRUE(volume->accessed(ino, 333));
+        EXPECT_EQ(writes + 1, io.bwrite_ctr);
+        EXPECT_FALSE(volume->sync());
+        EXPECT_FALSE(volume->sync());
+        io.p_user = original;
+        EXPECT_EQ(writes + 3, io.bwrite_ctr);
+        ASSERT_TRUE(fs::copy_file(save, dir / "failed"));
+        ASSERT_TRUE(volume->sync());
+        auto saved = fs::file_size(save);
+        ASSERT_TRUE(volume->sync());
+        EXPECT_EQ(saved, fs::file_size(save));
+        ASSERT_TRUE(fs::copy_file(save, dir / "retried"));
+        volume.reset();
+        for (auto [name, expected] : {std::pair{"failed", 111u}, std::pair{"retried", 333u}})
+        {
+            auto snapshot = aux68k::mountExt2(image, (dir / name).string());
+            ASSERT_TRUE(snapshot);
+            aux68k::WritableVolume::Metadata m;
+            ASSERT_TRUE(snapshot->metadata(ino, m));
+            EXPECT_EQ(expected, m.atime) << name;
+        }
+    }
+#endif
     // Use fixed seconds to test write suppression without racing the clock.
     {
         auto volume = aux68k::mountExt2(image, changes);
@@ -627,7 +678,7 @@ main(){
     shell("make && ./sum; echo edited=$?", "edited=43");
     shell("make", "up to date");
     shell("./sum; echo again=$?", "again=43");
-#ifdef AUX_LOOKUP_FAULT
+#ifdef AUX_EXT2_FAULTS
     // One EIO at each lookup of the selected name during a single syscall.
     // The two missing marker paths delimit it without depending on how many
     // lookups open, the shell or the dynamic loader happen to perform.

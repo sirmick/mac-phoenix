@@ -184,8 +184,9 @@ else()
         target_compile_definitions(executor_aux_tests PRIVATE EXECUTOR_TEST_EXT2=1)
         target_link_libraries(executor_aux_tests ext2)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            target_compile_definitions(executor_aux_tests PRIVATE AUX_LOOKUP_FAULT=1)
-            target_link_options(executor_aux_tests PRIVATE "LINKER:--wrap=ext4_raw_inode_fill"
+            target_compile_definitions(executor_aux_tests PRIVATE AUX_EXT2_FAULTS=1)
+            target_link_options(executor_aux_tests PRIVATE "LINKER:--wrap=ext4_device_register"
+                "LINKER:--wrap=ext4_raw_inode_fill"
                 "LINKER:--wrap=ext4_dir_iterator_init" "LINKER:--wrap=ext4_dir_iterator_next")
         endif()
     endif()

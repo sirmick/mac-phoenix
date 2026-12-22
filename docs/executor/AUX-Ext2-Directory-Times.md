@@ -69,3 +69,16 @@ With 80 entries in a 2048-byte listing, it returned 513 and split the
 finished at 1025. Concatenating the results through EOF reproduced the
 full listing byte for byte. The empty-directory Q800 observation alone
 does not establish which behavior is correct for a multi-block listing.
+
+## Q800 multi-block comparison
+
+Two fresh 80-entry directories on A/UX 3.1.1 gave identical results.
+The 2048-byte listing had a 20-byte record beginning at offset 512.
+Requests of 513, 513 and 4096 bytes returned 512, 512 and 1024 bytes,
+with starting offsets 0, 512 and 1024. The next call returned zero at
+2048. Using 512 for the second request gave the same result. Both
+sequences reproduced the full listing and matched four aligned reads.
+
+Executor on 8a61908f7 split that record. Fix mounted getdirentries
+separately from ordinary read. These measurements began at offset zero
+and do not establish behavior after an unaligned seek.

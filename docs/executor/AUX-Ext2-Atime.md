@@ -69,7 +69,7 @@ block and one inode and returned to their original values on deletion.
 All seven merged snapshots passed e2fsck. The access-only increment
 was 4,120 bytes and a repeat in the same second added zero.
 
-## Open write failure
+## Write failure reproduced before the [checkpoint fix](AUX-Ext2-Write-Status.md)
 
 In a disposable native probe, an injected device write error on block 11
 made ext4_block_flush_buf return EIO. The immediate write-through path in
@@ -87,3 +87,13 @@ System 7's improper-shutdown alert. Both workers still answered queries.
 After the original 20-second deadline, pressing Return brought up the
 CommandShell prompt within half a second without relaunching the app.
 The timestamp assertions had already passed.
+
+The corrected local reload check on 3dbbb91f5 waits for a visible
+Desktop with no visible dialog. It sends Return once only for the sole
+visible dialog titled "Please Don't Get this Often". Independent QA
+passed 17 scripted cases including an initially empty window list.
+In the live threaded Chromium replay the alert was already present
+at the first sample. One Return revealed Desktop. The check took
+588 ms and the prompt appeared 166 ms after launch. The replay
+completed through remount and rebuild with the original 20-second
+prompt timeout. No product behavior changed.

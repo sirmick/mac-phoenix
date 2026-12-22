@@ -1,21 +1,32 @@
-# At b2d8fe0 ext4_path_check stops one byte before the slash or NUL
-# following a full-length name. Patch only the build copy until upstream
-# accepts that delimiter. Recheck this loop when updating lwext4.
-set(ext4_source "${LWEXT4}/src/ext4.c")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ext4_source}")
-file(READ "${ext4_source}" ext4_code)
-set(loop "for (i = 0; i < EXT4_DIRECTORY_FILENAME_LEN; ++i)")
-string(FIND "${ext4_code}" "${loop}" first)
-string(FIND "${ext4_code}" "${loop}" last REVERSE)
-if(first EQUAL -1 OR NOT first EQUAL last)
-    message(FATAL_ERROR "Expected one lwext4 b2d8fe0 filename loop in ${ext4_source}. Review ext4_path_check.")
-endif()
-string(REPLACE "${loop}" "for (i = 0; i <= EXT4_DIRECTORY_FILENAME_LEN; ++i)" ext4_code "${ext4_code}")
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ext4.c" CONTENT "${ext4_code}")
+# Patch only the build copies. Fail on drift from the pinned lwext4 b2d8fe0.
+function(ext2_patch unit match replacement)
+    set(source "${LWEXT4}/src/${unit}.c")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
+    file(READ "${source}" code)
+    string(FIND "${code}" "${match}" first)
+    string(FIND "${code}" "${match}" last REVERSE)
+    if(first EQUAL -1 OR NOT first EQUAL last)
+        message(FATAL_ERROR "Expected one lwext4 b2d8fe0 match in ${source}. Review ${match}")
+    endif()
+    string(REPLACE "${match}" "${replacement}" code "${code}")
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${unit}.c" CONTENT "${code}")
+endfunction()
+
+# ext4_path_check must inspect the delimiter after a full-length name.
+ext2_patch(ext4 "for (i = 0; i < EXT4_DIRECTORY_FILENAME_LEN; ++i)"
+                "for (i = 0; i <= EXT4_DIRECTORY_FILENAME_LEN; ++i)")
+
+# ext4_bcache_free leaves failed write-through buffers dirty but unlisted.
+# Queue them like delayed writes so ext4_cache_flush retries and reports EIO.
+ext2_patch(ext4_bcache "ext4_block_flush_buf(bc->bdev, buf);
+				ext4_bcache_clear_flag(buf, BC_FLUSH);"
+                       "if (ext4_block_flush_buf(bc->bdev, buf))
+					ext4_bcache_insert_dirty_node(bc, buf);
+				ext4_bcache_clear_flag(buf, BC_FLUSH);")
 
 # Explicit allowlist. In particular do not link ext4_extent.c or ext4_xattr.c.
-add_library(ext2 STATIC "${CMAKE_CURRENT_BINARY_DIR}/ext4.c")
-foreach(unit ext4_balloc ext4_bcache ext4_bitmap ext4_block_group
+add_library(ext2 STATIC "${CMAKE_CURRENT_BINARY_DIR}/ext4.c" "${CMAKE_CURRENT_BINARY_DIR}/ext4_bcache.c")
+foreach(unit ext4_balloc ext4_bitmap ext4_block_group
         ext4_blockdev ext4_crc32 ext4_debug ext4_dir ext4_dir_idx ext4_fs
         ext4_hash ext4_ialloc ext4_inode ext4_super ext4_trans)
     target_sources(ext2 PRIVATE "${LWEXT4}/src/${unit}.c")
