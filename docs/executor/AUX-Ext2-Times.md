@@ -81,10 +81,9 @@ Neither stamp.c nor stamp existed before explicit sync. Both existed
 after splitting the commands and survived reload. This affects automation
 requests. Keyboard input uses a separate path.
 
-## Next observed gap
+## Follow-up
 
 On Q800, reading one byte after setting atime to 111 advanced it to
-the current second and left mtime at 222. Executor reads still leave
-atime alone. Measure which reads dirty the reference inode before
-adding writes to a read path. Access enforcement and general ctime
+the current second and left mtime at 222. Executor now updates atime on
+[regular reads](AUX-Ext2-Atime.md) and [directory reads](AUX-Ext2-Directory-Times.md). Access enforcement and general ctime
 maintenance remain outside this change.

@@ -38,10 +38,9 @@ Native Release passed all 37 executor_aux_tests. The disposable merged
 overlay passed all five e2fsck -fn checks and the base SHA-256 was
 unchanged. Browser builds were not tested.
 
-The next measured gap is rename onto an existing empty directory.
-The guest probe gets ENOSYS (102) and can still remove the untouched
-destination. Measure Q800 behaviour with the destination open before
-adding replacement support. Final symlink moves remain unsupported.
+[Replacing an empty directory](AUX-Ext2-Directory-Replacement.md)
+was implemented after the reference comparison below. Final symlink
+moves remain unsupported.
 
 ## Independent checks on 864e60199
 
