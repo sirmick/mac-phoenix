@@ -29,16 +29,20 @@ try {
         if (reload) await page.reload();
         await firstFrame(page, 60000);
         assert(await until(async () => (await request(page, 'app')) === 'Finder', 30000));
-        // Reloading a direct boot can leave System 7's improper shutdown
-        // alert in front of Finder, preventing the next app from opening.
+        // Finder can be foreground before System 7 shows its shutdown alert.
         if (reload && local) {
-            const alert = async () => (await request(page, 'windows'))
-                .some(w => w.visible && w.title === "Please Don't Get this Often");
-            if (await alert()) {
-                await page.locator('#screen').focus();
-                await page.keyboard.press('Enter');
-                assert(await until(async () => !await alert(), 5000));
-            }
+            let pressed = false;
+            assert(await until(async () => {
+                const visible = (await request(page, 'windows')).filter(w => w.visible);
+                const dialogs = visible.filter(w => w.kind === 2);
+                if (!dialogs.length) return visible.some(w => w.title === 'Desktop');
+                if (!pressed && dialogs.length === 1 && dialogs[0].title === "Please Don't Get this Often") {
+                    await page.locator('#screen').focus();
+                    await page.keyboard.press('Enter');
+                    pressed = true;
+                }
+                return false;
+            }, 5000), 'Finder Desktop still missing or blocked after local reload');
         }
         await page.evaluate(() => {
             const el = document.createElement('input');
