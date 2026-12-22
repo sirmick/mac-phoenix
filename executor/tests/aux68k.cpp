@@ -295,6 +295,53 @@ int argc;
     std::this_thread::sleep_for(std::chrono::milliseconds(1100));
     shell("./times check; echo read=$?", "read=0");
     shell("./times check saved && cat aliasclock", "test");
+    shell("cc probe.c -o dirtimes && ./dirtimes; echo dir=$?", "dir=0", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+long t[]={111,0,222,0},base;
+char buf[4096];
+#define bad 0x30000000
+#define fails(call,e) ((call)==-1 && errno==(e))
+main(argc)
+int argc;
+{
+    struct stat a,b;
+    int d,i;
+    long now;
+    if(argc>1){
+        if(stat("clockdir",&b) || b.st_atime<b.st_ctime ||
+           b.st_atime>time(0) || b.st_mtime!=222)return 1;
+        d=open("clockdir",0);
+        if(d<0 || rmdir("clockdir") || mkdir("clockdir",0700) ||
+           utimes("clockdir",t) || stat("clockdir",&a) || a.st_ino!=b.st_ino)return 2;
+        if(read(d,buf,512)<0 || stat("clockdir",&a) || a.st_atime!=111)return 3;
+        return 0;
+    }
+    d=open("clockdir",0);
+    if(d<0 || read(d,buf,0) || !fails(getdirentries(d,buf,0,&base),22) ||
+       !fails(getdirentries(d,buf,511,&base),22) || fstat(d,&a) ||
+       a.st_atime!=111 || a.st_mtime!=222)return 4;
+    for(i=0;i<7;i++){
+        if(utimes("clockdir",t) || fstat(d,&a))return 5;
+        now=time(0);
+        switch(i){
+        case 0: if(!fails(read(d,bad,4096),14))return 6; break;
+        case 1: if(read(d,buf,4096)!=512)return 7; break;
+        case 2: if(read(d,buf,4096) || lseek(d,0,0))return 8; break;
+        case 3: if(!fails(getdirentries(d,bad,4096,&base),14))return 9; break;
+        case 4: if(!fails(getdirentries(d,buf,4096,bad),14) ||
+                   lseek(d,0,1)!=512 || lseek(d,0,0))return 10; break;
+        case 5: if(getdirentries(d,buf,512,&base)!=512 || base)return 11; break;
+        case 6: if(getdirentries(d,buf,4096,&base) || base!=512)return 12; break;
+        }
+        if(fstat(d,&b) || b.st_atime<now || b.st_atime>time(0) ||
+           b.st_mtime!=222 || b.st_ctime!=a.st_ctime)return 20+i;
+    }
+    return 0;
+}
+)");
+    shell("./dirtimes saved; echo saved=$?", "saved=0");
     // Separate the metadata-only edit from creation and the two libc layouts.
     shell("echo test >meta && ln meta peer && ls -ln meta", "-rw-r--r--   2");
     shell("chmod 640 peer && chown 123 peer && chgrp 45 peer && ls -ln meta", "-rw-r-----   2 123");

@@ -851,18 +851,27 @@ struct Runtime::State : FileTree
             case 110: // getdirentries
                 if (!fd) return done(badFd);
                 if (fd->kind != directory) return done(-20);
-                if (!m.valid(m.arg(3), 4)) return done(badAddress);
-                mem.write32(m.arg(3), fd->offset);
+                if (volume)
+                {
+                    // A/UX rejects less than one directory block before access.
+                    if (c < 512) return done(invalid);
+                }
+                else
+                {
+                    if (!m.valid(m.arg(3), 4)) return done(badAddress);
+                    mem.write32(m.arg(3), fd->offset);
+                }
                 [[fallthrough]];
             case 3:
             { // read
                 if (!fd || (fd->flags & 3) == 1) return done(badFd);
                 if (fd->kind == userInterface || fd->kind == console) return done(badFd);
                 if (!c || fd->kind == nullDevice) return done(0);
+                // Count EOF and EFAULT, but skip detached directory snapshots.
+                if (volume && (fd->file || (fd->kind == directory && fd->ino)) &&
+                    !volume->accessed(fd->ino, std::time(nullptr))) return done(-5);
                 if (fd->file)
                 {
-                    // A/UX counts nonempty read requests even at EOF or on EFAULT.
-                    if (volume && !volume->accessed(fd->ino, std::time(nullptr))) return done(-5);
                     if (fd->offset >= fd->file->size) return done(0);
                     auto length = std::min(c, fd->file->size - uint32_t(fd->offset));
                     if (!m.valid(b, length)) return done(badAddress);
@@ -901,12 +910,20 @@ struct Runtime::State : FileTree
                     if (newline != std::string::npos) n = std::min(n, newline + 1);
                 }
                 if (!m.valid(b, n)) return done(badAddress);
+                bool copyBase = volume && nr == 110;
+                auto baseAddress = copyBase ? m.arg(3) : 0;
                 for (size_t i = 0; i < n; ++i)
                     mem.write8(b + i, bytes[fd->offset + i]);
                 if (stream)
                     bytes.erase(0, n);
                 else
                     fd->offset += n;
+                if (copyBase)
+                {
+                    // A bad base pointer fails after the entries have been consumed.
+                    if (!m.valid(baseAddress, 4)) return done(badAddress);
+                    mem.write32(baseAddress, fd->offset - n);
+                }
                 return done(n);
             }
             case 107: // writev
