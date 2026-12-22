@@ -216,6 +216,20 @@ struct Volume final : WritableVolume
         return !e ? 0 : e == ENOSPC ? -28 : -5;
     }
 
+    int symlink(const std::string &target, const std::string &path) override
+    {
+        // lwext4 uses O_CREAT without O_EXCL and can rewrite an existing link.
+        auto dst = lookup(path);
+        if (dst.kind == Ufs::error) return -5;
+        if (dst.kind != Ufs::missing) return -17;
+        dirty = true;
+        int err = ext4_fsymlink(target.c_str(), path.c_str());
+        // A block-backed target can run out of space after inode creation.
+        if (err && lookup(path).kind == Ufs::link && ext4_fremove(path.c_str()))
+            std::fprintf(stderr, "A/UX: failed to remove incomplete ext2 symlink\n");
+        return !err ? 0 : err == ENOSPC ? -28 : -5;
+    }
+
     int linkCount(uint32_t ino) override
     {
         ext4_inode_ref ref{};

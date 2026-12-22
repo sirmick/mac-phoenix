@@ -99,6 +99,8 @@ std::string ufsFixture()
 }
 
 #ifdef EXECUTOR_TEST_EXT2
+static void checkExt2Fork(const char *image, const std::string &changes);
+
 // A fresh native runtime per command, sharing only persisted block changes.
 TEST(Aux68k, Ext2DeveloperImage)
 {
@@ -113,11 +115,7 @@ TEST(Aux68k, Ext2DeveloperImage)
         ASSERT_EQ("", r.mount(image, changes));
         if (probe)
         {
-            ASSERT_TRUE(r.put("/tmp/ren.c", probe));
-            // Fixture only. A/UX symlink(2) is still unsupported.
-            ASSERT_EQ(0, ext4_fsymlink("sub/nest", "/tmp/via"));
-            ASSERT_EQ(0, ext4_fsymlink("/tmp/via", "/tmp/absolute"));
-            ASSERT_EQ(0, ext4_fsymlink("loop", "/tmp/loop"));
+            ASSERT_TRUE(r.put("/tmp/probe.c", probe));
         }
         ASSERT_EQ("", r.start({"/bin/sh", "-c", "cd /tmp || exit 1; " + cmd}));
         r.input("", true);
@@ -150,11 +148,71 @@ TEST(Aux68k, Ext2DeveloperImage)
     // Apple's ln must share data immediately. After remount the libc probe
     // checks the names and keeps both opens through replacement and unlink.
     shell("echo seed >original && ln original alias && echo shared >alias && cat original", "shared\n");
+    shell("mkdir sub && mkdir sub/nest && echo keep >sub/data && "
+          "ln -s sub/nest via && ln -s /tmp/via absolute && ln -s loop loop && echo made", "made");
+    checkExt2Fork(image, changes);
+    shell("cc probe.c -o sym && ./sym; echo sym=$?", "sym=0", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+#define fails(call,e) ((call)==-1 && errno==(e))
+main(){
+    struct stat a,b;
+    char buf[1026],name[1026];
+    int i;
+    if(stat("absolute/../data",&a) || stat("sub/data",&b) || a.st_ino!=b.st_ino)return 1;
+    if(lstat("via",&a) || (a.st_mode&0170000)!=0120000 || a.st_size!=8 ||
+       stat("via",&b) || (b.st_mode&0170000)!=0040000 || a.st_ino==b.st_ino)return 2;
+    if(symlink("./nest//../data","absolute/../sym") ||
+       stat("sub/sym",&a) || stat("sub/data",&b) || a.st_ino!=b.st_ino)return 3;
+    if(!fails(symlink("overwrite","sub/sym"),17) || !fails(symlink("overwrite","sub/data"),17))return 4;
+    for(i=0;i<sizeof buf;i++)buf[i]='!';
+    if(readlink("via",buf,0)!=0 || buf[0]!='!')return 5;
+    if(readlink("via/../sym",buf,3)!=3 || strncmp(buf,"./n",3) || buf[3]!='!')return 6;
+    if(readlink("sub/sym",buf,sizeof buf)!=15 || strncmp(buf,"./nest//../data",15) || buf[15]!='!')return 7;
+    if(symlink("missing","dangling") || !fails(stat("dangling",&a),2) ||
+       readlink("dangling",buf,7)!=7 || strncmp(buf,"missing",7))return 8;
+    if(!fails(open("dangling",0x501,0600),17) || !fails(lstat("missing",&a),2))return 9;
+    if(rmdir("via/")==0 || rmdir("via/.")==0 || stat("sub/nest",&a))return 10;
+    if(!fails(stat("loop",&a),90) || !fails(readlink("loop/x",buf,2),90) ||
+       !fails(symlink("no","loop/../bad"),90) || readlink("loop",buf,4)!=4)return 11;
+    if(!fails(readlink("sub/data",buf,1),22) || !fails(readlink("missing",buf,1),2) ||
+       !fails(readlink("via",buf,-1),22) || !fails(readlink("via",(char *)0,1),14))return 12;
+    if(!fails(symlink("","bad"),2) || !fails(symlink("x",""),2) ||
+       !fails(symlink("x","missing/../bad"),2) || !fails(symlink("x","sub/data/../bad"),20) ||
+       !fails(symlink("x","bad/"),2) || !fails(unlink("sub/sym/"),20))return 13;
+    if(symlink("/.aux-open","private") || !fails(symlink("x","private/bad"),90) ||
+       !fails(stat("private",&a),90) || !fails(readlink("private/../bad",buf,8),90))return 14;
+    for(i=0;i<1025;i++)name[i]='a';
+    name[i]=0;
+    if(!fails(symlink(name,"bad"),83))return 15;
+    name[255]=0;
+    if(!fails(symlink("x",name),83) || !fails(readlink(name,buf,1),83) ||
+       symlink(name,"long") || !fails(stat("long",&a),83) ||
+       readlink("long",buf,sizeof buf)!=255 || strncmp(name,buf,255) || buf[255]!='!')return 16;
+    name[254]=0;
+    if(symlink("via",name) || readlink(name,buf,4)!=3 || unlink(name))return 17;
+    name[60]=0;
+    if(symlink(name,"block") || readlink("block",buf,61)!=60 || strncmp(name,buf,60) ||
+       unlink("block"))return 18;
+    if(!fails(symlink((char *)0,"bad"),14) || !fails(readlink((char *)0,buf,2),14) ||
+       !fails(lstat("bad",&a),2))return 19;
+    if(unlink("dangling") || !fails(lstat("dangling",&a),2) || unlink("private"))return 20;
+    if(!fails(link("sub/data","sub/sym"),17) || !fails(link("sub/sym","bad"),102) ||
+       !fails(rename("sub/data","sub/sym"),102) || !fails(rename("sub/sym","bad"),102))return 21;
+    if(mkdir("d",0700) || chdir("d") || rmdir("/tmp/d"))return 22;
+    if(!fails(symlink("target","s"),2) || !fails(lstat("/tmp/d",&a),2))return 23;
+    if(!fails(creat("file",0600),2) || !fails(mkdir("child",0700),2) ||
+       !fails(link("/tmp/sub/data","alias"),2) || !fails(rename("/tmp/sub/data","moved"),2))return 24;
+    return 0;
+}
+)");
+    shell("cat sub/sym && rm sub/sym && cat sub/data", "keep\nkeep\n");
     // Exercise the installed libc rename stub directly. mv can fall back
     // to copying or linking and would mask a missing syscall.
-    shell("echo old >dst; echo new >src; mkdir sub; mkdir sub/nest; echo keep >sub/data; "
+    shell("echo old >dst; echo new >src; "
           "echo left >left; echo right >right; echo spare >spare; echo moved >other; echo closed >sub/closed; "
-          "cc ren.c -o ren && ./ren; echo rename=$?", "rename=0", R"(
+          "cc probe.c -o ren && ./ren; echo rename=$?", "rename=0", R"(
 #include <sys/types.h>
 #include <sys/stat.h>
 extern int errno;
@@ -162,6 +220,9 @@ links(){
     struct stat a,b;
     int f,g;
     char buf[7];
+    if(!lstat("/tmp/d",&a) || errno!=2)return 37;
+    if(!lstat("sub/sym",&a) || errno!=2 || !lstat("dangling",&a) || errno!=2 ||
+       readlink("long",buf,7)!=7 || strncmp(buf,"aaaaaaa",7))return 36;
     if(stat("original",&a) || stat("alias",&b) || a.st_ino!=b.st_ino ||
        a.st_dev!=b.st_dev || a.st_nlink!=2 || b.st_nlink!=2)return 20;
     f=open("original",0);
@@ -946,26 +1007,41 @@ TEST(Aux68k, ForkSharesOpenFilePosition)
 
 // High text leaves address zero available for tLOW. Use the same TRAP #0
 // stack layout as libmac1_s, including the slot for a return address.
-static std::string hybrid(std::initializer_list<unsigned> body)
+static std::string hybrid(std::initializer_list<unsigned> body, const std::string &coff = {})
 {
     auto image = program({
         0x42a7, 0x4878, 2, 0x4879, 0x1000, 0x0100, 0x42a7, 0x7005, 0x4e40, // open uinter0
         0x4878, 0x2000, 0x2f3c, 0x8004, 0x5132, 0x4878, 3, 0x42a7, 0x7036, 0x4e40, // UI_SYNC
         0x4878, 0x180, 0x42a7, 0x2f3c, 0x744c, 0x4f57, 0x4878, 3, 0x42a7, 0x7034, 0x4e40, // shmget
         0x4878, 0x2000, 0x4878, 1, 0x2f00, 0x42a7, 0x42a7, 0x7034, 0x4e40, // shmat
+    });
+    for (int off : {36, 40, 56, 60}) put(image, off, 0x10000000);
+    auto append = [&](std::initializer_list<unsigned> words) {
+        for (unsigned w : words)
+        {
+            image.push_back(w >> 8);
+            image.push_back(w);
+        }
+    };
+    if (!coff.empty())
+        append({0x4879, 0x1000, 0x0117, 0x2f3c, 0xc00a, 0x513f, 0x4878, 3, 0x42a7, 0x7036, 0x4e40}); // UI_SETCOFFNAME
+    append({
         0x4878, 0x2000, 0x2f3c, 0x800a, 0x5125, 0x4878, 3, 0x42a7, 0x7036, 0x4e40, // UI_ATTACHLAYER
         0x4878, 1, 0x2f3c, 0x2000, 0x5101, 0x4878, 3, 0x42a7, 0x7036, 0x4e40, // UI_SET
         0x2a78, 0x0904, 0x7034, 0xa11e, // movea.l CurrentA5,a5; NewPtr(52)
     });
-    for (int off : {36, 40, 56, 60}) put(image, off, 0x10000000);
-    for (unsigned w : body)
-    {
-        image.push_back(w >> 8);
-        image.push_back(w);
-    }
+    append(body);
     image.resize(88 + 256);
     image.append("/dev/uinter0\0", 14);
     image.append("\x08/mac/bin", 9);
+    if (!coff.empty())
+    {
+        image.append(10, 0);
+        put(image, 88 + 0x117, 1); // pid, path pointer and length
+        put(image, 88 + 0x11b, 0x10000121);
+        put(image, 88 + 0x11f, coff.size(), 2);
+        image.append(coff.c_str(), coff.size() + 1);
+    }
     put(image, 64, image.size() - 88);
     put(image, 24, image.size() - 88);
     return image;
@@ -1225,6 +1301,40 @@ static std::string resourceFile()
     data.replace(map + 50, 3, "\002hi");
     return data;
 }
+
+#ifdef EXECUTOR_TEST_EXT2
+// The exit status identifies the executable. Get1Resource reads its % companion.
+static void checkExt2Fork(const char *image, const std::string &changes)
+{
+    Runtime r([](uint32_t size) {
+        return std::shared_ptr<uint8_t>(new uint8_t[size](), std::default_delete<uint8_t[]>());
+    }, nullptr, [](uint16_t, uint8_t (&)[Runtime::qdSize]) { return true; });
+    ASSERT_EQ("", r.mount(image, changes));
+    const std::string path = "/tmp/via/../app";
+    for (bool sub : {false, true})
+    {
+        std::string dir = sub ? "/tmp/sub/" : "/tmp/";
+        auto file = resourceFile();
+        put(file, 0, 0x51607); // AppleDouble
+        file.replace(58, 4, sub ? "good" : "root");
+        ASSERT_TRUE(r.put(dir + "%app", file));
+        ASSERT_TRUE(r.put(dir + "app", hybrid({
+            0x42a7, 0x3f3c, 47, 0x42a7, 0xabf9, 0x588f, // attach timer
+            0x42a7, 0x3f3c, 46, 0x42a7, 0xabf9, 0x588f, // begin application
+            0x486d, 0xfffc, 0xa86e, 0xa912, // InitGraf, InitWindows
+            0x42a7, 0x2f3c, 0x5445, 0x5354, 0x3f3c, 7, 0xa81f, // Get1Resource('TEST', 7)
+            0x245f, 0x4878, 4, 0x2f12, 0x4878, 1, 0x42a7, 0x7004, 0x4e40, // write(1,*h,4)
+            0x307c, sub ? 42u : 43u, 0x7001, 0x4e4f
+        }, path)));
+    }
+    ASSERT_EQ("", r.start({path}));
+    r.run(64);
+    r.run(64);
+    EXPECT_EQ(42, r.status()) << r.error();
+    EXPECT_EQ("good", r.output());
+    ASSERT_EQ("", r.sync());
+}
+#endif
 
 TEST(Aux68k, HybridExitToShell)
 {

@@ -25,7 +25,7 @@ UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
 * [Output and Error](AUX-Hybrid.md#h4--output-and-error) now use
   CDEF 257 and the original shell. The local coverage report at
   `build/h4/aux-coverage.html` shows 170/172 routed, 169 reached in Qt,
-  159 Pascal and 20 register adapters, with 306/1,315 candidate routes.
+  159 Pascal and 20 register adapters, with 308/1,315 candidate routes.
   [Manual work remaining](AUX-Coverage.md#where-manual-work-remains).
 * [Files to search](AUX-Hybrid.md#h3--files-to-search) uses the private
   UNIX tree. Qt runs grep on a selected file. Chromium also covers
@@ -138,7 +138,10 @@ and invalid-path checks across remount. QA passed 97 native regressions,
 the ext2 guest test, Qt CommandShell and all four mounted browser replays.
 The Q800 reference comparison remains open. [Guest hard links](AUX-Ext2-Links.md)
 passed native and all four browser configurations on 74fe3debd.
-Next test ln -s and readlink, then the 255-byte filename boundary.
+[Guest symlink and readlink](AUX-Ext2-Symlinks.md) passed independent
+QA on 852e064a1 in native and both Chromium builds, with server and
+local storage. Native also checked the removed working directory and
+COFF resource companion. The 255-byte filename boundary remains open.
 
 The [pipe replay](AUX-Scheduling.md#pipe-backpressure) passed on Qt and
 both mounted WASM builds. The targeted suites passed 112 native, 107
@@ -249,7 +252,7 @@ and disk data out of the web root and Git.
   both Chromium hybrid suites passed on the final runs.
 
 See [kernel gaps and acceptance tests](AUX-Roadmap.md#kernel-work-remaining)
-and [all 97 missing syscall slots](AUX-Roadmap.md#missing-syscall-slots).
+and [all 95 missing syscall slots](AUX-Roadmap.md#missing-syscall-slots).
 The two missing calls in the Commando sample are getdomainname and
 _gettimeofday.
 

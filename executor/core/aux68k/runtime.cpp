@@ -253,14 +253,11 @@ bool stringAt(Machine &m, uint32_t address, std::string &out)
     return false;
 }
 
-// Walk both paths before link or rename changes either entry.
-// In particular, "file/.." must fail before consuming "..".
-// Follow intermediate symlinks relative to their containing directory.
-int entryPath(WritableVolume &volume, Machine &m, uint32_t address,
-              const std::string &cwd, std::string &path)
+// Resolve each directory before consuming "..". Entry operations leave
+// a bare final component alone so dangling links can be read or removed.
+int volumePath(WritableVolume &volume, std::string pending, const std::string &cwd,
+               std::string &path, bool follow)
 {
-    std::string pending;
-    if (!stringAt(m, address, pending)) return badAddress;
     if (pending.empty()) return noEntry;
     if (!validPath(pending)) return -83;
     path = pending.front() == '/' ? "/" : cwd;
@@ -277,15 +274,15 @@ int entryPath(WritableVolume &volume, Machine &m, uint32_t address,
             path.resize(std::max<size_t>(1, path.rfind('/')));
             continue;
         }
+        // lwext4's ext4_path_check must see the delimiter within 255 bytes.
+        if (part.size() >= 255) return -83;
         auto next = path == "/" ? "/" + part : path + "/" + part;
         if (next == "/.aux-open") return -90;
         if (next.size() > 1024) return -83;
-        // A trailing slash requires a directory too. Leave only a bare
-        // final component unresolved so neither call follows a leaf link.
-        if (slash != pending.npos)
+        if (follow || slash != pending.npos)
         {
             auto node = volume.lookup(next);
-            if (node.kind == Ufs::missing) return noEntry;
+            if (node.kind == Ufs::missing && slash != pending.npos) return noEntry;
             if (node.kind == Ufs::error) return -5;
             if (node.kind == Ufs::link)
             {
@@ -295,12 +292,12 @@ int entryPath(WritableVolume &volume, Machine &m, uint32_t address,
                 if (!volume.readlink(next, target)) return -5;
                 if (target.empty()) return noEntry;
                 if (target.front() == '/') path = "/";
-                pending = target + pending.substr(slash);
+                pending = slash == pending.npos ? target : target + pending.substr(slash);
                 if (!validPath(pending)) return -83;
                 start = 0;
                 continue;
             }
-            if (node.kind != Ufs::directory) return -20;
+            if (slash != pending.npos && node.kind != Ufs::directory) return -20;
         }
         path = std::move(next);
     }
@@ -327,10 +324,15 @@ std::string FileTree::resolve(std::string path, bool follow) const
 {
     if (!base && !volume) return path;
     if (!validPath(path) || path.front() != '/') return {};
+    if (volume)
+    {
+        std::string result;
+        if (volumePath(*volume, std::move(path), "/", result, follow)) return {};
+        return result;
+    }
     path = normalize("/", path);
     for (unsigned hops = 0; hops <= 16; ++hops)
     {
-        if (volume && (path == "/.aux-open" || path.starts_with("/.aux-open/"))) return {};
         size_t end = 0;
         for (;;)
         {
@@ -342,8 +344,7 @@ std::string FileTree::resolve(std::string path, bool follow) const
             {
                 if (node.size > 1024) return {};
                 std::string target(node.size, 0);
-                bool read = volume ? volume->readlink(part, target) : base->read(node, 0, target.data(), target.size());
-                if (!read || !validPath(target)) return {};
+                if (!base->read(node, 0, target.data(), target.size()) || !validPath(target)) return {};
                 path = normalize(part.substr(0, part.rfind('/')), target) +
                        (end == std::string::npos ? "" : path.substr(end));
                 path = normalize("/", path);
@@ -736,6 +737,11 @@ struct Runtime::State : FileTree
             m.result(value, other);
             return true;
         };
+        auto entryPath = [&](uint32_t address, std::string &path) {
+            std::string raw;
+            if (!stringAt(m, address, raw)) return badAddress;
+            return volumePath(*volume, std::move(raw), p.cwd, path, false);
+        };
         std::string path;
         switch (nr)
         {
@@ -753,13 +759,36 @@ struct Runtime::State : FileTree
             case 125:
             case 163:
             case 166:
-                if (!stringAt(m, a, path)) return done(badAddress);
-                if (path.empty()) return done(noEntry);
-                path = normalize(p.cwd, path);
-                if (!validPath(path)) return done(-83);
-                path = resolve(path, nr != 10 && nr != 108 && nr != 109 && nr != 111 && nr != 166);
-                if (path.empty()) return done(-90);
+            {
+                std::string raw;
+                if (!stringAt(m, a, raw)) return done(badAddress);
+                if (raw.empty()) return done(noEntry);
+                bool follow = nr != 10 && nr != 108 && nr != 109 && nr != 111 && nr != 166;
+                if (volume)
+                {
+                    // mkdir permits a trailing slash. rmdir must never remove
+                    // the directory referenced by a final symlink.
+                    if (nr == 108 || nr == 109)
+                        while (raw.size() > 1 && raw.back() == '/') raw.pop_back();
+                    if (nr == 109)
+                    {
+                        auto leaf = raw.substr(raw.rfind('/') + 1);
+                        if (leaf == "." || leaf == "..") return done(invalid);
+                    }
+                    bool exclusive = nr == 5 && (b & 0x500) == 0x500;
+                    if (int err = volumePath(*volume, std::move(raw), p.cwd, path, follow && !exclusive))
+                        return done(err);
+                    if (exclusive && lower(path).kind == Ufs::link) return done(-17);
+                }
+                else
+                {
+                    path = normalize(p.cwd, raw);
+                    if (!validPath(path)) return done(-83);
+                    path = resolve(path, follow);
+                    if (path.empty()) return done(-90);
+                }
                 if (trace) fprintf(stderr, "  path %s\n", path.c_str());
+            }
         }
         switch (nr)
         {
@@ -925,15 +954,46 @@ struct Runtime::State : FileTree
                 return children ? false : done(-10);
             }
             case 8: return done(open(p, path, 0x301));
+            case 112: // symlink: the first argument is literal data
+            {
+                if (!volume) return done(notImplemented);
+                std::string target;
+                if (!stringAt(m, a, target)) return done(badAddress);
+                if (target.empty()) return done(noEntry);
+                if (target.size() > 1024) return done(-83);
+                if (int err = entryPath(b, path)) return done(err);
+                // A bare name skips the intermediate walk. The cwd may
+                // have been removed, and lwext4 would recreate it.
+                if (!parentExists(path)) return done(noEntry);
+                return done(volume->symlink(target, path));
+            }
+            case 113: // readlink
+            {
+                if (!volume) return done(notImplemented);
+                if (int32_t(c) < 0) return done(invalid);
+                if (int err = entryPath(a, path)) return done(err);
+                auto node = lower(path);
+                if (node.kind == Ufs::missing) return done(noEntry);
+                if (node.kind == Ufs::error) return done(-5);
+                if (node.kind != Ufs::link) return done(invalid);
+                if (node.size > 1024) return done(-83);
+                auto count = std::min(c, node.size);
+                if (!m.valid(b, count)) return done(badAddress);
+                if (!count) return done(0);
+                std::string target(count, 0);
+                if (!volume->readlink(path, target)) return done(-5);
+                for (unsigned i = 0; i < count; ++i) mem.write8(b + i, target[i]);
+                return done(count);
+            }
             case 9: // link
             case 123: // rename
             {
                 if (!volume) return done(notImplemented);
                 std::string to;
-                if (int err = entryPath(*volume, m, a, p.cwd, path)) return done(err);
-                if (int err = entryPath(*volume, m, b, p.cwd, to)) return done(err);
+                if (int err = entryPath(a, path)) return done(err);
+                if (int err = entryPath(b, to)) return done(err);
                 if (trace) fprintf(stderr, "  path %s\n", path.c_str());
-                if (nr == 9) return done(volume->link(path, to));
+                if (nr == 9) return done(parentExists(to) ? volume->link(path, to) : noEntry);
                 auto it = readers.find(std::to_string(lower(to).number));
                 auto open = it == readers.end() ? nullptr : it->second.lock();
                 return done(volume->rename(path, to, open ? &open->held : nullptr));
@@ -1190,7 +1250,13 @@ struct Runtime::State : FileTree
                         if (!stringAt(m, mem.read32(c + 4), path)) return done(badAddress);
                         if (path.size() != mem.read16(c + 8)) return done(invalid);
                         if (m.ui != Machine::UI::attached) return done(invalid);
-                        m.setApplication(*this, normalize(p.cwd, path));
+                        if (volume)
+                        {
+                            std::string resolved;
+                            if (int err = volumePath(*volume, path, p.cwd, resolved, true)) return done(err);
+                            m.setApplication(*this, std::move(resolved));
+                        }
+                        else m.setApplication(*this, normalize(p.cwd, path));
                         if (trace) fprintf(stderr, "  UI_SETCOFFNAME %s length %u\n", path.c_str(), mem.read16(c + 8));
                         return done(0);
                     case 0x800a5125: // UI_ATTACHLAYER

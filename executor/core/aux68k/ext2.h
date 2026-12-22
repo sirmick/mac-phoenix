@@ -17,6 +17,7 @@ struct WritableVolume
     virtual bool truncate(uint32_t ino, uint32_t time) = 0;
     virtual int create(const std::string &, bool directory) = 0;
     virtual int remove(const std::string &, bool directory, std::string *hold) = 0;
+    virtual int symlink(const std::string &target, const std::string &path) = 0;
     virtual int link(const std::string &from, const std::string &to) = 0;
     virtual int linkCount(uint32_t ino) = 0;
     virtual int rename(const std::string &from, const std::string &to, std::string *hold) = 0;

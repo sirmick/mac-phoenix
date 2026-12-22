@@ -71,11 +71,14 @@ try {
             continue;
         }
         let cmd = reload ? 'cat /tmp/ufs-test' : 'rm /tmp/payload && echo hello >/tmp/ufs-test';
-        if (ext2 && !reload)
-            cmd += ' && ln /tmp/ufs-test /tmp/peer && echo linked >/tmp/peer && rm /tmp/peer';
+        if (ext2) {
+            if (reload) cmd = 'cat /tmp/sym && rm /tmp/sym && cat /tmp/ufs-test';
+            else cmd += ' && ln /tmp/ufs-test /tmp/peer && echo linked >/tmp/peer && rm /tmp/peer' +
+                        ' && ln -s ufs-test /tmp/sym';
+        }
         if (!reload) await pipeTest(page);
         const output = await shell(page, cmd);
-        if (reload) assert.equal(output, ext2 ? 'linked\n' : 'hello\n');
+        if (reload) assert.equal(output, ext2 ? 'linked\nlinked\n' : 'hello\n');
         assert.equal(await request(page, 'aux-sync'), true);
         assert.equal(transfers.includes('POST'), !local);
         if (local) assert.deepEqual(transfers, []);
