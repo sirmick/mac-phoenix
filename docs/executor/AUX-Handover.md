@@ -1,9 +1,13 @@
-# A/UX on Executor • handover after the interactive CommandShell prompt
+# A/UX on Executor • Finder, ext2 and the GCC bootstrap
 
 [Mount the Q800 disk](AUX311.md#mount-the-q800-disk) with `aux-mount`
 for CommandShell and the automation session. Native saves a separate
-overlay. Both WASM builds use browser-local IndexedDB. The packaged
-Terminal still runs in its own temporary tree.
+overlay. Both WASM builds save changes to the companion server by default.
+Use `?local=1` for browser-local storage. [Ext2](AUX311.md#private-ext2-developer-image)
+uses OPFS and the raw UFS mount uses IndexedDB. The packaged
+Terminal still runs in its own temporary tree. The [Finder launch and
+interactive Terminal tests](AUX-Finder-Terminal.md) passed all five
+independent sessions on Qt and both WASM builds.
 
 **[Start here next session](#next-session).** Read [scheduling and ownership](AUX-Scheduling.md)
 for the Q800 evidence, private reference paths and threaded build. The
@@ -23,7 +27,7 @@ UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
 * [Output and Error](AUX-Hybrid.md#h4--output-and-error) now use
   CDEF 257 and the original shell. The local coverage report at
   `build/h4/aux-coverage.html` shows 170/172 routed, 169 reached in Qt,
-  159 Pascal and 20 register adapters, with 303/1,315 candidate routes.
+  159 Pascal and 20 register adapters, with 313/1,315 candidate routes.
   [Manual work remaining](AUX-Coverage.md#where-manual-work-remains).
 * [Files to search](AUX-Hybrid.md#h3--files-to-search) uses the private
   UNIX tree. Qt runs grep on a selected file. Chromium also covers
@@ -110,12 +114,63 @@ The native shell also diagnosed a syntax error and accepted a corrected
 source. Private reference traces are `build/aux-cc/cc.qlog`,
 `make2.qlog` and `edit.qlog`. The isolated Q800 was stopped.
 
-**Run `make -a` after remount.** AUXTREE2 loses timestamp ordering.
+**Run `make -a` after a raw UFS remount.** AUXTREE2 loses timestamp ordering.
 The stale result and forced rebuild are in `build/aux-cc/stage6.log`.
 The original utilities also attempted chmod (#15), alarm (#27) and
 times (#43). They completed these builds without those calls.
 
 ## Next session
+
+Checkpoint, 2026-12-22. The per-test short hashes in the A/UX notes
+refer to the local development history. The publication branch groups
+those changes and excludes private workspace transcripts.
+
+1. Reproduce the [Finder drag failure](AUX-Finder-Drag.md) using the
+   [original Finder fixture](AUX-Finder.md). Try OSDispatch selector 4
+   returning the calling process's existing layer. Verify folder and
+   Trash moves and a responsive Finder afterwards. Do not advertise
+   A/UX Gestalt until the UNIX volume and startup selectors are ready.
+2. Check [empty directory replacement](AUX-Ext2-Directory-Replacement.md)
+   when a process holds the target as its working directory. Executor
+   currently returns EBUSY. Keep late write failures and moves of final
+   symlinks separate. The [directory block fix](AUX-Ext2-Directory-Blocks.md)
+   only establishes getdirentries behavior at aligned offsets.
+3. The [Terminal identification fix](AUX-Terminal-TTY.md) lets plain sh
+   prompt after launch from Finder. The packaged shell still uses a
+   temporary tree. Use mounted CommandShell for the persistent ext2
+   development environment. The [browser automation limit](AUX-Ext2-Times.md#browser-automation-limit)
+   can silently truncate long commands. Test explicit rejection before
+   execution or full delivery using end markers and UTF-8 boundaries.
+
+
+[Private ext2 provisioning and frontend checks](AUX311.md#private-ext2-developer-image)
+and the [GCC bootstrap](AUX311.md#gcc-bootstrap-on-ext2) passed. The driver
+is opt-in with EXECUTOR_LWEXT4. Read `build/ext2/latest` for the private
+developer image directory and `build/ext2/current` for the bootstrap
+directory. The latter contains dev.ext2, dev.ext2.gcc-test, gnu.stdout,
+apple.ov and the checked merged copy stage3.ext2. Keep these private.
+The ext2 selection passed 113 native, 107 threaded and 104 single-thread
+checks. The Qt and Chromium replays used the stock Finder.
+
+Independent QA on 2b7e01d0c passed the [original A/UX Finder](AUX-Finder.md)
+on Qt and both Chromium builds. Qt's launched resource fork matched the Q800
+original. Finder operated on HFS under System 7.6.1. UNIX volume access
+remains a separate task.
+
+[Regular-file rename on ext2](AUX-Ext2-Rename.md) passed the open-target
+and invalid-path checks across remount. QA passed 97 native regressions,
+the ext2 guest test, Qt CommandShell and all four mounted browser replays.
+The Q800 reference comparison remains open. [Guest hard links](AUX-Ext2-Links.md)
+passed native and all four browser configurations on 74fe3debd.
+[Guest symlink and readlink](AUX-Ext2-Symlinks.md) passed independent
+QA on 852e064a1 in native and both Chromium builds, with server and
+local storage. Native also checked the removed working directory and
+COFF resource companion. [Full-length ext2 names](AUX-Ext2-Names.md) passed
+native and both browser storage modes on f58da7b88. [Mode and ownership](AUX-Ext2-Metadata.md)
+passed remount checks on 0aa2ba097. [Guest utimes](AUX-Ext2-Times.md)
+passed native and all four browser replays on 960fa7a5a. Access times
+now reflect guest reads. See the [write retry tests](AUX-Ext2-Write-Status.md).
+The [threaded local reload test](AUX-Ext2-Atime.md#threaded-local-prompt-timeout) now waits for Finder to clear the shutdown alert.
 
 The [pipe replay](AUX-Scheduling.md#pipe-backpressure) passed on Qt and
 both mounted WASM builds. The targeted suites passed 112 native, 107
@@ -226,7 +281,7 @@ and disk data out of the web root and Git.
   both Chromium hybrid suites passed on the final runs.
 
 See [kernel gaps and acceptance tests](AUX-Roadmap.md#kernel-work-remaining)
-and [all 100 missing syscall slots](AUX-Roadmap.md#missing-syscall-slots).
+and [all 90 missing syscall slots](AUX-Roadmap.md#missing-syscall-slots).
 The two missing calls in the Commando sample are getdomainname and
 _gettimeofday.
 

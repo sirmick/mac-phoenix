@@ -133,12 +133,14 @@ int ptyNumber(std::string_view path)
 struct File
 {
     Kind kind;
+    bool terminalStream = false;
     int flags = 0;
     size_t offset = 0;
     unsigned mode = 0, diskSize = 0, diskMtime = 0;
     unsigned ino = 0;
     std::shared_ptr<std::string> data;
     std::shared_ptr<RegularFile> file;
+    std::shared_ptr<WritableVolume::Metadata> removedDir;
     std::weak_ptr<File> peer;
     std::shared_ptr<Pty> pty;
 
@@ -253,6 +255,60 @@ bool stringAt(Machine &m, uint32_t address, std::string &out)
     return false;
 }
 
+// Resolve each directory before consuming "..". Entry operations leave
+// a bare final component alone so dangling links can be read or removed.
+int volumePath(WritableVolume &volume, std::string pending, const std::string &cwd,
+               std::string &path, bool follow, int loopError = -90, bool renaming = false)
+{
+    if (pending.empty()) return noEntry;
+    if (!validPath(pending)) return -83;
+    path = pending.front() == '/' ? "/" : cwd;
+    unsigned hops = 0;
+    size_t start = 0;
+    while (start < pending.size())
+    {
+        auto slash = pending.find('/', start);
+        auto part = pending.substr(start, slash - start);
+        start = slash == pending.npos ? pending.size() : slash + 1;
+        // Never rename the target of a final symlink with a trailing
+        // slash, or the directory represented by a final . or ..
+        bool last = renaming && pending.find_first_not_of('/', start) == pending.npos;
+        if (last && (part == "." || part == "..")) return invalid;
+        if (part.empty() || part == ".") continue;
+        if (part == "..")
+        {
+            path.resize(std::max<size_t>(1, path.rfind('/')));
+            continue;
+        }
+        auto next = path == "/" ? "/" + part : path + "/" + part;
+        if (next == "/.aux-open") return -90;
+        if (next.size() > 1024) return -83;
+        if (follow || slash != pending.npos)
+        {
+            auto node = volume.lookup(next);
+            if (node.kind == Ufs::missing && slash != pending.npos) return noEntry;
+            if (node.kind == Ufs::error) return -5;
+            if (node.kind == Ufs::link)
+            {
+                if (last) return -20;
+                if (++hops > 16) return loopError;
+                if (node.size > 1024) return -83;
+                std::string target(node.size, 0);
+                if (!volume.readlink(next, target)) return -5;
+                if (target.empty()) return noEntry;
+                if (target.front() == '/') path = "/";
+                pending = slash == pending.npos ? target : target + pending.substr(slash);
+                if (!validPath(pending)) return -83;
+                start = 0;
+                continue;
+            }
+            if (slash != pending.npos && node.kind != Ufs::directory) return -20;
+        }
+        path = std::move(next);
+    }
+    return 0;
+}
+
 bool stringsAt(Machine &m, uint32_t address, Args &out)
 {
     if (!address) return true;
@@ -271,8 +327,14 @@ bool stringsAt(Machine &m, uint32_t address, Args &out)
 // All symlink expansion stays within the session, including absolute links.
 std::string FileTree::resolve(std::string path, bool follow) const
 {
-    if (!base) return path;
+    if (!base && !volume) return path;
     if (!validPath(path) || path.front() != '/') return {};
+    if (volume)
+    {
+        std::string result;
+        if (volumePath(*volume, std::move(path), "/", result, follow)) return {};
+        return result;
+    }
     path = normalize("/", path);
     for (unsigned hops = 0; hops <= 16; ++hops)
     {
@@ -302,6 +364,7 @@ std::string FileTree::resolve(std::string path, bool follow) const
 
 Ufs::Node FileTree::lower(const std::string &path) const
 {
+    if (volume) return volume->lookup(path);
     if (!base || removed.count(path) || fs.count(path)) return {};
     if (!removed.empty())
         for (auto i = path.find('/', 1); i != path.npos; i = path.find('/', i + 1))
@@ -329,11 +392,13 @@ std::shared_ptr<RegularFile> FileTree::file(const std::string &path) const
     if (auto it = fs.find(name); it != fs.end()) return it->second;
     auto node = lower(name);
     if (node.kind != Ufs::regular || node.size > RegularFile::limit) return {};
-    if (auto it = readers.find(name); it != readers.end())
+    auto key = volume ? std::to_string(node.number) : name;
+    if (auto it = readers.find(key); it != readers.end())
         if (auto current = it->second.lock()) return current;
     auto file = std::make_shared<RegularFile>(used, base.get(), node);
     if (readers.size() >= 128) std::erase_if(readers, [](auto &i) { return i.second.expired(); });
-    readers[name] = file;
+    file->volume = volume.get();
+    readers[key] = file;
     return file;
 }
 
@@ -341,6 +406,11 @@ std::set<std::string> FileTree::children(const std::string &name) const
 {
     std::string prefix = name == "/" ? "/" : name + "/";
     std::set<std::string> children;
+    if (volume)
+    {
+        volume->list(name, children);
+        return children;
+    }
     auto node = lower(name);
     if (node.kind == Ufs::directory)
         if (auto entries = base->entries(node))
@@ -457,6 +527,55 @@ struct Runtime::State : FileTree
         return count;
     }
 
+    struct DirectoryRemoval
+    {
+        std::set<File *> open;
+        std::shared_ptr<WritableVolume::Metadata> info;
+
+        void detach()
+        {
+            for (auto f : open)
+            {
+                f->removedDir = info;
+                f->data->clear();
+            }
+        }
+    };
+
+    // Independent opens share metadata. Skip prior removals of a reused inode.
+    bool snapshotDirectory(uint32_t ino, DirectoryRemoval &removal)
+    {
+        for (auto &task : tasks)
+            for (auto &f : task.files)
+                if (f && f->kind == directory && !f->removedDir && f->ino == ino)
+                    removal.open.insert(f.get());
+        if (removal.open.empty()) return true;
+        auto &info = removal.info;
+        info = std::make_shared<WritableVolume::Metadata>();
+        if (!volume->metadata(ino, *info)) return false;
+        info->links = 0;
+        info->atime = info->mtime = info->ctime = std::time(nullptr);
+        return true;
+    }
+
+    void directoryMoved(const std::string &from, const std::string &to, WritableVolume::DirectoryMove moved)
+    {
+        auto prefix = from + "/";
+        for (auto &task : tasks)
+        {
+            if (task.cwd == from || task.cwd.starts_with(prefix))
+                task.cwd.replace(0, from.size(), to);
+            // Open directories snapshot the listing. Keep offsets and all
+            // other records intact. The 12-byte "." record precedes "..".
+            for (auto &f : task.files)
+                if (f && f->kind == directory && !f->removedDir && f->ino == moved.ino)
+                {
+                    (*f->data)[14] = moved.parent >> 8;
+                    (*f->data)[15] = moved.parent;
+                }
+        }
+    }
+
     // A/UX getdirentries uses BSD variable-length records and 512-byte blocks.
     std::string directoryData(const std::string &name)
     {
@@ -478,14 +597,24 @@ struct Runtime::State : FileTree
             if ((result.size() & 511) + bytes > 512) finish();
             last = result.size();
             result.resize(last + bytes);
-            be16(last + 2, ino(normalize(name, leaf)));
+            auto path = normalize(name, leaf);
+            auto number = volume ? lower(path).number : ino(path);
+            if (!number) return false;
+            be16(last + 2, number);
             be16(last + 4, bytes);
             be16(last + 6, leaf.size());
             result.replace(last + 8, leaf.size(), leaf);
+            return true;
         };
-        entry(".");
-        entry("..");
-        for (const auto &leaf : children(name)) entry(leaf);
+        if (!entry(".") || !entry("..")) return {};
+        std::set<std::string> names;
+        if (volume)
+        {
+            if (!volume->list(name, names)) return {};
+        }
+        else names = children(name);
+        for (const auto &leaf : names)
+            if (!entry(leaf)) return {};
         finish();
         return result;
     }
@@ -496,6 +625,17 @@ struct Runtime::State : FileTree
         // 2-byte alignment in sys/stat.h. xstat adds st_xerror and nine longs.
         const unsigned length = extended ? 98 : 58;
         if (!m.valid(addr, length)) return badAddress;
+        WritableVolume::Metadata info;
+        info.mode = fd->mode;
+        info.mtime = fd->file ? fd->file->mtime : fd->diskMtime;
+        if (fd->removedDir)
+            info = *fd->removedDir;
+        else if (volume && fd->mode)
+        {
+            if (!fd->ino || !volume->metadata(fd->ino, info)) return -5;
+            // Hide the private link retaining an unlinked file until close.
+            if (fd->file && !fd->file->held.empty()) info.links = 0;
+        }
         auto &mem = m.mem;
         for (unsigned i = 0; i < length; i++)
             mem.write8(addr + i, 0);
@@ -505,13 +645,21 @@ struct Runtime::State : FileTree
                                                                         : 0020600;
         mem.write16(addr, 1);
         mem.write16(addr + 2, fd->ino);
-        mem.write16(addr + 4, fd->mode ? fd->mode : mode);
-        mem.write16(addr + 6, 1);
+        mem.write16(addr + 4, info.mode ? info.mode : mode);
+        mem.write16(addr + 6, info.links);
+        // sys/stat.h puts IDs in different spare fields depending on
+        // _POSIX_SOURCE. The same selectors serve both layouts.
+        mem.write16(addr + 8, info.uid);
+        mem.write16(addr + 10, info.gid);
+        mem.write32(addr + 34, info.ctime);
+        mem.write32(addr + 50, info.uid);
+        mem.write32(addr + 54, info.gid);
         unsigned size = fd->file ? fd->file->size : fd->data ? fd->data->size() : fd->diskSize;
         mem.write32(addr + 14, size);
+        mem.write32(addr + 18, info.atime);
         mem.write32(addr + 22, fd->ino);
         // A/UX make treats st_mtime == 0 as a missing prerequisite.
-        mem.write32(addr + 26, fd->file ? fd->file->mtime : fd->diskMtime);
+        mem.write32(addr + 26, info.mtime);
         mem.write32(addr + 42, 4096);
         mem.write32(addr + 46, (size + 511) / 512);
         return 0;
@@ -523,7 +671,7 @@ struct Runtime::State : FileTree
         return pos == 0 || (pos != std::string::npos && isDir(path.substr(0, pos)));
     }
 
-    int openFile(const std::string &name, int flags, Fd &fd)
+    int openFile(const std::string &name, int flags, Fd &fd, uint16_t mode = 0644)
     {
         if ((flags & 3) == 3) return invalid;
         // Commando's Console and Null Device are guest endpoints. Neither
@@ -554,44 +702,57 @@ struct Runtime::State : FileTree
             fd->ino = ino(name);
             return 0;
         }
-        bool dir = isDir(name);
+        auto node = lower(name);
+        bool dir = volume ? node.kind == Ufs::directory : isDir(name);
+        if (!dir && node.kind == Ufs::error) return -5;
+        if (volume && (flags & 0x500) == 0x500 && node.kind != Ufs::missing) return -17;
         fd = std::make_shared<File>(dir ? directory : regular, flags);
         if (dir)
         {
             if (flags & 3) return -21;
-            auto node = lower(name);
-            if (node.kind == Ufs::directory && !base->entries(node)) return -5;
+            if (volume)
+            {
+                fd->mode = node.mode;
+                fd->ino = node.number;
+            }
+            if (base && node.kind == Ufs::directory && !base->entries(node)) return -5;
             fd->data = std::make_shared<std::string>(directoryData(name));
+            if (fd->data->empty()) return -5; // even an empty directory has . and ..
         }
         else
         {
-            auto node = lower(name);
-            if (node.kind == Ufs::error) return -5;
             if (node.kind == Ufs::special) return -6;
             bool exists = fs.count(name) || node.kind == Ufs::regular;
             if (exists && (flags & 0x500) == 0x500) return -17;
             if (!exists && (!(flags & 0x100) || name.empty() || !parentExists(name))) return noEntry;
             if (node.size > RegularFile::limit) return -27;
+            if (volume && !exists)
+            {
+                if (int e = volume->create(name, false, mode)) return e;
+                exists = true;
+            }
             fd->file = exists ? file(name) : std::make_shared<RegularFile>(used, base.get(), Ufs::Node{});
             if (!fd->file) return -5;
             fd->mode = fd->file->original.mode;
-            if (!exists || (flags & 3))
+            if (volume) fd->ino = fd->file->original.number;
+            if (!volume && (!exists || (flags & 3)))
             {
-                if (fs.size() >= 128 && !fs.count(name)) return -28;
+                if (fs.size() >= maxEntries() && !fs.count(name)) return -28;
                 fs[name] = fd->file;
-                if ((flags & 0x200) && (flags & 3)) fd->file->truncate();
                 dirty = true;
             }
+            if ((flags & 0x200) && (flags & 3) && !fd->file->truncate()) return -5;
         }
-        fd->ino = ino(name);
+        // Synthetic numbers are never valid targets for ext2 metadata.
+        if (!volume) fd->ino = ino(name);
         return 0;
     }
 
-    int open(Process &p, const std::string &name, int flags)
+    int open(Process &p, const std::string &name, int flags, uint32_t mode)
     {
         if (std::find(p.files.begin(), p.files.end(), nullptr) == p.files.end()) return -24;
         Fd fd;
-        int err = openFile(name, flags, fd);
+        int err = openFile(name, flags, fd, mode & ~p.mask & 07777);
         if (err) return err;
         if (fd->kind == ptySlave && !fd->pty->foreground)
             fd->pty->foreground = p.group;
@@ -659,14 +820,25 @@ struct Runtime::State : FileTree
             m.result(value, other);
             return true;
         };
+        auto entryPath = [&](uint32_t address, std::string &path) {
+            std::string raw;
+            if (!stringAt(m, address, raw)) return badAddress;
+            return volumePath(*volume, std::move(raw), p.cwd, path, false, -90, nr == 123);
+        };
         std::string path;
         switch (nr)
         {
+            case 15:
+            case 16:
+            case 145:
+                if (!volume) return done(notImplemented);
+                [[fallthrough]];
             case 5:
             case 8:
             case 10:
             case 11:
             case 12:
+            case 30:
             case 33:
             case 59:
             case 108:
@@ -675,13 +847,39 @@ struct Runtime::State : FileTree
             case 125:
             case 163:
             case 166:
-                if (!stringAt(m, a, path)) return done(badAddress);
-                if (path.empty()) return done(noEntry);
-                path = normalize(p.cwd, path);
-                if (!validPath(path)) return done(-83);
-                path = resolve(path, nr != 10 && nr != 108 && nr != 109 && nr != 111 && nr != 166);
-                if (path.empty()) return done(-90);
+            {
+                // A/UX copies the time buffer before looking up the pathname.
+                bool times = nr == 30 || nr == 145;
+                if (volume && times && b && !m.valid(b, nr == 145 ? 16 : 8)) return done(badAddress);
+                std::string raw;
+                if (!stringAt(m, a, raw)) return done(badAddress);
+                if (raw.empty()) return done(noEntry);
+                bool follow = nr != 10 && nr != 16 && nr != 108 && nr != 109 && nr != 111 && nr != 166;
+                if (volume)
+                {
+                    // mkdir permits a trailing slash. rmdir must never remove
+                    // the directory referenced by a final symlink.
+                    if (nr == 108 || nr == 109)
+                        while (raw.size() > 1 && raw.back() == '/') raw.pop_back();
+                    if (nr == 109)
+                    {
+                        auto leaf = raw.substr(raw.rfind('/') + 1);
+                        if (leaf == "." || leaf == "..") return done(invalid);
+                    }
+                    bool exclusive = nr == 5 && (b & 0x500) == 0x500;
+                    if (int err = volumePath(*volume, std::move(raw), p.cwd, path, follow && !exclusive,
+                                             times ? -82 : -90))
+                        return done(err);
+                }
+                else
+                {
+                    path = normalize(p.cwd, raw);
+                    if (!validPath(path)) return done(-83);
+                    path = resolve(path, follow);
+                    if (path.empty()) return done(-90);
+                }
                 if (trace) fprintf(stderr, "  path %s\n", path.c_str());
+            }
         }
         switch (nr)
         {
@@ -711,14 +909,29 @@ struct Runtime::State : FileTree
             case 110: // getdirentries
                 if (!fd) return done(badFd);
                 if (fd->kind != directory) return done(-20);
-                if (!m.valid(m.arg(3), 4)) return done(badAddress);
-                mem.write32(m.arg(3), fd->offset);
+                if (volume)
+                {
+                    // A/UX rejects less than one directory block before access.
+                    if (c < 512) return done(invalid);
+                    // Q800 returns whole blocks from aligned positions.
+                    if (fd->offset % 512 == 0) c -= c % 512;
+                }
+                else
+                {
+                    if (!m.valid(m.arg(3), 4)) return done(badAddress);
+                    mem.write32(m.arg(3), fd->offset);
+                }
                 [[fallthrough]];
             case 3:
             { // read
                 if (!fd || (fd->flags & 3) == 1) return done(badFd);
                 if (fd->kind == userInterface || fd->kind == console) return done(badFd);
                 if (!c || fd->kind == nullDevice) return done(0);
+                // Count EOF and EFAULT, including reads after rmdir.
+                if (fd->removedDir)
+                    fd->removedDir->atime = std::time(nullptr);
+                else if (volume && (fd->file || fd->kind == directory) &&
+                         !volume->accessed(fd->ino, std::time(nullptr))) return done(-5);
                 if (fd->file)
                 {
                     if (fd->offset >= fd->file->size) return done(0);
@@ -759,12 +972,20 @@ struct Runtime::State : FileTree
                     if (newline != std::string::npos) n = std::min(n, newline + 1);
                 }
                 if (!m.valid(b, n)) return done(badAddress);
+                bool copyBase = volume && nr == 110;
+                auto baseAddress = copyBase ? m.arg(3) : 0;
                 for (size_t i = 0; i < n; ++i)
                     mem.write8(b + i, bytes[fd->offset + i]);
                 if (stream)
                     bytes.erase(0, n);
                 else
                     fd->offset += n;
+                if (copyBase)
+                {
+                    // A bad base pointer fails after the entries have been consumed.
+                    if (!m.valid(baseAddress, 4)) return done(badAddress);
+                    mem.write32(baseAddress, fd->offset - n);
+                }
                 return done(n);
             }
             case 107: // writev
@@ -826,7 +1047,7 @@ struct Runtime::State : FileTree
             case 5:
                 if (allocatePtr && path == "/dev/uinter0")
                     return done(p.install(std::make_shared<File>(userInterface, b)));
-                return done(open(p, path, b));
+                return done(open(p, path, b, c));
             case 6:
                 if (!fd) return done(badFd);
                 closeFile(p.files[a]);
@@ -846,14 +1067,86 @@ struct Runtime::State : FileTree
                 }
                 return children ? false : done(-10);
             }
-            case 8: return done(open(p, path, 0x301));
+            case 8: return done(open(p, path, 0x301, b));
+            case 112: // symlink: the first argument is literal data
+            {
+                if (!volume) return done(notImplemented);
+                std::string target;
+                if (!stringAt(m, a, target)) return done(badAddress);
+                if (target.empty()) return done(noEntry);
+                if (target.size() > 1024) return done(-83);
+                if (int err = entryPath(b, path)) return done(err);
+                // A bare name skips the intermediate walk. The cwd may
+                // have been removed, and lwext4 would recreate it.
+                if (!parentExists(path)) return done(noEntry);
+                return done(volume->symlink(target, path));
+            }
+            case 113: // readlink
+            {
+                if (!volume) return done(notImplemented);
+                if (int32_t(c) < 0) return done(invalid);
+                if (int err = entryPath(a, path)) return done(err);
+                auto node = lower(path);
+                if (node.kind == Ufs::missing) return done(noEntry);
+                if (node.kind == Ufs::error) return done(-5);
+                if (node.kind != Ufs::link) return done(invalid);
+                if (node.size > 1024) return done(-83);
+                auto count = std::min(c, node.size);
+                if (!m.valid(b, count)) return done(badAddress);
+                if (!count) return done(0);
+                std::string target(count, 0);
+                if (!volume->readlink(path, target)) return done(-5);
+                for (unsigned i = 0; i < count; ++i) mem.write8(b + i, target[i]);
+                return done(count);
+            }
+            case 9: // link
+            case 123: // rename
+            {
+                if (!volume) return done(notImplemented);
+                std::string to;
+                if (int err = entryPath(a, path)) return done(err);
+                if (int err = entryPath(b, to)) return done(err);
+                if (trace) fprintf(stderr, "  path %s\n", path.c_str());
+                if (nr == 9) return done(parentExists(to) ? volume->link(path, to) : noEntry);
+                auto dst = lower(to);
+                if (dst.kind == Ufs::error) return done(-5);
+                auto it = readers.find(std::to_string(dst.number));
+                auto open = it == readers.end() ? nullptr : it->second.lock();
+                WritableVolume::DirectoryMove moved;
+                DirectoryRemoval removal;
+                bool busy = false;
+                if (dst.kind == Ufs::directory && path != to)
+                {
+                    // A path-based cwd must not silently switch to another tree.
+                    for (auto &task : tasks)
+                        if (task.exitStatus < 0 && task.cwd == to) busy = true;
+                    if (!snapshotDirectory(dst.number, removal)) return done(-5);
+                }
+                int err = volume->rename(path, to, dst, busy, open ? &open->held : nullptr, moved);
+                if (!err && moved.ino)
+                {
+                    removal.detach();
+                    directoryMoved(path, to, moved);
+                }
+                return done(err);
+            }
             case 10:
+                if (volume)
+                {
+                    auto node = lower(path);
+                    if (node.kind == Ufs::error) return done(-5);
+                    if (node.kind == Ufs::directory) return done(-21);
+                    if (node.kind != Ufs::regular && node.kind != Ufs::link) return done(noEntry);
+                    auto it = readers.find(std::to_string(node.number));
+                    auto open = it == readers.end() ? nullptr : it->second.lock();
+                    return done(volume->remove(path, false, open ? &open->held : nullptr));
+                }
                 if (isDir(path)) return done(-21);
                 if (!fs.count(path) && lower(path).kind != Ufs::regular && lower(path).kind != Ufs::link)
                     return done(noEntry);
                 if (base && !removed.count(path) && base->lookup(path).kind != Ufs::missing)
                 {
-                    if (removed.size() >= 4096) return done(-28);
+                    if (removed.size() >= maxDeletions()) return done(-28);
                     removed.insert(path);
                 }
                 readers.erase(path);
@@ -862,22 +1155,41 @@ struct Runtime::State : FileTree
                 numbers.erase(path);
                 return done(0);
             case 108:
+                if (volume)
+                {
+                    auto node = lower(path);
+                    if (node.kind == Ufs::error) return done(-5);
+                    if (node.kind != Ufs::missing) return done(-17);
+                    return done(volume->create(path, true, b & ~p.mask & 07777));
+                }
                 if (isDir(path) || fs.count(path) || lower(path).kind != Ufs::missing) return done(-17);
                 if (!parentExists(path)) return done(noEntry);
-                if (directories.size() >= 128) return done(-28);
+                if (directories.size() >= maxEntries()) return done(-28);
                 directories.insert(path);
                 dirty = true;
                 return done(0);
             case 109:
             {
-                if (!isDir(path)) return done(noEntry);
-                if (path == "/" || path == "/dev" || path == "/tmp") return done(-16);
                 auto node = lower(path);
+                if (volume && node.kind == Ufs::error) return done(-5);
+                if (volume ? node.kind != Ufs::directory : !isDir(path)) return done(noEntry);
+                if (path == "/" || path == "/dev" || path == "/tmp") return done(-16);
+                if (volume)
+                {
+                    std::set<std::string> contents;
+                    if (!volume->list(path, contents)) return done(-5);
+                    if (!contents.empty()) return done(-86);
+                    DirectoryRemoval removal;
+                    if (!snapshotDirectory(node.number, removal)) return done(-5);
+                    if (int err = volume->remove(path, true, nullptr)) return done(err);
+                    removal.detach();
+                    return done(0);
+                }
                 if (node.kind == Ufs::directory && !base->entries(node)) return done(-5);
                 if (!children(path).empty()) return done(-86);
                 if (base && !removed.count(path) && base->lookup(path).kind == Ufs::directory)
                 {
-                    if (removed.size() >= 4096) return done(-28);
+                    if (removed.size() >= maxDeletions()) return done(-28);
                     removed.insert(path);
                 }
                 dirty = true;
@@ -913,6 +1225,45 @@ struct Runtime::State : FileTree
                 p.cwd = path;
                 return done(0);
             case 13: return done(std::time(nullptr));
+            case 15:  // chmod follows the final link
+            case 16:  // A/UX chown changes the link itself
+            case 143: // fchmod
+            case 144: // fchown
+            {
+                if (!volume) return done(notImplemented);
+                uint32_t number;
+                if (nr == 15 || nr == 16)
+                {
+                    auto node = lower(path);
+                    if (node.kind == Ufs::error) return done(-5);
+                    if (node.kind == Ufs::missing) return done(noEntry);
+                    number = node.number;
+                }
+                else
+                {
+                    if (!fd) return done(badFd);
+                    if (!fd->mode || !fd->ino) return done(invalid);
+                    if (fd->removedDir)
+                    {
+                        auto &info = *fd->removedDir;
+                        if (nr == 143)
+                            info.mode = 0040000 | (b & 07777);
+                        else
+                        {
+                            if (uint16_t(b) != UINT16_MAX) info.uid = uint16_t(b);
+                            if (uint16_t(c) != UINT16_MAX) info.gid = uint16_t(c);
+                        }
+                        info.ctime = std::time(nullptr);
+                        return done(0);
+                    }
+                    number = fd->ino;
+                }
+                // Q800 truncates both IDs to words, including the -1 sentinel.
+                bool ok = nr == 15 || nr == 143
+                    ? volume->setMetadata(number, b & 07777, UINT16_MAX, UINT16_MAX)
+                    : volume->setMetadata(number, -1, uint16_t(b), uint16_t(c));
+                return done(ok ? 0 : -5);
+            }
             case 17: return done(m.resize(a) ? 0 : -12);
             case 111:
             case 125:
@@ -934,7 +1285,7 @@ struct Runtime::State : FileTree
                     object->mode = node.mode;
                     object->diskSize = node.size;
                     object->diskMtime = node.mtime;
-                    object->ino = ino(path);
+                    object->ino = volume ? node.number : ino(path);
                     return done(stat(m, b, object, nr >= 162));
                 }
                 int err = openFile(path, 0, object);
@@ -957,6 +1308,28 @@ struct Runtime::State : FileTree
             case 20: return done(p.pid, p.parent);
             case 24:
             case 47: return done(0, 0);
+            case 30:  // utime
+            case 145: // utimes
+            {
+                if (volume)
+                {
+                    auto node = lower(path);
+                    if (node.kind == Ufs::error) return done(-5);
+                    if (node.kind == Ufs::missing) return done(noEntry);
+                    // A/UX copies two timevals but ignores both microsecond fields.
+                    uint32_t atime = b ? mem.read32(b) : std::time(nullptr);
+                    uint32_t mtime = b ? mem.read32(b + (nr == 145 ? 8 : 4)) : atime;
+                    return done(volume->touch(node.number, mtime, atime) ? 0 : -5);
+                }
+                if (b && !m.valid(b, 8)) return done(badAddress);
+                auto target = file(path);
+                if (!target) return done(isDir(path) ? notImplemented : noEntry);
+                if (fs.size() >= maxEntries() && !fs.count(path)) return done(-28);
+                uint32_t time = b ? mem.read32(b + 4) : std::time(nullptr);
+                target->mtime = time;
+                fs[path] = target;
+                return done(0);
+            }
             case 33: return done(ptyNumber(path) >= 0 || hasFile(path) || isDir(path) || path == "/dev/null" ||
                                  path == "/dev/console" ? 0 : noEntry);
             case 37: // kill, confined to guest tasks in this invocation
@@ -1028,7 +1401,9 @@ struct Runtime::State : FileTree
                 return done(0);
             case 54:
                 if (!fd) return done(badFd);
-                if (fd->pty || fd->kind == console)
+                // Packaged Terminal handles editing and echo itself. Only expose
+                // TCGETA on its streams, including inherited and duplicated fds.
+                if (fd->pty || fd->kind == console || (fd->terminalStream && b == 0x40125401))
                 {
                     auto &tty = fd->pty ? *fd->pty : consoleDefaults;
                     auto transfer = [&](auto &data, bool set) {
@@ -1040,7 +1415,7 @@ struct Runtime::State : FileTree
                     };
                     switch (b)
                     {
-                        case 0x40125401: return transfer(tty.termio, false);
+                        case 0x40125401: return transfer(tty.termio, false); // TCGETA
                         case 0x80125402: case 0x80125403: case 0x80125404: return transfer(tty.termio, true);
                         case 0x40067474: return transfer(tty.local, false);
                         case 0x80067475: return transfer(tty.local, true);
@@ -1071,7 +1446,13 @@ struct Runtime::State : FileTree
                         if (!stringAt(m, mem.read32(c + 4), path)) return done(badAddress);
                         if (path.size() != mem.read16(c + 8)) return done(invalid);
                         if (m.ui != Machine::UI::attached) return done(invalid);
-                        m.setApplication(*this, normalize(p.cwd, path));
+                        if (volume)
+                        {
+                            std::string resolved;
+                            if (int err = volumePath(*volume, path, p.cwd, resolved, true)) return done(err);
+                            m.setApplication(*this, std::move(resolved));
+                        }
+                        else m.setApplication(*this, normalize(p.cwd, path));
                         if (trace) fprintf(stderr, "  UI_SETCOFFNAME %s length %u\n", path.c_str(), mem.read16(c + 8));
                         return done(0);
                     case 0x800a5125: // UI_ATTACHLAYER
@@ -1210,7 +1591,7 @@ Runtime::Runtime(NewPtr allocate, Sample sample, InitManager initManager, Toolbo
 
 Runtime::~Runtime() = default;
 
-bool Runtime::mounted() const { return bool(state->base); }
+bool Runtime::mounted() const { return state->base || state->volume; }
 
 std::string Runtime::mount(const std::string &image, const std::string &overlay)
 {
@@ -1234,8 +1615,16 @@ bool Runtime::importFile(const std::string &path, std::istream &input)
 {
     if (running() || !validPath(path) || path[0] != '/' || normalize("/", path) != path) return false;
     auto name = state->resolve(path);
-    if (name.empty() || state->isDir(name) || (state->fs.size() >= 128 && !state->fs.count(name))) return false;
-    auto file = std::make_shared<RegularFile>(state->used, state->base.get(), Ufs::Node{});
+    if (name.empty() || state->isDir(name) ||
+        (state->fs.size() >= state->maxEntries() && !state->fs.count(name))) return false;
+    std::shared_ptr<RegularFile> file;
+    if (state->volume)
+    {
+        Fd fd;
+        if (state->openFile(name, 0x301, fd) || !fd->file) return false;
+        file = fd->file;
+    }
+    else file = std::make_shared<RegularFile>(state->used, state->base.get(), Ufs::Node{});
     char bytes[Ufs::block];
     do
     {
@@ -1245,11 +1634,11 @@ bool Runtime::importFile(const std::string &path, std::istream &input)
             return false;
     } while (!input.eof());
     state->dirty = true;
-    state->fs[name] = std::move(file);
+    if (!state->volume) state->fs[name] = std::move(file);
     return true;
 }
 
-std::string Runtime::start(const Args &args)
+std::string Runtime::start(const Args &args, Stdio stdio)
 {
     if (running()) return "already running";
     if (args.empty()) return "missing program";
@@ -1275,6 +1664,7 @@ std::string Runtime::start(const Args &args)
     p.install(std::make_shared<File>(inputFile));
     p.install(std::make_shared<File>(outputFile, 1));
     p.files[2] = p.files[1];
+    p.files[0]->terminalStream = p.files[1]->terminalStream = stdio == Stdio::Terminal;
     p.files[0]->ino = 1;
     p.files[1]->ino = 2;
     return {};

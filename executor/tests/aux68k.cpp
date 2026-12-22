@@ -5,8 +5,20 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <thread>
 #include <filesystem>
 #include <fstream>
+#ifdef EXECUTOR_TEST_EXT2
+#include <cerrno>
+#include <string_view>
+#include "../core/aux68k/ext2.h"
+#include "overlay.h"
+#include <ext4.h>
+#include <ext4_dir.h>
+#include <ext4_fs.h>
+#include <ext4_inode.h>
+#endif
 
 namespace
 {
@@ -93,6 +105,1005 @@ std::string ufsFixture()
     return image;
 }
 
+#ifdef EXECUTOR_TEST_EXT2
+static void checkExt2Fork(const char *image, const std::string &changes);
+
+#ifdef AUX_EXT2_FAULTS
+static ext4_blockdev *registeredDevice;
+extern "C" int __real_ext4_device_register(ext4_blockdev *, const char *);
+extern "C" int __wrap_ext4_device_register(ext4_blockdev *device, const char *name)
+{
+    registeredDevice = device;
+    return __real_ext4_device_register(device, name);
+}
+
+static struct
+{
+    int nth = 0;
+    bool armed = false, fired = false;
+    int walk = 0;
+} fault;
+
+extern "C" int __real_ext4_raw_inode_fill(const char *, uint32_t *, ext4_inode *);
+extern "C" int __wrap_ext4_raw_inode_fill(const char *path, uint32_t *ino, ext4_inode *raw)
+{
+    if (fault.nth || fault.walk)
+    {
+        std::string_view name(path);
+        if (name == "/tmp/arm") fault.armed = true;
+        if (name == "/tmp/off") fault.armed = false;
+        if (fault.nth && fault.armed && name == "/tmp/selected" && !--fault.nth)
+        {
+            fault.fired = true;
+            return EIO;
+        }
+    }
+    return __real_ext4_raw_inode_fill(path, ino, raw);
+}
+
+extern "C" int __real_ext4_dir_iterator_init(ext4_dir_iter *, ext4_inode_ref *, uint64_t);
+extern "C" int __wrap_ext4_dir_iterator_init(ext4_dir_iter *it, ext4_inode_ref *ref, uint64_t pos)
+{
+    if (fault.armed && fault.walk == -1)
+    {
+        fault.walk = 0;
+        fault.fired = true;
+        return EIO;
+    }
+    return __real_ext4_dir_iterator_init(it, ref, pos);
+}
+
+extern "C" int __real_ext4_dir_iterator_next(ext4_dir_iter *);
+extern "C" int __wrap_ext4_dir_iterator_next(ext4_dir_iter *it)
+{
+    if (fault.armed && fault.walk > 0 && !--fault.walk)
+    {
+        fault.fired = true;
+        it->curr = nullptr; // lwext4 clears curr on a failed seek.
+        return EIO;
+    }
+    return __real_ext4_dir_iterator_next(it);
+}
+#endif
+
+// A fresh native runtime per command, sharing only persisted block changes.
+TEST(Aux68k, Ext2DeveloperImage)
+{
+    const char *image = std::getenv("EXECUTOR_AUX_EXT2_IMAGE");
+    if (!image) GTEST_SKIP() << "Set EXECUTOR_AUX_EXT2_IMAGE to a private .ext2 developer image";
+    namespace fs = std::filesystem;
+    auto dir = fs::temp_directory_path() / ("aux-ext2-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(fs::create_directory(dir));
+    auto changes = (dir / "disk.overlay").string();
+    auto shell = [&](const std::string &cmd, const std::string &expected, const char *probe = nullptr) {
+        Runtime r;
+        ASSERT_EQ("", r.mount(image, changes));
+        if (probe)
+        {
+            ASSERT_TRUE(r.put("/tmp/probe.c", probe));
+        }
+        ASSERT_EQ("", r.start({"/bin/sh", "-c", "cd /tmp || exit 1; " + cmd}));
+        r.input("", true);
+        std::string out;
+        for (int i = 0; i < 1000 && r.runnable(); ++i)
+        {
+            r.run(256, 1024);
+            out += r.output();
+        }
+        ASSERT_EQ(0, r.status()) << cmd << " " << r.error() << out;
+        EXPECT_NE(out.npos, out.find(expected)) << cmd << " " << out;
+        // Inspect the live mount before its next startup can reap leaks.
+        ext4_dir held{};
+        ASSERT_EQ(0, ext4_dir_open(&held, "/.aux-open"));
+        while (auto entry = ext4_dir_entry_next(&held))
+        {
+            std::string name(reinterpret_cast<const char *>(entry->name), entry->name_length);
+            EXPECT_TRUE(name == "." || name == "..") << name;
+        }
+        ASSERT_EQ(0, ext4_dir_close(&held));
+        ASSERT_EQ("", r.sync());
+        auto saved = fs::file_size(changes);
+        ASSERT_EQ("", r.sync());
+        EXPECT_EQ(saved, fs::file_size(changes));
+    };
+#ifdef AUX_EXT2_FAULTS
+    // Force the real write-through flush through a read-only native overlay.
+    // Take both snapshots before unmount, which itself tries dirty buffers.
+    {
+        auto save = (dir / "fault.overlay").string();
+        registeredDevice = nullptr;
+        auto volume = aux68k::mountExt2(image, save);
+        ASSERT_TRUE(volume);
+        auto ino = volume->lookup("/bin/sh").number;
+        ASSERT_NE(0u, ino);
+        ASSERT_TRUE(volume->accessed(ino, 111));
+        ASSERT_TRUE(volume->sync());
+        auto readonly = executor_host::Overlay::open(image, save, false);
+        ASSERT_TRUE(readonly);
+        ASSERT_TRUE(registeredDevice);
+        auto &io = *registeredDevice->bdif;
+        auto writes = io.bwrite_ctr;
+        auto original = io.p_user;
+        io.p_user = readonly.get();
+        EXPECT_TRUE(volume->accessed(ino, 333));
+        EXPECT_EQ(writes + 1, io.bwrite_ctr);
+        EXPECT_FALSE(volume->sync());
+        EXPECT_FALSE(volume->sync());
+        io.p_user = original;
+        EXPECT_EQ(writes + 3, io.bwrite_ctr);
+        ASSERT_TRUE(fs::copy_file(save, dir / "failed"));
+        ASSERT_TRUE(volume->sync());
+        auto saved = fs::file_size(save);
+        ASSERT_TRUE(volume->sync());
+        EXPECT_EQ(saved, fs::file_size(save));
+        ASSERT_TRUE(fs::copy_file(save, dir / "retried"));
+        volume.reset();
+        for (auto [name, expected] : {std::pair{"failed", 111u}, std::pair{"retried", 333u}})
+        {
+            auto snapshot = aux68k::mountExt2(image, (dir / name).string());
+            ASSERT_TRUE(snapshot);
+            aux68k::WritableVolume::Metadata m;
+            ASSERT_TRUE(snapshot->metadata(ino, m));
+            EXPECT_EQ(expected, m.atime) << name;
+        }
+    }
+#endif
+    // Use fixed seconds to test write suppression without racing the clock.
+    {
+        auto volume = aux68k::mountExt2(image, changes);
+        ASSERT_TRUE(volume);
+        auto ino = volume->lookup("/bin/sh").number;
+        ASSERT_NE(0u, ino);
+        ASSERT_TRUE(volume->sync());
+        auto initial = fs::file_size(changes);
+        ASSERT_TRUE(volume->accessed(ino, 111));
+        ASSERT_TRUE(volume->sync());
+        auto saved = fs::file_size(changes);
+        EXPECT_GT(saved, initial);
+        EXPECT_LT(saved - initial, 2u * 4096); // one inode block plus overlay headers
+        char byte;
+        ASSERT_TRUE(volume->read(ino, 0, &byte, 1));
+        ASSERT_TRUE(volume->accessed(ino, 111));
+        ASSERT_TRUE(volume->sync());
+        EXPECT_EQ(saved, fs::file_size(changes));
+    }
+    shell("echo test >clock && ln clock aliasclock && ln -s clock symclock && "
+          "chmod 640 clock && chown 123 clock && chgrp 45 clock", "");
+    shell("cc probe.c -o times && ./times; echo times=$?", "times=0", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+#define fails(call,e) ((call)==-1 && errno==(e))
+#define same(s,a,m) ((s).st_atime==(a) && (s).st_mtime==(m))
+long t[]={111,999999,222,666666};
+main(argc)
+int argc;
+{
+    struct stat a,b,l;
+    int f,d;
+    char ch;
+    long now;
+    /* Loading the shell is not a guest read(2). */
+    if(stat("/bin/sh",&a) || a.st_atime!=111)return 19;
+    if(argc==3){
+        if(stat("aliasclock",&a) || a.st_atime<a.st_ctime || a.st_atime>time(0) ||
+           a.st_mtime!=222 ||
+           a.st_size!=5 || a.st_nlink!=2 || a.st_mode!=0100640 ||
+           a.st_uid!=123 || a.st_gid!=45)return 20;
+        return 0;
+    }
+    if(argc==1){
+        f=open("aliasclock",0);
+        if(f<0 || fstat(f,&a) || lstat("symclock",&l))return 1;
+        if(utimes("symclock",t) || fstat(f,&b) || !same(b,111,222) ||
+           a.st_ino!=b.st_ino || b.st_nlink!=2 || b.st_size!=5)return 2;
+        if(lstat("symclock",&b) || b.st_ino!=l.st_ino ||
+           !same(b,l.st_atime,l.st_mtime))return 3;
+        now=time(0);
+        if(utimes("clock",0) || fstat(f,&b) || b.st_atime<now ||
+           b.st_atime>time(0) || b.st_atime!=b.st_mtime || b.st_ctime<now)return 4;
+        if(utime("aliasclock",t) || fstat(f,&b) || !same(b,111,999999))return 5;
+        if(utime("clock",0) || fstat(f,&b) || b.st_atime<now ||
+           b.st_atime>time(0) || b.st_atime!=b.st_mtime)return 6;
+        if(mkdir("clockdir",0700) || (d=open("clockdir",0))<0 ||
+           utime("clockdir",t) || fstat(d,&b) || !same(b,111,999999) ||
+           utimes("clockdir",t) || fstat(d,&b) || !same(b,111,222))return 7;
+        t[1]=-1; t[3]=1000000;
+        if(utimes("clock",t) || fstat(f,&a) || !same(a,111,222))return 8;
+        /* Only twelve bytes left in the mapped stack. */
+        if(!fails(utimes("clock",0xfffffff4),14) ||
+           !fails(utimes("clock",0x30000000),14) || !fails(utime("clock",0x30000000),14) ||
+           !fails(utimes(0x30000000,t),14) || !fails(utimes("absent",0x30000000),14) ||
+           !fails(utime("absent",0x30000000),14))return 9;
+        if(symlink("absent","dangclock") || symlink("loopclock","loopclock") ||
+           !fails(utimes("dangclock",t),2) || !fails(utimes("loopclock",t),82) ||
+           !fails(utime("loopclock",t),82) || !fails(utimes("clock/a",t),20) ||
+           !fails(utimes("",t),2) || !fails(utimes("/.aux-open",t),90))return 10;
+        if(fstat(f,&b) || b.st_ctime!=a.st_ctime)return 11;
+    }
+    if(stat("clock",&b) || !same(b,111,222) || b.st_mode!=0100640 ||
+       b.st_uid!=123 || b.st_gid!=45 ||
+       b.st_nlink!=2 || b.st_size!=5 || stat("clockdir",&b) || !same(b,111,222))return 12;
+    if(argc==2){
+        f=open("symclock",0);
+        d=open("aliasclock",1);
+        if(f<0 || d<0 || fstat(f,&a) || !same(a,111,222) || lstat("symclock",&l))return 13;
+        if(read(f,&ch,0) || !fails(read(d,&ch,1),9) ||
+           fstat(f,&b) || !same(b,111,222) || b.st_ctime!=a.st_ctime)return 14;
+        now=time(0);
+        if(read(f,&ch,1)!=1 || ch!='t' || fstat(f,&b) || b.st_atime<now ||
+           b.st_atime>time(0) || b.st_mtime!=222 || b.st_ctime!=a.st_ctime)return 15;
+        if(stat("aliasclock",&a) || !same(a,b.st_atime,222) ||
+           lstat("symclock",&b) || !same(b,l.st_atime,l.st_mtime))return 16;
+        if(utimes("clock",t) || fstat(f,&a) || !fails(read(f,0x30000000,1),14) ||
+           fstat(f,&b) || b.st_atime<now || b.st_mtime!=222 ||
+           b.st_ctime!=a.st_ctime || lseek(f,0,1)!=1)return 17;
+        if(utimes("clock",t) || fstat(f,&a) || lseek(f,0,2)!=5 || read(f,&ch,1) ||
+           fstat(f,&b) || b.st_atime<now || b.st_mtime!=222 || b.st_ctime!=a.st_ctime)return 18;
+    }
+    return 0;
+}
+)");
+    // Distinguish a spurious ctime update from the preceding utimes.
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    shell("./times check; echo read=$?", "read=0");
+    shell("./times check saved && cat aliasclock", "test");
+    shell("cc probe.c -o dirtimes && ./dirtimes; echo dir=$?", "dir=0", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+long t[]={111,0,222,0},base;
+char buf[4096];
+#define bad 0x30000000
+#define fails(call,e) ((call)==-1 && errno==(e))
+main(argc)
+int argc;
+{
+    struct stat a,b;
+    int d,i,other,copy,pid,status;
+    long now;
+    if(argc==2){
+        if(stat("clockdir",&b) || b.st_atime<b.st_ctime ||
+           b.st_atime>time(0) || b.st_mtime!=222)return 1;
+        d=open("clockdir",0);
+        if(d<0 || close(creat("clockdir/file",0600)) ||
+           !fails(rmdir("clockdir"),86) || fchmod(d,0711) ||
+           stat("clockdir",&a) || a.st_mode!=040711 ||
+           read(d,buf,512)!=512 || lseek(d,0,0) || unlink("clockdir/file"))return 2;
+        other=open("clockdir",0);
+        copy=dup(d);
+        if(other<0 || copy<0 || chown("clockdir",23,34) ||
+           utimes("clockdir",t) || fstat(d,&b))return 3;
+        now=time(0);
+        pid=fork();
+        if(pid<0)return 4;
+        if(!pid){
+            if(close(other) || rmdir("clockdir") || mkdir("clockdir",0700) ||
+               utimes("clockdir",t) || stat("clockdir",&a) || a.st_ino!=b.st_ino)return 5;
+            return 0;
+        }
+        if(wait(&status)!=pid || status)return 6;
+        if(fstat(d,&a) || read(d,buf,512))return 7;
+        if(a.st_ino!=b.st_ino || a.st_nlink || a.st_size || a.st_mode!=040711 ||
+           a.st_uid!=23 || a.st_gid!=34 || a.st_atime!=a.st_mtime ||
+           a.st_mtime<now || a.st_ctime!=a.st_mtime)return 8;
+        if(close(d) || fstat(other,&a) || a.st_atime<now ||
+           fchmod(copy,0751) || fchown(other,-1,45) || fstat(copy,&a) ||
+           a.st_mode!=040751 || a.st_uid!=23 || a.st_gid!=45)return 9;
+        base=-1;
+        if(getdirentries(other,buf,512,&base) || base || lseek(copy,0,1))return 10;
+    }
+    /* Check the replacement while the old descriptors exist and after remount. */
+    if(argc>1){
+        if(stat("clockdir",&a) || a.st_mode!=040700 || a.st_uid || a.st_gid ||
+           a.st_nlink!=2 || a.st_atime!=111 || a.st_mtime!=222)return 11;
+        return 0;
+    }
+    d=open("clockdir",0);
+    if(d<0 || read(d,buf,0) || !fails(getdirentries(d,buf,0,&base),22) ||
+       !fails(getdirentries(d,buf,511,&base),22) || fstat(d,&a) ||
+       a.st_atime!=111 || a.st_mtime!=222)return 4;
+    for(i=0;i<7;i++){
+        if(utimes("clockdir",t) || fstat(d,&a))return 5;
+        now=time(0);
+        switch(i){
+        case 0: if(!fails(read(d,bad,4096),14))return 6; break;
+        case 1: if(read(d,buf,4096)!=512)return 7; break;
+        case 2: if(read(d,buf,4096) || lseek(d,0,0))return 8; break;
+        case 3: if(!fails(getdirentries(d,bad,4096,&base),14))return 9; break;
+        case 4: if(!fails(getdirentries(d,buf,4096,bad),14) ||
+                   lseek(d,0,1)!=512 || lseek(d,0,0))return 10; break;
+        case 5: if(getdirentries(d,buf,512,&base)!=512 || base)return 11; break;
+        case 6: if(getdirentries(d,buf,4096,&base) || base!=512)return 12; break;
+        }
+        if(fstat(d,&b) || b.st_atime<now || b.st_atime>time(0) ||
+           b.st_mtime!=222 || b.st_ctime!=a.st_ctime)return 20+i;
+    }
+    return 0;
+}
+)");
+    shell("./dirtimes saved; echo saved=$?", "saved=0");
+    shell("./dirtimes saved again; echo replacement=$?", "replacement=0");
+    // Match Q800 block boundaries even when a request reaches into the next record.
+    shell("cc probe.c -o dirblocks && ./dirblocks; echo blocks=$?", "blocks=0", R"(
+char listing[4096],part[5120],name[32];
+fetch(d,at,count,want) int d,at,count,want; {
+    long base=-1;
+    int n=getdirentries(d,part+at,count,&base);
+    long pos=lseek(d,0L,1);
+    if(n==want && base==at && pos==at+want)return 0;
+    printf("at %d count %d returned %d base %ld position %ld\n",at,count,n,base,pos);
+    return 1;
+}
+main(){
+    int d,i,k,n,second;
+    long base=-1;
+    if(mkdir("many",0700))return 1;
+    for(i=0;i<80;i++){
+        sprintf(name,"many/entry%03d",i);
+        if(close(creat(name,0600)))return 2;
+    }
+    d=open("many",0);
+    if(d<0 || getdirentries(d,listing,4096,&base)!=2048 || base ||
+       lseek(d,0L,1)!=2048)return 3;
+    for(second=513;second>=512;second--){
+        memset(part,0,sizeof part);
+        if(lseek(d,0L,0) || fetch(d,0,513,512) || fetch(d,512,second,512) ||
+           fetch(d,1024,4096,1024) || fetch(d,2048,512,0))return 4;
+        if(memcmp(part,listing,2048))return 5;
+        for(k=0;k<2048;k+=n){
+            n=(part[k+4]&255)*256+(part[k+5]&255);
+            if(n<12 || k%512+n>512 || (k==512 && n!=20))return 6;
+        }
+    }
+    memset(part,0,sizeof part);
+    if(lseek(d,0L,0) || read(d,part,513)!=513 || lseek(d,0L,1)!=513)return 7;
+    return memcmp(part,listing,513)!=0;
+}
+)");
+    // Separate the metadata-only edit from creation and the two libc layouts.
+    shell("echo test >meta && ln meta peer && ls -ln meta", "-rw-r--r--   2");
+    shell("chmod 640 peer && chown 123 peer && chgrp 45 peer && ls -ln meta", "-rw-r-----   2 123");
+    shell("cc probe.c -o metadata && ./metadata; echo metadata=$?", "metadata=0", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+#define fails(call,e) ((call)==-1 && errno==(e))
+#define match(s,m,u,g) ((s).st_mode==(m) && (s).st_uid==(u) && (s).st_gid==(g))
+main(){
+    int f,h,d;
+    struct stat a,b;
+    if(sizeof a!=58 || (char *)&a.st_uid-(char *)&a!=8)return 1;
+    f=open("meta",0);
+    h=open("peer",0);
+    if(f<0 || h<0 || fstat(f,&a) || !match(a,0100640,123,45) || a.st_nlink!=2)return 2;
+    if(symlink("peer","ref") || chmod("ref",046751) || chown("ref",321,54) ||
+       lstat("ref",&b) || (b.st_mode&0170000)!=0120000 || b.st_uid!=321 || b.st_gid!=54)return 3;
+    if(chown("meta",-1,67) || fstat(h,&b) || !match(b,0106751,123,67) ||
+       b.st_mtime!=a.st_mtime || !b.st_ctime)return 4;
+    if(fchown(f,65536,-1) || fchmod(h,0601) || stat("ref",&a) || !match(a,0100601,0,67))return 5;
+    if(rename("meta","saved") || unlink("peer") || chown("ref",1,2) ||
+       !fails(chmod("ref",0),2) || !fails(chown("peer",1,1),2))return 6;
+    if(symlink("cycle","cycle") || !fails(chmod("cycle",0),90) ||
+       !fails(chown("saved/x",2,3),20) || !fails(chmod("/.aux-open",0),90) ||
+       !fails(chmod((char *)0,0),14) || !fails(fchmod(-1,0),9) || !fails(fchown(99,0,0),9))return 7;
+    if(umask(027)!=022 || mkdir("mdir",0777) || (d=open("mdir",0))<0 ||
+       fstat(d,&a) || a.st_mode!=040750 || fchmod(d,0711) || fchown(d,23,34) ||
+       stat("mdir",&a) || !match(a,040711,23,34))return 8;
+    if(unlink("saved") || close(creat("saved",0666)) || fchmod(f,0777) || fchown(h,-2,65535) ||
+       fstat(f,&a) || a.st_nlink || !match(a,0100777,65534,67))return 9;
+    if(stat("saved",&b) || b.st_ino==a.st_ino || !match(b,0100640,0,0))return 10;
+    if(close(creat("saved",0000)) || stat("saved",&a) || a.st_mode!=0100640 ||
+       close(open("new",0x101,0766)) || stat("new",&a) || a.st_mode!=0100740)return 11;
+    if(rmdir("mdir") || mkdir("mdir",0700) || fchmod(d,0) ||
+       stat("mdir",&a) || a.st_mode!=040700 || rmdir("mdir") ||
+       fstat(d,&b) || b.st_ino!=a.st_ino || !match(b,040000,23,34) ||
+       mkdir("mdir",0700))return 12;
+    d=open("saved",0);
+    if(d<0 || rename("new","saved") || fchmod(d,0000) || fchown(d,10,11) ||
+       fstat(d,&a) || a.st_nlink || !match(a,0100000,10,11) ||
+       stat("saved",&b) || !match(b,0100740,0,0))return 13;
+    if(chown("saved",65432,321) || chmod("saved",0751))return 14;
+    d=open("/dev/null",0);
+    if(d<0 || fstat(d,&a) || (a.st_mode&0170000)!=0020000 ||
+       !fails(fchmod(d,0),22) || !fails(fchown(d,1,2),22))return 15;
+    return 0;
+}
+)");
+    shell("cc probe.c -o posix && ./posix; echo posix=$?", "posix=0", R"(
+#define _POSIX_SOURCE
+#include <sys/types.h>
+#include <sys/stat.h>
+main(){
+    struct stat a,b;
+    struct xstat x;
+    int f;
+    if(sizeof a!=58 || (char *)&a.st_uid-(char *)&a!=50)return 1;
+    f=open("saved",0);
+    if(f<0 || stat("saved",&a) || fstat(f,&b))return 2;
+    if(a.st_mode!=0100751 || a.st_uid!=65432 || a.st_gid!=321 ||
+       b.st_mode!=a.st_mode || b.st_uid!=a.st_uid || b.st_gid!=a.st_gid)return 3;
+    if(lstat("ref",&a) || a.st_uid!=1 || a.st_gid!=2)return 4;
+    if(sizeof x!=98 || xlstat("ref",&x) || x.st_uid!=1 || x.st_gid!=2)return 5;
+    if(xfstat(f,&x) || x.st_uid!=65432 || x.st_gid!=321)return 6;
+    if(xstat("mdir",&x) || x.st_mode!=040700 || x.st_uid!=0 || x.st_gid!=0)return 7;
+    return 0;
+}
+)");
+    shell("echo old >held; exec 3<held; rm held; echo new >held; cat <&3; cat held", "old\nnew\n");
+    shell("echo marker >word; dd if=word of=sparse bs=4096 seek=1536", "0+1 blocks out");
+    shell("dd if=sparse bs=4096 skip=1536", "marker\n");
+    EXPECT_LT(fs::file_size(changes), 1024u * 1024);
+    // Apple's ln must share data immediately. After remount the libc probe
+    // checks the names and keeps both opens through replacement and unlink.
+    shell("echo seed >original && ln original alias && echo shared >alias && cat original", "shared\n");
+    shell("mkdir sub && mkdir sub/nest && echo keep >sub/data && "
+          "ln -s sub/nest via && ln -s /tmp/via absolute && ln -s loop loop && echo made", "made");
+    checkExt2Fork(image, changes);
+    // Names share all 254 leading bytes. Reopen in another runtime to
+    // catch truncation, aliasing and changes lost across remount.
+    shell("cc probe.c -o names && ./names; echo names=$?", "names=0", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+#define tooLong(call) ((call)==-1 && errno==83)
+put(path,c)
+char *path;
+{
+    int f;
+    char buf;
+    buf=c;
+    f=creat(path,0600);
+    return f>=0 && write(f,&buf,1)==1 && !close(f);
+}
+get(path,c)
+char *path;
+{
+    int f;
+    char buf[2];
+    f=open(path,0);
+    return f>=0 && read(f,buf,2)==1 && buf[0]==c && !close(f);
+}
+main(argc)
+int argc;
+{
+    char dir[260],prefix[255],file[256],alias[256],sym[256],moved[256],bad[257],buf[256];
+    struct stat a,b;
+    int i;
+    memset(prefix,'n',254);
+    prefix[254]=0;
+    for(i=254;i<=255;i++){
+        int marker=i==254 ? 'a' : 'b';
+        memset(dir,'d',i);
+        dir[i]=0;
+        if(argc==1 && mkdir(dir,0700))return 1;
+        strcat(dir,"/x");
+        if(argc==1 && !put(dir,marker))return 2;
+        if(!get(dir,marker))return 3;
+    }
+    dir[255]='d';
+    strcpy(dir+256,"/x");
+    if(!tooLong(open(dir,0)) || !tooLong(creat(dir,0600)))return 4;
+    dir[255]=0;
+    if(chdir(dir))return 5;
+    strcpy(file,prefix); strcat(file,"f");
+    strcpy(alias,prefix); strcat(alias,"a");
+    strcpy(sym,prefix); strcat(sym,"s");
+    strcpy(moved,prefix); strcat(moved,"m");
+    strcpy(bad,file); strcat(bad,"x");
+    if(argc==1){
+        if(!put(prefix,'p') || !put(file,'f'))return 6;
+        if(link(file,alias) || symlink(file,sym) || rename(alias,moved))return 7;
+        if(!tooLong(creat(bad,0600)) || !tooLong(link(file,bad)) ||
+           !tooLong(symlink(file,bad)) || !tooLong(rename(file,bad)))return 8;
+    }
+    if(!tooLong(open(bad,0)) || !get(prefix,'p') || !get(file,'f') ||
+       !get(moved,'f') || !get(sym,'f'))return 9;
+    if(stat(file,&a) || stat(moved,&b) || a.st_ino!=b.st_ino || a.st_nlink!=2)return 10;
+    if(!lstat(alias,&a) || errno!=2 || readlink(sym,buf,256)!=255 || strncmp(buf,file,255))return 11;
+    return 0;
+}
+)");
+    shell("./names again; echo names=$?", "names=0");
+    const std::string prefix(254, 'n');
+    shell("ls " + std::string(255, 'd'), prefix + "\n" + prefix + "f\n" + prefix + "m\n" + prefix + "s\nx\n");
+    shell("cc probe.c -o sym && ./sym; echo sym=$?", "sym=0", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+#define fails(call,e) ((call)==-1 && errno==(e))
+main(){
+    struct stat a,b;
+    char buf[1026],name[1026];
+    int i;
+    if(stat("absolute/../data",&a) || stat("sub/data",&b) || a.st_ino!=b.st_ino)return 1;
+    if(lstat("via",&a) || (a.st_mode&0170000)!=0120000 || a.st_size!=8 ||
+       stat("via",&b) || (b.st_mode&0170000)!=0040000 || a.st_ino==b.st_ino)return 2;
+    if(symlink("./nest//../data","absolute/../sym") ||
+       stat("sub/sym",&a) || stat("sub/data",&b) || a.st_ino!=b.st_ino)return 3;
+    if(!fails(symlink("overwrite","sub/sym"),17) || !fails(symlink("overwrite","sub/data"),17))return 4;
+    for(i=0;i<sizeof buf;i++)buf[i]='!';
+    if(readlink("via",buf,0)!=0 || buf[0]!='!')return 5;
+    if(readlink("via/../sym",buf,3)!=3 || strncmp(buf,"./n",3) || buf[3]!='!')return 6;
+    if(readlink("sub/sym",buf,sizeof buf)!=15 || strncmp(buf,"./nest//../data",15) || buf[15]!='!')return 7;
+    if(symlink("missing","dangling") || !fails(stat("dangling",&a),2) ||
+       readlink("dangling",buf,7)!=7 || strncmp(buf,"missing",7))return 8;
+    if(!fails(open("dangling",0x501,0600),17) || !fails(lstat("missing",&a),2))return 9;
+    if(rmdir("via/")==0 || rmdir("via/.")==0 || stat("sub/nest",&a))return 10;
+    if(!fails(stat("loop",&a),90) || !fails(readlink("loop/x",buf,2),90) ||
+       !fails(symlink("no","loop/../bad"),90) || readlink("loop",buf,4)!=4)return 11;
+    if(!fails(readlink("sub/data",buf,1),22) || !fails(readlink("missing",buf,1),2) ||
+       !fails(readlink("via",buf,-1),22) || !fails(readlink("via",(char *)0,1),14))return 12;
+    if(!fails(symlink("","bad"),2) || !fails(symlink("x",""),2) ||
+       !fails(symlink("x","missing/../bad"),2) || !fails(symlink("x","sub/data/../bad"),20) ||
+       !fails(symlink("x","bad/"),2) || !fails(unlink("sub/sym/"),20))return 13;
+    if(symlink("/.aux-open","private") || !fails(symlink("x","private/bad"),90) ||
+       !fails(stat("private",&a),90) || !fails(readlink("private/../bad",buf,8),90))return 14;
+    for(i=0;i<1025;i++)name[i]='a';
+    name[i]=0;
+    if(!fails(symlink(name,"bad"),83))return 15;
+    name[256]=0;
+    if(!fails(symlink("x",name),83) || !fails(readlink(name,buf,1),83) ||
+       symlink(name,"long") || !fails(stat("long",&a),83) ||
+       readlink("long",buf,sizeof buf)!=256 || strncmp(name,buf,256) || buf[256]!='!')return 16;
+    name[255]=0;
+    if(symlink("via",name) || readlink(name,buf,4)!=3 || unlink(name))return 17;
+    name[60]=0;
+    if(symlink(name,"block") || readlink("block",buf,61)!=60 || strncmp(name,buf,60) ||
+       unlink("block"))return 18;
+    if(!fails(symlink((char *)0,"bad"),14) || !fails(readlink((char *)0,buf,2),14) ||
+       !fails(lstat("bad",&a),2))return 19;
+    if(unlink("dangling") || !fails(lstat("dangling",&a),2) || unlink("private"))return 20;
+    if(!fails(link("sub/data","sub/sym"),17) || !fails(link("sub/sym","bad"),102) ||
+       !fails(rename("sub/data","sub/sym"),102) || !fails(rename("sub/sym","bad"),102))return 21;
+    if(mkdir("d",0700) || chdir("d") || rmdir("/tmp/d"))return 22;
+    if(!fails(symlink("target","s"),2) || !fails(lstat("/tmp/d",&a),2))return 23;
+    if(!fails(creat("file",0600),2) || !fails(mkdir("child",0700),2) ||
+       !fails(link("/tmp/sub/data","alias"),2) || !fails(rename("/tmp/sub/data","moved"),2))return 24;
+    return 0;
+}
+)");
+    shell("cat sub/sym && rm sub/sym && cat sub/data", "keep\nkeep\n");
+    // Exercise the installed libc rename stub directly. mv can fall back
+    // to copying or linking and would mask a missing syscall.
+    shell("echo old >dst; echo new >src; "
+          "echo left >left; echo right >right; echo spare >spare; echo moved >other; echo closed >sub/closed; "
+          "cc probe.c -o ren && ./ren; echo rename=$?", "rename=0", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+links(){
+    struct stat a,b;
+    int f,g;
+    char buf[7];
+    if(!lstat("/tmp/d",&a) || errno!=2)return 37;
+    if(!lstat("sub/sym",&a) || errno!=2 || !lstat("dangling",&a) || errno!=2 ||
+       readlink("long",buf,7)!=7 || strncmp(buf,"aaaaaaa",7))return 36;
+    if(stat("original",&a) || stat("alias",&b) || a.st_ino!=b.st_ino ||
+       a.st_dev!=b.st_dev || a.st_nlink!=2 || b.st_nlink!=2)return 20;
+    f=open("original",0);
+    g=open("alias",2);
+    if(f<0 || g<0 || unlink("original") || fstat(f,&b) || b.st_nlink!=1)return 21;
+    if(link("alias","absolute/../peer") || fstat(f,&b) || b.st_nlink!=2)return 22;
+    if(rename("spare","alias") || stat("sub/peer",&b) || b.st_ino!=a.st_ino ||
+       b.st_nlink!=1 || fstat(g,&b) || b.st_nlink!=1 ||
+       stat("alias",&b) || b.st_ino==a.st_ino || b.st_nlink!=1)return 23;
+    if(unlink("sub/peer") || fstat(f,&b) || b.st_ino!=a.st_ino || b.st_nlink)return 24;
+    if(write(g,"closed",6)!=6 || close(g) || read(f,buf,7)!=7 || strncmp(buf,"closed",6))return 25;
+    close(f);
+    if(link("missing","unused")!=-1 || errno!=2)return 26;
+    if(link("alias","right")!=-1 || errno!=17)return 27;
+    if(link("alias","alias")!=-1 || errno!=17)return 28;
+    if(link("sub","unused")!=-1 || errno!=1)return 29;
+    if(link("alias","right/../unused")!=-1 || errno!=20)return 30;
+    if(link("loop/alias","unused")!=-1 || errno!=90)return 31;
+    if(link("alias","missing/unused")!=-1 || errno!=2)return 32;
+    if(link("alias","/.aux-open/unused")!=-1 || errno!=90)return 33;
+    if(link("alias/","unused")!=-1 || errno!=20)return 34;
+    if(link("alias","unused/")!=-1 || errno!=2)return 35;
+    return link("alias","another");
+}
+bad(a,b,e) char *a,*b; int e; {
+    if(rename(a,b)!=-1 || errno!=e) {
+        printf("unexpected rename %s -> %s errno %d\n",a,b,errno);
+        exit(10);
+    }
+}
+main(){
+    int f; char buf[4];
+    bad("left","right/.",20);
+    bad("left/.","right",20);
+    bad("left","right/",20);
+    bad("left/","right",20);
+    bad("left","missing/../right",2);
+    bad("missing/../left","right",2);
+    bad("left","src/../right",20);
+    bad("dst/../left","right",20);
+    bad("loop/../left","right",90);
+    bad("left","loop/../right",90);
+    bad("left","absent/",2);
+    f=open("dst",0);
+    if(f<0 || rename("src","dst"))return 1;
+    if(read(f,buf,4)!=4 || strncmp(buf,"old",3))return 2;
+    close(f);
+    if(open("src",0)>=0)return 3;
+    if(rename("/bin/ed","/bin/red") || open("/bin/ed",0)<0 || open("/bin/red",0)<0)return 4;
+    if(rename("dst","dst"))return 5;
+    bad("dst","sub",21);
+    bad("sub","dst",20);
+    bad("src","dst",2);
+    if(rename("sub/../other","./sub/new"))return 6;
+    if(rename("absolute/../data","through"))return 7;
+    if(rename("through","via/../closed"))return 8;
+    return links();
+}
+)");
+    shell("cat left right dst sub/closed sub/new", "left\nright\nnew\nkeep\nmoved\n");
+    shell("test ! -f original && test ! -f sub/peer && test ! -f unused && "
+          "cat alias && echo remounted >alias && cat another", "spare\nremounted\n");
+    shell("mv many moved && test ! -d many && test -f moved/entry000 && test -f moved/entry079 && echo moved-ok",
+          "moved-ok");
+    shell("cc probe.c -o dirmove && ./dirmove; echo move=$?", "move=0", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+#define fails(call,e) ((call)==-1 && errno==(e))
+main(){
+    struct stat src,old,new,sub,file,s;
+    long buf[1024],base;
+    int d,c,f,status,pid;
+    if(mkdir("moved/sub",0700) || mkdir("dest",0700) || mkdir("dest/full",0700) ||
+       close(creat("dest/full/keep",0600)) || symlink("moved/sub","into"))return 1;
+    d=open("moved",0);
+    c=open("moved/sub",0);
+    f=open("moved/entry000",0);
+    if(d<0 || c<0 || f<0 || fstat(d,&src) || fstat(c,&sub) || fstat(f,&file) ||
+       stat(".",&old) || stat("dest",&new))return 2;
+    if(!fails(rename("moved","/dev"),16) || !fails(rename("into/","badmove"),20) ||
+       !fails(rename("moved/.","badmove"),22) || !fails(rename("moved/sub/..","badmove"),22) ||
+       !fails(rename("/tmp","/lost"),16) || !fails(rename("/","/lost"),16) ||
+       rename("moved","moved") || !fails(rename("moved","into/x"),22) ||
+       !fails(rename("moved","moved/child"),22) ||
+       !fails(rename("moved","absent/x"),2) || !fails(rename("moved","/.aux-open/x"),90) ||
+       !fails(rename("/.aux-open","gone"),90) || !fails(rename("moved","dest/full/keep"),20) ||
+       !fails(rename("moved","dest/full"),86) || stat("dest/full/keep",&s) ||
+       stat("moved",&s) || s.st_ino!=src.st_ino || stat("into/x",&s)==0)return 3;
+    if(chdir("moved") || rename("../moved","../moved2") || stat(".",&s) ||
+       s.st_ino!=src.st_ino || stat("..",&s) || s.st_nlink!=old.st_nlink ||
+       chdir("sub") || (pid=fork())<0)return 4;
+    if(!pid){
+        if(rename("/tmp/moved2","/tmp/dest/tree") || stat(".",&s) || s.st_ino!=sub.st_ino)exit(1);
+        exit(0);
+    }
+    if(wait(&status)!=pid || status || stat(".",&s) || s.st_ino!=sub.st_ino ||
+       stat("../entry000",&s) || s.st_ino!=file.st_ino ||
+       stat("../..",&s) || s.st_ino!=new.st_ino || stat("/tmp/moved2",&s)==0)return 5;
+    if(fstat(d,&s) || s.st_ino!=src.st_ino || s.st_nlink!=src.st_nlink ||
+       stat("..",&s) || s.st_ino!=src.st_ino || fstat(c,&s) || s.st_ino!=sub.st_ino ||
+       fstat(f,&s) || s.st_ino!=file.st_ino)return 6;
+    if(getdirentries(d,buf,sizeof buf,&base)<512 || base || buf[0]!=src.st_ino ||
+       buf[3]!=new.st_ino || getdirentries(c,buf,512,&base)!=512 || buf[3]!=src.st_ino)return 7;
+    if(stat("/tmp",&s) || s.st_nlink!=old.st_nlink-1 ||
+       stat("../..",&s) || s.st_nlink!=new.st_nlink+1)return 8;
+    return close(creat("here",0600));
+}
+)");
+    shell("test -f dest/tree/sub/here && test -f dest/tree/entry079 && test -f dest/full/keep && "
+          "test ! -d moved && test ! -d moved2 && echo tree-ok", "tree-ok");
+    shell("cc probe.c -o replace && mkdir same cross && ./replace && ./replace cross; echo replace=$?",
+          "replace=0", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+#define fails(call,e) ((call)==-1 && errno==(e))
+main(n)
+int n;
+{
+    struct stat src,child,victim,old,parent,s;
+    char *to,*keep;
+    long buf[128],base;
+    int a,b,d,f;
+    to=n==1?"t":"p/t";
+    keep=n==1?"t/keep":"p/t/keep";
+    if(chdir(n==1?"same":"cross") || mkdir("p",0700) || mkdir("s",0700) ||
+       mkdir(to,0755) || close(creat("s/k",0600)) || close(creat(keep,0600)))return 1;
+    d=open("s",0);
+    f=open("s/k",0);
+    a=open(to,0);
+    if(d<0 || f<0 || a<0 || fstat(d,&src) || fstat(f,&child) || fstat(a,&victim) ||
+       stat(".",&old) || stat("p",&parent))return 2;
+    if(!fails(rename("s",to),86) || stat(keep,&s) || stat("s/k",&s) ||
+       s.st_ino!=child.st_ino || stat(to,&s) || s.st_ino!=victim.st_ino ||
+       fstat(a,&s) || s.st_nlink!=2 || read(a,buf,512)!=512 || unlink(keep))return 3;
+    if(chdir(to) || !fails(rename(n==1?"../s":"../../s","../t"),16) ||
+       stat(".",&s) || s.st_ino!=victim.st_ino || chdir(n==1?"..":"../.."))return 4;
+    b=open(to,0);
+    if(b<0 || read(d,buf,512)!=512 || chdir("s") ||
+       rename("../s",n==1?"../t":"../p/t"))return 5;
+    if(stat(".",&s) || s.st_ino!=src.st_ino || stat("k",&s) || s.st_ino!=child.st_ino ||
+       fstat(f,&s) || s.st_ino!=child.st_ino || fstat(d,&s) || s.st_ino!=src.st_ino ||
+       lseek(d,0L,1)!=512 || lseek(d,0L,0) || getdirentries(d,buf,512,&base)!=512 ||
+       base || buf[0]!=src.st_ino ||
+       buf[3]!=(n==1?old.st_ino:parent.st_ino))return 6;
+    if(fstat(b,&s) || s.st_ino!=victim.st_ino || s.st_size || s.st_nlink ||
+       read(b,buf,512) || getdirentries(b,buf,512,&base) || base || lseek(b,0L,1) ||
+       lseek(a,0L,1)!=512 || lseek(a,0L,0) || read(a,buf,512))return 7;
+    if(chdir(n==1?"..":"../..") || !fails(stat("s",&s),2) || stat(".",&s) ||
+       s.st_nlink!=old.st_nlink-1 || stat("p",&s) || s.st_nlink!=parent.st_nlink)return 8;
+    if(mkdir("again",0755) || fchmod(a,0711) || fstat(b,&s) || s.st_mode!=040711 ||
+       stat("again",&s) || s.st_ino!=victim.st_ino || s.st_mode!=040755 ||
+       stat(to,&s) || s.st_mode!=040700 ||
+       s.st_ino!=src.st_ino || s.st_nlink!=2)return 9;
+    return 0;
+}
+)");
+    shell("test -f same/t/k && test -f cross/p/t/k && test ! -d same/s && test ! -d cross/s && "
+          "test -d same/again && test -d cross/again && echo replaced", "replaced");
+    shell("echo 'int main(){return 42;}' >main.c; echo 'sum: main.c; cc main.c -o sum' >makefile; "
+          "make && ./sum; echo first=$?", "first=42");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    shell("echo 'int main(){return 43;}' >main.c", "");
+    shell("make && ./sum; echo edited=$?", "edited=43");
+    shell("make", "up to date");
+    shell("./sum; echo again=$?", "again=43");
+#ifdef AUX_EXT2_FAULTS
+    // One EIO at each lookup of the selected name during a single syscall.
+    // The two missing marker paths delimit it without depending on how many
+    // lookups open, the shell or the dynamic loader happen to perform.
+    shell("cc probe.c -o fault && echo built", "built", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+main(argc,argv)
+int argc; char **argv;
+{
+    struct stat a,b,guard;
+    int op,f,r,e,p[2],dir;
+    long t[4];
+    char *name;
+    name="selected";
+    t[0]=111; t[1]=0; t[2]=222; t[3]=0;
+    if(stat("/usr",&guard) || guard.st_uid || guard.st_gid)return 1;
+    if(argc==1)return 0;
+    op=argv[1][0];
+    if(op=='k'){
+        long saved[2];
+        int exists=argv[2][0]=='e';
+        if(argc==3){
+            if(stat(".",&a))return 20;
+            if(exists ? stat(name,&b) : (stat(name,&b)!=-1 || errno!=2))return 21;
+            saved[0]=a.st_nlink;
+            saved[1]=exists ? b.st_ino : 0;
+            f=creat("baseline",0600);
+            if(f<0 || write(f,saved,sizeof saved)!=sizeof saved || close(f))return 25;
+            stat("arm",&b);
+            r=mkdir(name,0700);
+            e=errno;
+            stat("off",&b);
+            if(r!=-1 || e!=5){
+                printf("mkdir=%d errno=%d\n",r,e);
+                return 22;
+            }
+        }else{
+            f=open("baseline",0);
+            if(f<0 || read(f,saved,sizeof saved)!=sizeof saved || close(f))return 23;
+        }
+        if(stat(".",&a) || a.st_nlink!=saved[0])return 24;
+        if(!exists)return stat(name,&b)!=-1 || errno!=2;
+        return stat(name,&b) || b.st_ino!=saved[1] || b.st_mode!=040755 || b.st_nlink!=2;
+    }
+    if(op=='x'){
+        stat("arm",&b);
+        if(open(name,0x500,0600)!=-1 || errno!=(argc==3 ? 5 : 17))return 17;
+        return 0;
+    }
+    if(argc==3){
+        if(stat(name,&a) || a.st_uid || a.st_gid ||
+           a.st_mode!=(op=='r' ? 040700 : 0100644))return 15;
+        if(op=='m' && (stat("reuse",&a) || a.st_uid || a.st_gid || a.st_mode!=0100644))return 16;
+        return 0;
+    }
+    dir=op=='d' || op=='r';
+    unlink(name); rmdir(name); unlink("source"); unlink("reuse");
+    if(dir ? mkdir(name,0700) : close(creat(name,0600)))return 2;
+    if(stat(name,&a) || close(creat("source",0644)))return 3;
+    f=open(name,0);
+    if(f<0)return 4;
+    /* Make the next synthetic number collide with a real directory. */
+    do {
+        if(pipe(p) || fstat(p[0],&b) || close(p[0]) || close(p[1]))return 5;
+    } while(b.st_ino+1<guard.st_ino);
+    stat("arm",&b);
+    switch(op){
+    case 'o': case 'd': r=open(name,0); break;
+    case 's': r=stat(name,&b); break;
+    case 't': r=utimes(name,t); break;
+    case 'r': r=rmdir(name); break;
+    case 'u': r=unlink(name); break;
+    case 'm': r=rename("source",name); break;
+    }
+    e=errno;
+    stat("off",&guard);
+    if(r<0){
+        if(e!=5 || stat(name,&b) || b.st_ino!=a.st_ino)return 6;
+        if(op=='t' && (b.st_atime!=a.st_atime || b.st_mtime!=a.st_mtime))return 18;
+    }else if(op=='t'){
+        if(fstat(f,&b) || b.st_atime!=111 || b.st_mtime!=222)return 19;
+    }else if(op=='s'){
+        if(b.st_ino!=a.st_ino || b.st_mode!=a.st_mode)return 7;
+    }else if(op=='r'){
+        if(mkdir(name,0700) || fchmod(f,0) || fchown(f,8,9) || fstat(f,&b) ||
+           b.st_ino!=a.st_ino || b.st_nlink || b.st_mode!=040000 || b.st_uid!=8 || b.st_gid!=9 ||
+           stat(name,&b) || b.st_mode!=040700 || b.st_uid || b.st_gid)return 8;
+        return 0;
+    }else if(op=='u' || op=='m'){
+        if(close(creat(op=='u' ? name : "reuse",0644)))return 9;
+        if(fchmod(f,0) || fchown(f,8,9) || fstat(f,&b) || b.st_ino!=a.st_ino ||
+           b.st_nlink || b.st_uid!=8 || stat(name,&b) || b.st_ino==a.st_ino ||
+           b.st_mode!=0100644 || b.st_uid || b.st_gid)return 10;
+        if(op=='m' && (stat("reuse",&b) || b.st_mode!=0100644 || b.st_uid || b.st_gid))return 14;
+        return 0;
+    }else f=r;
+    if(fchown(f,8,9) || fchmod(f,0710))return 11;
+    if(stat("/usr",&b) || b.st_uid || b.st_gid)return 12;
+    if(stat(name,&b) || b.st_uid!=8 || b.st_gid!=9 || (b.st_mode&07777)!=0710)return 13;
+    return 0;
+}
+)");
+    for (char op : std::string("srumdot"))
+    {
+        for (int n = 1; n <= 12; ++n)
+        {
+            SCOPED_TRACE(n);
+            fault = {n};
+            shell(std::string("./fault ") + op + "; echo fault=$?", "fault=0");
+            if (!fault.fired)
+            {
+                EXPECT_GT(n, 1);
+                break;
+            }
+            ASSERT_LT(n, 12);
+        }
+        fault = {};
+        if (op == 'r' || op == 'u' || op == 'm')
+            shell(std::string("./fault ") + op + " check; echo remount=$?", "remount=0");
+    }
+    shell("./fault; echo guard=$?", "guard=0");
+    shell("cc probe.c -o walk && echo built", "built", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+main(argc,argv)
+int argc; char **argv;
+{
+    struct stat a,b;
+    char buf[6];
+    int f,r,e,g,check;
+    check=argc>1 && argv[1][0]=='c';
+    f=open("d/file",0);
+    if(f<0 || fstat(f,&a))return 1;
+    if(!check){
+        g=creat("other",0644);
+        if(g<0 || write(g,&a.st_ino,sizeof a.st_ino)!=sizeof a.st_ino || close(g))return 7;
+        stat("arm",&b);
+        r=argc>1 ? rename("incoming","d") : rmdir("d");
+        e=errno;
+        stat("off",&b);
+        if(r!=-1 || e!=5){
+            printf("operation=%d errno=%d child=%d\n",r,e,stat("d/file",&b));
+            return 2;
+        }
+        if(rmdir("d")!=-1 || errno!=86 || fchmod(f,0610) || fchown(f,81,82))return 3;
+    }
+    if(read(f,buf,6)!=5 || strncmp(buf,"keep\n",5) || stat("d/file",&b) ||
+       b.st_ino!=a.st_ino || b.st_mode!=0100610 || b.st_uid!=81 || b.st_gid!=82)return 4;
+    if(stat("other",&b) || b.st_uid || b.st_gid || b.st_mode!=0100644)return 5;
+    g=open("other",0);
+    if(g<0 || read(g,&b.st_ino,sizeof b.st_ino)!=sizeof b.st_ino || b.st_ino!=a.st_ino)return 8;
+    if(check && (close(f) || unlink("d/file") || rmdir("d")))return 6;
+    return 0;
+}
+)");
+    // Fail initialization, then each advance past ".", ".." and "file".
+    for (int step : {-1, 1, 2, 3})
+    {
+        SCOPED_TRACE(step);
+        fault.walk = step;
+        shell("mkdir d && echo keep >d/file && ./walk; echo walk=$?", "walk=0");
+        EXPECT_TRUE(fault.fired);
+        fault = {};
+        shell("./walk check; echo intact=$?", "intact=0");
+        fault.walk = step;
+        shell("mkdir d incoming && echo keep >d/file && ./walk replace; echo rename=$?", "rename=0");
+        EXPECT_TRUE(fault.fired);
+        fault = {};
+        shell("./walk check && rmdir incoming && echo preserved", "preserved");
+    }
+    shell("rm selected && mkdir selected && echo ready", "ready");
+    fault = {1};
+    shell("./fault x io; echo io=$?", "io=0");
+    EXPECT_TRUE(fault.fired);
+    fault = {};
+    shell("./fault x; echo exists=$?", "exists=0");
+
+    // Save the parent link count and leaf inode for the second guest mount.
+    for (std::string leaf : {"existing", "absent"})
+    {
+        if (leaf == "absent") shell("rmdir selected && echo ready", "ready");
+        fault = {1};
+        shell("./fault k " + leaf + "; echo result=$?", "result=0");
+        EXPECT_TRUE(fault.fired);
+        fault = {};
+        shell("./fault k " + leaf + " check; echo remount=$?", "remount=0");
+    }
+
+    // Synthesize a nearly full parent on its own disposable overlay.
+    // The normal remount/fsck fixture must retain real link counts.
+    changes = (dir / "limit.overlay").string();
+    {
+        auto volume = aux68k::mountExt2(image, changes);
+        ASSERT_TRUE(volume);
+        ASSERT_EQ(0, volume->create("/tmp/selected", true, 0700));
+        ext4_inode_ref ref{};
+        auto ino = volume->lookup("/tmp/selected").number;
+        ASSERT_EQ(0, ext4_fs_get_inode_ref(registeredDevice->fs, ino, &ref));
+        ext4_inode_set_links_cnt(ref.inode, INT16_MAX - 1);
+        ref.dirty = true;
+        ASSERT_EQ(0, ext4_fs_put_inode_ref(&ref));
+        ASSERT_TRUE(volume->sync());
+    }
+    fault = {2}; // Fail the parent lookup after the intermediate path walk.
+    shell("mkdir low low/a low/b && echo keep >low/b/file && cc probe.c -o limit && ./limit; echo limit=$?",
+          "limit=0", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+main(argc)
+int argc;
+{
+    struct stat a,b,file,s;
+    if(argc>1){
+        stat("arm",&s);
+        if(mkdir("selected/more",0700)!=-1 || errno!=5)return 11;
+        stat("off",&s);
+        if(stat("selected",&s) || s.st_nlink!=32767 || stat("selected/more",&s)!=-1 ||
+           errno!=2 || stat("selected/file",&s))return 12;
+        return 0;
+    }
+    if(mkdir("selected/child",0700) || stat("selected",&s) || s.st_nlink!=32767 ||
+       rmdir("selected/child") || stat("selected",&s) || s.st_nlink!=32766)return 7;
+    if(stat("low/a",&a) || stat("low/b",&b) || stat("low/b/file",&file))return 1;
+    if(rename("low/a","selected/a") || stat("selected",&s) || s.st_nlink!=32767 ||
+       stat("low",&s) || s.st_nlink!=3)return 2;
+    if(rename("selected/a","selected/z") || stat("selected/z",&s) || s.st_ino!=a.st_ino ||
+       stat("selected",&s) || s.st_nlink!=32767)return 3;
+    stat("arm",&s);
+    if(rename("low/b","selected/b")!=-1 || errno!=5)return 6;
+    stat("off",&s);
+    if(rename("low/b","selected/b")!=-1 || errno!=31 || stat("selected/b",&s)!=-1 || errno!=2)return 4;
+    if(stat("low/b",&s) || s.st_ino!=b.st_ino || stat("low/b/file",&s) ||
+       s.st_ino!=file.st_ino || stat("low",&s) || s.st_nlink!=3 ||
+       stat("selected",&s) || s.st_nlink!=32767)return 5;
+    if(mkdir("selected/z",0700)!=-1 || errno!=17)return 8;
+    if(mkdir("selected/more",0700)!=-1 || errno!=31 ||
+       stat("selected/more",&s)!=-1 || errno!=2)return 9;
+    if(close(creat("selected/file",0600)) || stat("selected",&s) || s.st_nlink!=32767)return 10;
+    if(rename("low/b","selected/z") || stat("selected/z/file",&s) || s.st_ino!=file.st_ino ||
+       stat("selected",&s) || s.st_nlink!=32767 || stat("low",&s) || s.st_nlink!=2)return 13;
+    return 0;
+}
+)");
+    EXPECT_TRUE(fault.fired);
+    fault = {2};
+    shell("./limit check; echo remount=$?", "remount=0");
+    EXPECT_TRUE(fault.fired);
+    fault = {};
+    shell("test ! -d low/b && test ! -d selected/b && cat selected/z/file", "keep");
+#endif
+    fs::remove_all(dir);
+}
+#endif
+
 TEST(Aux68k, UfsOverlay)
 {
     namespace fs = std::filesystem;
@@ -105,6 +1116,20 @@ TEST(Aux68k, UfsOverlay)
         r.run(16);
         EXPECT_EQ(expected, r.status());
     };
+    auto noMetadata = [&](Runtime &r) {
+        for (unsigned selector : {15, 16, 143, 144, 145})
+        {
+            ASSERT_TRUE(r.put("/unsupported", program({
+                0x91c8, 0x203c, 0, selector, 0x4e4f, // null path or stdin
+                0x2040, 0x7001, 0x4e4f               // exit(errno)
+            })));
+            run(r, "/unsupported", 102);
+        }
+    };
+    {
+        Runtime temporary;
+        noMetadata(temporary);
+    }
     {
         Runtime r;
         std::ofstream(disk, std::ios::binary) << image.substr(0, 16384);
@@ -114,6 +1139,7 @@ TEST(Aux68k, UfsOverlay)
         run(r, "/alias", 42);
         ASSERT_EQ("", r.sync());
         EXPECT_FALSE(fs::exists(changes));
+        noMetadata(r);
         // stat("/old") and fstat(open("/old")) must expose the same
         // st_mtime, first from UFS and then from the replacement file.
         ASSERT_TRUE(r.put("/times", program({
@@ -127,6 +1153,28 @@ TEST(Aux68k, UfsOverlay)
         })));
         run(r, "/times", 0);
         EXPECT_EQ("\x12\x34\x56\x78", r.output());
+        // touch uses utime(path, NULL). Also check the second long of
+        // struct utimbuf and that a failed update doesn't change the file.
+        auto touch = [&](unsigned addr, int status) {
+            ASSERT_TRUE(r.put("/touch", program({
+                0x21fc, 0x2f6f, 0x6c64, 0x2000, // "/old"
+                0x21fc, 0x2345, 0x6789, 0x2104, // modtime
+                0x307c, 0x2000, 0x223c, addr >> 16, addr & 65535, 0x701e, 0x4e4f,
+                0x2040, 0x7001, 0x4e4f // exit(result or errno)
+            })));
+            run(r, "/touch", status);
+            run(r, "/times", 0);
+        };
+        touch(0x2100, 0);
+        EXPECT_EQ("\x23\x45\x67\x89", r.output());
+        touch(0xfffffffc, 14);
+        EXPECT_EQ("\x23\x45\x67\x89", r.output());
+        touch(0, 0);
+        auto now = r.output();
+        EXPECT_EQ(4u, now.size());
+        EXPECT_NE(std::string(4, 0), now);
+        EXPECT_NE("\x23\x45\x67\x89", now);
+        run(r, "/old", 42);
         ASSERT_TRUE(r.put("/old", program({0x4878, 7, 0x42a7, 0x7001, 0x4e40})));
         run(r, "/times", 0);
         auto mtime = r.output();
@@ -149,6 +1197,8 @@ TEST(Aux68k, UfsOverlay)
             0x2f00, 0x42a7, 0x7001, 0x4e40, 0x2f6e, 0x6577, 0})));
         run(r, "/unlink", 0);
         run(r, "/mkdir", 0);
+        for (int i = 0; i < 300; ++i)
+            ASSERT_TRUE(r.put("/tmp/tool" + std::to_string(i), program({0x4878, 42, 0x42a7, 0x7001, 0x4e40})));
         ASSERT_EQ("", r.sync());
     }
     {
@@ -157,6 +1207,7 @@ TEST(Aux68k, UfsOverlay)
         EXPECT_FALSE(r.start({"/old"}).empty());
         EXPECT_FALSE(r.start({"/alias"}).empty());
         EXPECT_FALSE(r.put("/new", "file"));
+        run(r, "/tmp/tool299", 42);
     }
     std::ifstream in(disk, std::ios::binary);
     EXPECT_EQ(image, std::string(std::istreambuf_iterator<char>(in), {}));
@@ -273,6 +1324,23 @@ TEST(Aux68k, TrapErrorReturnsThroughCarry)
     ASSERT_EQ("", r.start({"/test"}));
     r.run(10);
     EXPECT_EQ(9, r.status()) << r.error();
+}
+
+TEST(Aux68k, TerminalDetectionOnDuplicatedOutput)
+{
+    Runtime r;
+    ASSERT_TRUE(r.put("/test", program({
+        0x4878, 1, 0x42a7, 0x7029, 0x4e40, // dup(stdout)
+        0x4878, 0x2000, 0x2f3c, 0x4012, 0x5401, 0x2f00, 0x42a7,
+        0x7036, 0x4e40, // ioctl(dup, TCGETA, buf)
+        0x2f00, 0x42a7, 0x7001, 0x4e40 // exit(result or errno)
+    })));
+    ASSERT_EQ("", r.start({"/test"}, Runtime::Stdio::Terminal));
+    r.run(10);
+    EXPECT_EQ(0, r.status()) << r.error();
+    ASSERT_EQ("", r.start({"/test"}));
+    r.run(10);
+    EXPECT_EQ(25, r.status()) << r.error(); // ENOTTY on automation streams
 }
 
 TEST(Aux68k, BlockAndResume)
@@ -779,26 +1847,41 @@ TEST(Aux68k, ForkSharesOpenFilePosition)
 
 // High text leaves address zero available for tLOW. Use the same TRAP #0
 // stack layout as libmac1_s, including the slot for a return address.
-static std::string hybrid(std::initializer_list<unsigned> body)
+static std::string hybrid(std::initializer_list<unsigned> body, const std::string &coff = {})
 {
     auto image = program({
         0x42a7, 0x4878, 2, 0x4879, 0x1000, 0x0100, 0x42a7, 0x7005, 0x4e40, // open uinter0
         0x4878, 0x2000, 0x2f3c, 0x8004, 0x5132, 0x4878, 3, 0x42a7, 0x7036, 0x4e40, // UI_SYNC
         0x4878, 0x180, 0x42a7, 0x2f3c, 0x744c, 0x4f57, 0x4878, 3, 0x42a7, 0x7034, 0x4e40, // shmget
         0x4878, 0x2000, 0x4878, 1, 0x2f00, 0x42a7, 0x42a7, 0x7034, 0x4e40, // shmat
+    });
+    for (int off : {36, 40, 56, 60}) put(image, off, 0x10000000);
+    auto append = [&](std::initializer_list<unsigned> words) {
+        for (unsigned w : words)
+        {
+            image.push_back(w >> 8);
+            image.push_back(w);
+        }
+    };
+    if (!coff.empty())
+        append({0x4879, 0x1000, 0x0117, 0x2f3c, 0xc00a, 0x513f, 0x4878, 3, 0x42a7, 0x7036, 0x4e40}); // UI_SETCOFFNAME
+    append({
         0x4878, 0x2000, 0x2f3c, 0x800a, 0x5125, 0x4878, 3, 0x42a7, 0x7036, 0x4e40, // UI_ATTACHLAYER
         0x4878, 1, 0x2f3c, 0x2000, 0x5101, 0x4878, 3, 0x42a7, 0x7036, 0x4e40, // UI_SET
         0x2a78, 0x0904, 0x7034, 0xa11e, // movea.l CurrentA5,a5; NewPtr(52)
     });
-    for (int off : {36, 40, 56, 60}) put(image, off, 0x10000000);
-    for (unsigned w : body)
-    {
-        image.push_back(w >> 8);
-        image.push_back(w);
-    }
+    append(body);
     image.resize(88 + 256);
     image.append("/dev/uinter0\0", 14);
     image.append("\x08/mac/bin", 9);
+    if (!coff.empty())
+    {
+        image.append(10, 0);
+        put(image, 88 + 0x117, 1); // pid, path pointer and length
+        put(image, 88 + 0x11b, 0x10000121);
+        put(image, 88 + 0x11f, coff.size(), 2);
+        image.append(coff.c_str(), coff.size() + 1);
+    }
     put(image, 64, image.size() - 88);
     put(image, 24, image.size() - 88);
     return image;
@@ -1058,6 +2141,40 @@ static std::string resourceFile()
     data.replace(map + 50, 3, "\002hi");
     return data;
 }
+
+#ifdef EXECUTOR_TEST_EXT2
+// The exit status identifies the executable. Get1Resource reads its % companion.
+static void checkExt2Fork(const char *image, const std::string &changes)
+{
+    Runtime r([](uint32_t size) {
+        return std::shared_ptr<uint8_t>(new uint8_t[size](), std::default_delete<uint8_t[]>());
+    }, nullptr, [](uint16_t, uint8_t (&)[Runtime::qdSize]) { return true; });
+    ASSERT_EQ("", r.mount(image, changes));
+    const std::string path = "/tmp/via/../app";
+    for (bool sub : {false, true})
+    {
+        std::string dir = sub ? "/tmp/sub/" : "/tmp/";
+        auto file = resourceFile();
+        put(file, 0, 0x51607); // AppleDouble
+        file.replace(58, 4, sub ? "good" : "root");
+        ASSERT_TRUE(r.put(dir + "%app", file));
+        ASSERT_TRUE(r.put(dir + "app", hybrid({
+            0x42a7, 0x3f3c, 47, 0x42a7, 0xabf9, 0x588f, // attach timer
+            0x42a7, 0x3f3c, 46, 0x42a7, 0xabf9, 0x588f, // begin application
+            0x486d, 0xfffc, 0xa86e, 0xa912, // InitGraf, InitWindows
+            0x42a7, 0x2f3c, 0x5445, 0x5354, 0x3f3c, 7, 0xa81f, // Get1Resource('TEST', 7)
+            0x245f, 0x4878, 4, 0x2f12, 0x4878, 1, 0x42a7, 0x7004, 0x4e40, // write(1,*h,4)
+            0x307c, sub ? 42u : 43u, 0x7001, 0x4e4f
+        }, path)));
+    }
+    ASSERT_EQ("", r.start({path}));
+    r.run(64);
+    r.run(64);
+    EXPECT_EQ(42, r.status()) << r.error();
+    EXPECT_EQ("good", r.output());
+    ASSERT_EQ("", r.sync());
+}
+#endif
 
 TEST(Aux68k, HybridExitToShell)
 {

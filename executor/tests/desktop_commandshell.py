@@ -1,4 +1,4 @@
-"""Replay Apple's CommandShell on a private Q800 mount. Arguments: desktop, System image, raw disk."""
+"""Replay CommandShell on a private Q800 or ext2 disk. Arguments: desktop, System image, disk."""
 import json
 import os
 import subprocess
@@ -87,6 +87,10 @@ with tempfile.TemporaryDirectory() as work:
     request('aux-key command-n', 64)
     line('echo fresh')
     request('drawn')
+    if disk.endswith('.ext2'):
+        request('aux-stop')
+        request('aux-sync')
+        request('app')
     result = subprocess.run(args, env=dict(os.environ, QT_QPA_PLATFORM='offscreen', EXECUTOR_AUX_TRACE='1'),
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=45)
     log = result.stdout
@@ -112,6 +116,15 @@ with tempfile.TemporaryDirectory() as work:
         assert log.count('AUXDispatch selector=6 result=1') == 2
         assert log.count(' signal 1 handler=') == 2
         assert 'reaped orphan' in log.split(' signal 1 handler=', 1)[1]
+        if disk.endswith('.ext2'):
+            assert 'request aux-sync: true' in log and 'request app: "Finder"' in log
+            again = subprocess.run([desktop, '--system', system, '--data', work + '/again',
+                                    '--screenshot', work + '/again.png', '--screenshot-delay', '1', '--quit',
+                                    '--request', f'aux-mount {disk}\n{work}/changes',
+                                    '--request', 'aux-shell cat /tmp/note'],
+                                   env=dict(os.environ, QT_QPA_PLATFORM='offscreen'), check=True,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=45)
+            assert r'"output":"alpha beta\u000a"' in again.stdout, again.stdout[-1500:]
         # Keep raw input, arguments and file contents out of the coverage trace.
         for record in log.splitlines():
             if record.startswith(('  bridge ', '  path /mac/bin/%CommandShell')) or (

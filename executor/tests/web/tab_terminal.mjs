@@ -5,7 +5,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 
-const [dir, system, disk, png] = process.argv.slice(2);
+const [dir, system, disk, png, mode] = process.argv.slice(2);
 if (!fs.existsSync(system) || !fs.existsSync(disk)) process.exit(77);
 const { page, close } = await open(dir, {log:false});
 const screen = page.locator('#screen');
@@ -20,6 +20,7 @@ const expect = async text => {
 const command = async text => {
     for (const key of text) {
         if (key === '|') await page.keyboard.press('Shift+Backslash');
+        else if (key === '$') await page.keyboard.press('Shift+4');
         else if (key === '+') await page.keyboard.press('Shift+Equal');
         else if (key === ':') await page.keyboard.press('Shift+Semicolon');
         else if (key === '>') await page.keyboard.press('Shift+Period');
@@ -28,7 +29,97 @@ const command = async text => {
     }
     await page.keyboard.press('Enter');
 };
-try {
+
+async function editAndRecall() {
+    await page.keyboard.type('echo edix', {delay:50});
+    await page.keyboard.press('Backspace');
+    await command('t');
+    await expect('edit');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Backspace');
+    await command('ted');
+    await expect('edited');
+}
+
+async function nestedShell() {
+    // Drawn retains earlier frames. Require a prompt after this command's
+    // completed echo, before typing anything else into the shell.
+    async function prompted(text) {
+        await command(text);
+        let lines;
+        const result = await until(async () => {
+            lines = await ask('drawn');
+            const echo = lines.lastIndexOf('# ' + text);
+            const prompt = lines.lastIndexOf('# ');
+            if (echo >= 0 && prompt > echo) return lines.slice(echo + 1, prompt);
+        }, 6000);
+        assert(result, 'no fresh prompt after ' + text + ': ' + JSON.stringify(lines.slice(-16)));
+        return result;
+    }
+
+    async function pid(label) {
+        const [line] = await prompted('echo ' + label + ' $$');
+        assert.match(line, new RegExp('^' + label + ' [0-9]+$'));
+        return line.split(' ')[1];
+    }
+
+    const parent = await pid('parent');
+    assert((await prompted('ls')).length);
+    assert.deepEqual(await prompted('sh'), []);
+    assert.notEqual(await pid('child'), parent);
+    assert.deepEqual(await prompted('expr 419 + 73'), ['492']);
+    assert.deepEqual(await prompted('exit'), []);
+    assert.equal(await pid('resumed'), parent);
+    assert.deepEqual(await prompted('echo expr 27 + 5 | sh'), ['32']);
+    console.log('PASS nested sh prompts, return to parent, noninteractive piped sh');
+}
+
+// --aux-finder uses the fresh 7.0.1 (A/UX) fixture from tools/aux311/finder.py.
+// The fourth desktop icon follows executor, Host and Macintosh HD.
+async function finderSession() {
+    const visible = title => ask('windows').then(ws => ws.some(w => w.visible && w.title === title));
+    assert(await until(() => visible('Desktop'), 15000), 'Finder desktop');
+    await expect('UNIX');
+    const box = await screen.boundingBox();
+    await page.mouse.dblclick(box.x + box.width * 600/640, box.y + box.height * 207/480);
+    assert(await until(() => visible('UNIX'), 8000), 'Finder opened UNIX');
+    await expect('Terminal');
+    await page.keyboard.press('t', {delay:85});
+    await page.keyboard.press('Meta+o', {delay:85});
+    assert(await app('Terminal'), 'Terminal foreground');
+    assert(await until(() => visible('A/UX Terminal'), 8000), 'Terminal window');
+    await expect('# ');
+    console.log('PASS Finder opened Terminal at the shell prompt');
+
+    await nestedShell();
+
+    // Match complete QuickDraw lines so the echoed input cannot satisfy the checks.
+    await command('uname -a');
+    await expect('A/UX executor 3.1.1 SVR2 mc68040');
+    await command('cd /tmp');
+    await command('pwd');
+    await expect('/tmp');
+    await command('echo amber >sample');
+    await command('cat /tmp/sample');
+    await expect('amber');
+    await command('cat sample | sed s/am/tim/');
+    await expect('timber');
+    await editAndRecall();
+    await command('expr 6 + 7');
+    await expect('13');
+    assert(await visible('A/UX Terminal'));
+    await screen.screenshot({path:png});
+    await page.keyboard.press('Meta+q');
+    assert(await app('Finder'), 'Finder foreground after quit');
+    assert(await until(() => visible('UNIX'), 8000), 'UNIX still open');
+    await page.keyboard.press('Meta+w', {delay:85});
+    assert(await until(() => ask('windows').then(ws =>
+        !ws.some(w => w.visible && w.title === 'UNIX') &&
+        ws.some(w => w.visible && w.title === 'Desktop')), 8000), 'Finder closed UNIX');
+    console.log('PASS shell commands and quit to responsive Finder');
+}
+
+async function run() {
     await firstFrame(page);
     await page.setInputFiles('#add', system);
     await firstFrame(page);
@@ -37,6 +128,7 @@ try {
     assert(await app('Finder'));
     await page.setInputFiles('#add', disk);
     assert(await until(() => ask('volumes').then(names => names.includes('UNIX')), 15000));
+    if (mode === '--aux-finder') return finderSession();
     assert.equal(await ask('launch','UNIX:Terminal'),0);
     assert(await app('Terminal'));
     await screen.click({position:{x:100,y:100}});
@@ -99,14 +191,7 @@ try {
     await expect('hello');
     await command('expr 6 + 7');
     await expect('13');
-    await page.keyboard.type('echo edix', {delay:50});
-    await page.keyboard.press('Backspace');
-    await command('t');
-    await expect('edit');
-    await page.keyboard.press('ArrowUp');
-    await page.keyboard.press('Backspace');
-    await command('ted');
-    await expect('edited');
+    await editAndRecall();
     await command('echo kept >/tmp/test');
     await command('cat /tmp/test');
     await expect('kept');
@@ -136,6 +221,10 @@ try {
     assert(await app('Terminal'));
     await command('echo again');
     await expect('again');
+}
+
+try {
+    await run();
 } catch (e) {
     await screen.screenshot({path:png+'.failure.png',timeout:3000});
     throw e;

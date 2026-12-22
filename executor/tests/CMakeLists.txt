@@ -169,7 +169,27 @@ else()
         PROPERTIES LABELS executor
         DISCOVERY_TIMEOUT 30)
 
+    # Private disk and a long run. Build only on explicit request.
+    add_executable(executor_aux_gcc EXCLUDE_FROM_ALL aux_gcc.cpp)
+    target_link_libraries(executor_aux_gcc executor-host executor_platform_glue)
+    phoenix_exempt_from_hardening(executor_aux_gcc)
+    if(EMSCRIPTEN)
+        # A single worker reads the supplied File. No browser disk upload.
+        target_link_options(executor_aux_gcc PRIVATE -lworkerfs.js
+            -sEXPORTED_RUNTIME_METHODS=FS,WORKERFS -sENVIRONMENT=worker)
+    endif()
+
     add_executable(executor_aux_tests aux68k.cpp)
+    if(EXECUTOR_LWEXT4 AND NOT EMSCRIPTEN)
+        target_compile_definitions(executor_aux_tests PRIVATE EXECUTOR_TEST_EXT2=1)
+        target_link_libraries(executor_aux_tests ext2)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            target_compile_definitions(executor_aux_tests PRIVATE AUX_EXT2_FAULTS=1)
+            target_link_options(executor_aux_tests PRIVATE "LINKER:--wrap=ext4_device_register"
+                "LINKER:--wrap=ext4_raw_inode_fill"
+                "LINKER:--wrap=ext4_dir_iterator_init" "LINKER:--wrap=ext4_dir_iterator_next")
+        endif()
+    endif()
     target_link_libraries(executor_aux_tests gtest executor-host executor_platform_glue)
     phoenix_exempt_from_hardening(executor_aux_tests)
     gtest_discover_tests(executor_aux_tests TEST_PREFIX "executor."

@@ -9,7 +9,8 @@ Handoff, 2026-12-21. See [the latest handover](AUX-Handover.md),
 [CommandShell child exit and interrupts](AUX-Handover.md#commandshell-lifetime) passed on Qt and both WASM builds.
 The [Finder 00004d76 regression](AUX-Hybrid.md#qt-launch-stress) now passes.
 [Native cc and make](AUX311.md#build-a-c-program-in-commandshell)
-compile, link and run a two-file project. Use `make -a` after remount.
+compile, link and run a two-file project. Use `make -a` after a raw UFS remount.
+[Ext2](AUX311.md#private-ext2-developer-image) preserves timestamps.
 [Background jobs and vi](AUX-Handover.md#background-jobs-and-vi) passed
 the mounted replays. [Pipe backpressure](AUX-Scheduling.md#pipe-backpressure) passed with a slow reader. Scrollbar tracking
 with content remains a separate UI follow-up.
@@ -147,8 +148,11 @@ Other media variants may differ. Inspect them before assigning roles.
   already-running Terminal using Finder double-click. Preserve the busy
   shell. Define where arguments and output go before adding windows.
   Keep the executable bytes unchanged. The stock Finder remains the UI.
-* Decide persistent storage separately. Test an ext2 library against
-  existing image_io and overlays on native and WASM before adoption.
+* The [lwext4 ext2 probe](../../tools/aux311/ext2/README.md) used image_io
+  and the existing overlays on native and both WASM builds. A one-byte
+  edit with mtime dirtied two blocks. The [opt-in ext2 driver](AUX311.md#private-ext2-developer-image)
+  passes open-unlink-recreate and sparse extension. [Regular-file rename](AUX-Ext2-Rename.md)
+  preserves open destinations. Keep UFS for the reference disk.
   Check licensing, open-unlink, hard links, symlinks, rename, permissions,
   fork data, case collisions and Finder identity across remount. The
   reference tree had 504 symlinks and 522 regular inodes with multiple
@@ -167,8 +171,8 @@ issue separate. The ROM machine remains an optional hardware investigation.
 
 ## Kernel work remaining
 
-The [inventory](AUX-Coverage.md) and runtime dispatch agree on 48 of
-148 installed syscall slots with handlers. 100 lack routes. This count
+The [inventory](AUX-Coverage.md) and runtime dispatch agree on 58 of
+148 installed syscall slots with handlers. 90 lack routes. This count
 excludes ioctl, whose request families are counted separately. It includes
 partial handlers and counts aliases as separate slots. The four Q800
 Commando workloads used 20 slots. The two missing routes in that sample
@@ -178,8 +182,8 @@ were getdomainname (100) and _gettimeofday (136).
 |---|---|---|
 | Signals, job control and child lifetime | Guest kill, SIGHUP, SIGCLD, PTY SIGINT and integer sigcleanup cover the measured jobs. No waitpid, general sessions or foreground group switching. The initial task exiting ends the job. | Compare a background reader competing for the same PTY on Q800. |
 | Blocking I/O and time | Blocking pipe writers park and resume. Select handles read readiness with zero or infinite timeout. No general timers, alarm or gettimeofday. | Check SIGPIPE on early reader exit, write readiness, read timeout and alarm interruption. |
-| UNIX file semantics | [Block overlays](AUX311.md#mount-the-q800-disk) persist. Missing rename, link creation, readlink, truncate by length, fsync, locking, filesystem statistics and most metadata mutation. | Save via temporary file and rename, reopen after reset, then compile, link and run a small C program from the mounted tools. |
-| Identity and access | Fixed root identity, partial mode metadata, no permissions enforcement, user or group switching. | Compare file creation, umask and access checks as two users on Q800. |
+| UNIX file semantics | [Block overlays](AUX311.md#mount-the-q800-disk) persist. [Hard links](AUX-Ext2-Links.md) work on ext2 regular files. [Symbolic links and readlink](AUX-Ext2-Symlinks.md) work on mounted ext2. [Directory moves](AUX-Ext2-Directory-Rename.md) support unused destinations and [empty directories](AUX-Ext2-Directory-Replacement.md). Missing final symlink moves, truncate by length, fsync, locking and filesystem statistics. [Guest utimes](AUX-Ext2-Times.md) works on ext2. | Save via temporary file and rename, reopen after reset, then compile, link and run a small C program from the mounted tools. |
+| Identity and access | Fixed root identity. [Modes and ownership](AUX-Ext2-Metadata.md) persist on ext2. No permission enforcement or user or group switching. | Compare file creation, umask and access checks as two users on Q800. |
 | Address spaces and IPC | Fork copies pages. Per-task mappings and heap growth are bounded. Only the Toolbox low-memory shared segment is modeled. Message queues and semaphore services are absent. | Measure the first failing allocation in a compiler workload. Test two processes sharing a segment and a semaphore. |
 | Sockets and devices | No socket family, local socket pairs, general device drivers or network stack. PTYs and uinter0 implement selected operations. | Start with socketpair and select. An X client also needs a functioning X server and the separate Macintosh communications path. |
 
@@ -193,14 +197,14 @@ Snapshot from the Q800 disk on 2026-12-21. Each number is an installed
 slot without a runtime case. Some names are kernel entry points, some
 slots are aliases and some network entries point to `netdown` on this
 kernel. Check the guest wrapper and reference behaviour before adding a
-handler. This list excludes missing behaviour inside the 45 routed slots,
+handler. This list excludes missing behaviour inside the 58 routed slots,
 including signal delivery, nonblocking pipe writes and timed select.
 
 | Area | Count | Slot and name |
 |---|---:|---|
 | Signals, process groups and waiting | 7 | `29 pause`, `132 sigpause`, `133 sigstack`, `147 setpgid`, `148 getcterm`, `149 sigpending`, `151 waitpid` |
 | Clocks, alarms and accounting | 12 | `25 stime`, `27 alarm`, `43 times`, `44 profil`, `51 sysacct`, `134 getitimer`, `135 setitimer`, `136 _gettimeofday`, `137 _settimeofday`, `138 adjtime`, `168 gettimeofday`, `169 settimeofday` |
-| Names, metadata and permissions | 16 | `9 link`, `14 mknod`, `15 chmod`, `16 chown`, `18 ostat`, `28 ofstat`, `30 utime`, `112 symlink`, `113 readlink`, `123 rename`, `143 fchmod`, `144 fchown`, `145 utimes`, `160 chnod`, `164 fsetxinfo`, `165 setxinfo` |
+| Names, metadata and permissions | 6 | `14 mknod`, `18 ostat`, `28 ofstat`, `160 chnod`, `164 fsetxinfo`, `165 setxinfo` |
 | File data, locking and async I/O | 12 | `36 sync`, `45 lock`, `56 locking`, `105 flock`, `106 readv`, `114 truncate`, `115 ftruncate`, `116 fsync`, `153 asioread`, `154 asiowrite`, `155 asiowait`, `170 fexpand` |
 | Filesystems and mounts | 6 | `22 unmount`, `61 chroot`, `117 statfs`, `118 fstatfs`, `141 mount`, `142 umount` |
 | User and group identity | 6 | `23 setuid`, `46 setgid`, `88 setregid`, `89 setreuid`, `102 getgroups`, `103 setgroups` |
@@ -271,7 +275,7 @@ both Qt and WASM as these paths become reachable.
 |---|---|
 | ExitToShell | The measured SIGTERM handler never returns. Check ignored and default dispositions separately from SIGINT and SIGCLD. |
 | Console and job control | /dev/console writes to the session output. Console reads remain unsupported. Terminal Control-C currently replaces the shell. CommandShell passed the foreground pipeline and exit replay. Background job cleanup passed for a shell loop. Test a background reader next. |
-| Process and file semantics | See [runtime limits](AUX311.md#implementation). Test children surviving parent exit, descriptor sharing, metadata, permissions and IPC as real programs need them. The mounted cc and make replays passed. AUXTREE2 omits file times, so a saved edit can be missed after remount. Use `make -a` to force the rebuild. GCC has run only in QEMU. |
+| Process and file semantics | See [runtime limits](AUX311.md#implementation). Test children surviving parent exit, descriptor sharing, metadata, permissions and IPC as real programs need them. The mounted cc and make replays passed. AUXTREE2 omits file times, so a saved edit can be missed after remount. Use `make -a` to force the rebuild. The [native GCC bootstrap](AUX311.md#gcc-bootstrap-on-ext2) passed on ext2. |
 | Media and persistence | P1/P2 still need pinned original media, a clean 3.1.1 install and comparison with the fixed-layout UFS reader. At F1, verify links, resource companions, case and permissions survive remount. Closing Terminal currently loses UNIX changes. |
 | X11 | Before claiming MacX works, resolve [Communications Toolbox discovery](../cpu/AUX311.md) separately from UNIX sockets. Verify a listener, xdpyinfo and an original X client. |
 

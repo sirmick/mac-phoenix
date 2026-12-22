@@ -481,7 +481,7 @@ NOTES = {
     'IO/2000746A': 'Accepts console registration only. Readiness is polled, without asynchronous signals.',
     'IO/80047469': 'Routes guest console output within this session only.',
     'IO/40067474': 'Reads the local special characters from guest terminal state.',
-    'IO/40125401': 'Guest console and PTY settings. Regular files and stream descriptors still return ENOTTY.',
+    'IO/40125401': 'Reads guest console, PTY and packaged Terminal settings. Files, pipes and automation streams return ENOTTY.',
 }
 
 

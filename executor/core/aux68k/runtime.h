@@ -43,8 +43,9 @@ class Runtime
     std::string sync();
     bool importFile(const std::string &path, std::istream &input);
     bool put(const std::string &path, std::string bytes);
+    enum class Stdio { Streams, Terminal };
     // Empty error on success. argv[0] names the executable.
-    std::string start(const std::vector<std::string> &argv);
+    std::string start(const std::vector<std::string> &argv, Stdio stdio = Stdio::Streams);
     // Abandon the job, retaining the imported tools and session files.
     void stop();
     bool input(const std::string &bytes, bool eof = false);

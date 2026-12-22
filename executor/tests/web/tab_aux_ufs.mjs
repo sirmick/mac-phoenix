@@ -1,22 +1,49 @@
-// Private Q800 disk. The browser reads a File directly, outside the web root.
+// Private Q800 or ext2 developer disk. The browser reads a File directly, outside the web root.
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { open, firstFrame, request, until, pickSystem } from './harness.mjs';
 
-const [dir, image, disk] = process.argv.slice(2);
-const { page, close } = await open(dir, { log: false });
+const [dir, image, disk, ...flags] = process.argv.slice(2);
+const local = flags.includes('--local');
+const ext2 = disk.endsWith('.ext2');
+const prefix = '/api/sync/overlays/' + (ext2 ? 'aux-ext2-' : 'aux-tree-');
+const system = path.basename(image);
+const { page, close } = await open(dir, { log: false, ...(local ? {
+    images: path.dirname(image), include: [system],
+    query: 'local=1&disk=disks/' + encodeURIComponent(system) + '&system=' + encodeURIComponent(system),
+} : {}) });
+const transfers = [], uploads = [];
+page.on('request', req => {
+    if (!req.url().includes(prefix)) return;
+    transfers.push(req.method());
+    if (ext2 && req.method() === 'POST') uploads.push(req.postDataBuffer().length);
+});
 try {
-    await firstFrame(page);
-    await page.setInputFiles('#add', image);
-    await firstFrame(page);
-    await pickSystem(page, path.basename(image));
-    await firstFrame(page, 60000);
+    if (!local) {
+        await firstFrame(page);
+        await page.setInputFiles('#add', image);
+        await firstFrame(page);
+        await pickSystem(page, system);
+    }
     for (const reload of [false, true]) {
-        if (reload) {
-            await page.reload();
-            await firstFrame(page, 60000);
-        }
+        if (reload) await page.reload();
+        await firstFrame(page, 60000);
         assert(await until(async () => (await request(page, 'app')) === 'Finder', 30000));
+        // Finder can be foreground before System 7 shows its shutdown alert.
+        if (reload && local) {
+            let pressed = false;
+            assert(await until(async () => {
+                const visible = (await request(page, 'windows')).filter(w => w.visible);
+                const dialogs = visible.filter(w => w.kind === 2);
+                if (!dialogs.length) return visible.some(w => w.title === 'Desktop');
+                if (!pressed && dialogs.length === 1 && dialogs[0].title === "Please Don't Get this Often") {
+                    await page.locator('#screen').focus();
+                    await page.keyboard.press('Enter');
+                    pressed = true;
+                }
+                return false;
+            }, 5000), 'Finder Desktop still missing or blocked after local reload');
+        }
         await page.evaluate(() => {
             const el = document.createElement('input');
             el.type = 'file';
@@ -24,26 +51,64 @@ try {
             document.body.appendChild(el);
         });
         await page.setInputFiles('#ufs', disk);
-        const mounted = await page.evaluate(() =>
+        const mount = () => page.evaluate(() =>
             executor.request('aux-mount', document.querySelector('#ufs').files[0]));
+        const mounted = await mount();
         assert.equal(mounted, true, mounted.error);
-        const cmd = reload ? 'cat /tmp/ufs-test' : 'rm /tmp/payload && echo hello >/tmp/ufs-test';
-        if (!reload) await pipeTest(page);
-        let r = await request(page, 'aux-shell', cmd);
-        let output = r.output;
-        for (let i = 0; i < 100 && r.status === -1; ++i) {
-            r = await request(page, 'aux-poll');
-            output += r.output;
+        const db = await page.evaluate(async () =>
+            (await indexedDB.databases()).some(d => d.name === 'executor-aux-ufs'));
+        assert.equal(db, local && !ext2);
+        if (reload) assert.equal(transfers.filter(m => m === 'GET').length, local ? 0 : 2);
+        if (flags.includes('--gcc')) {
+            // A private ext2 copy containing the native bootstrap output.
+            const cmd = reload ? 'cd /tmp/bootstrap && ./web; echo web=$?' :
+                "cd /tmp/bootstrap; echo 'int main(){return 47;}' >web.c; " +
+                "./xgcc -v -B/tmp/bootstrap/ web.c -o web && ./web; echo web=$?";
+            const output = await shell(page, cmd);
+            if (!reload) {
+                assert.match(output, /\/tmp\/bootstrap\/cpp /);
+                assert.match(output, /\/tmp\/bootstrap\/cc1 /);
+            }
+            assert.match(output, /web=47/);
+            console.log(reload ? 'PASS reloaded program returned 47' : 'PASS stage 3 built a program returning 47');
+            assert.equal(await request(page, 'aux-reset'), true);
+            continue;
         }
-        assert.equal(r.status, 0, r.error);
-        if (reload) assert.equal(output, 'hello\n');
+        let cmd = reload ? 'cat /tmp/ufs-test' : 'rm /tmp/payload && echo hello >/tmp/ufs-test';
+        if (ext2) {
+            // Check atime before cat can read the file on reload.
+            if (reload) await shell(page, 'cd /tmp && ./stamp check');
+            const prefix = 'n'.repeat(254);
+            if (reload) cmd = `cd /tmp && cat ${prefix} ${prefix}f && cat sym && rm sym && cat ufs-test`;
+            else cmd += ' && ln /tmp/ufs-test /tmp/peer && echo linked >/tmp/peer' +
+                        ' && chmod 640 /tmp/peer && chown 123 /tmp/peer && chgrp 45 /tmp/peer && rm /tmp/peer' +
+                        ' && ln -s ufs-test /tmp/sym' +
+                        ` && cd /tmp && echo short >${prefix} && echo full >${prefix}f`;
+        }
+        if (!reload) await pipeTest(page);
+        const output = await shell(page, cmd);
+        if (ext2 && !reload) {
+            const stamp = `#include <sys/types.h>
+#include <sys/stat.h>
+long t[]={111,123,222,456};
+main(argc) int argc; {
+    struct stat s;
+    if(argc==1 && utimes("sym",t))return 1;
+    return stat("ufs-test",&s) || s.st_atime!=111 || s.st_mtime!=222;
+}`;
+            await shell(page, `cd /tmp && echo '${stamp}' >stamp.c && cc stamp.c -o stamp && ./stamp`);
+        }
+        if (ext2) assert.match(await shell(page, 'ls -ln /tmp/ufs-test'), /^-rw-r-----\s+1\s+123\s+45\s+7\s/);
+        if (reload) assert.equal(output, ext2 ? 'short\nfull\nlinked\nlinked\n' : 'hello\n');
         assert.equal(await request(page, 'aux-sync'), true);
+        assert.equal(transfers.includes('POST'), !local);
+        if (local) assert.deepEqual(transfers, []);
         if (reload) {
-            let shell = await request(page, 'aux-exec', '/mac/bin/CommandShell');
-            assert.equal(shell.status, -1, shell.error);
+            let job = await request(page, 'aux-exec', '/mac/bin/CommandShell');
+            assert.equal(job.status, -1, job.error);
             assert(await until(async () => {
-                shell = await request(page, 'aux-poll');
-                if (shell.error) throw Error(shell.error);
+                job = await request(page, 'aux-poll');
+                if (job.error) throw Error(job.error);
                 return (await request(page, 'drawn')).includes('# ');
             }, 20000, 100));
             await page.locator('#screen').focus();
@@ -134,11 +199,34 @@ try {
             for (let i = 0; i < 32; ++i) await poll();
             await type('echo fresh', 'fresh');
             assert.equal(await request(page, 'app'), 'CommandShell');
+            if (ext2) {
+                await type('cd /tmp');
+                await type("echo 'int value(){return 44;}' > value.c");
+                await type('echo edit-saved', 'edit-saved');
+                assert.equal(await request(page, 'aux-reset'), true);
+                assert.equal(await mount(), true);
+                const result = await shell(page, 'cd /tmp && make && ./sum; echo result=$?');
+                assert.match(result, /cc -O -c value.c/);
+                assert.doesNotMatch(result, /cc -O -c main.c/);
+                assert.match(result, /result=44/);
+                assert.match(await shell(page, 'cd /tmp && make'), /up to date/);
+            }
         }
         assert.equal(await request(page, 'aux-reset'), true);
     }
 } finally {
     await close();
+}
+
+async function shell(page, cmd) {
+    let r = await request(page, 'aux-shell', cmd);
+    let output = r.output;
+    for (let i = 0; i < 100 && r.status === -1; ++i) {
+        r = await request(page, 'aux-poll');
+        output += r.output;
+    }
+    assert.equal(r.status, 0, r.error || output);
+    return output;
 }
 
 async function pipeTest(page) {
@@ -154,8 +242,30 @@ async function pipeTest(page) {
         }
         await executor.request('write', ['/tmp/payload', data]);
     }, size);
-    assert.equal(await request(page, 'aux-load', '/tmp/payload /tmp/payload'), true);
-    // Same Finder icon layout as tab_finder.mjs on the private 7.6.1 image.
+    const load = () => request(page, 'aux-load', '/tmp/payload /tmp/payload');
+    if (local) {
+        assert.equal(await load(), true);
+    } else {
+        // The failed upload must remain retryable, including across a
+        // failed reset. The pipeline below reads the original payload.
+        const routePattern = '**' + prefix + '*';
+        await page.route(routePattern, route => route.fulfill({ status: 503 }));
+        assert.match((await load()).error, /503/);
+        assert.match((await request(page, 'aux-reset')).error, /503/);
+        await page.unroute(routePattern);
+        assert.equal(await request(page, 'aux-sync'), true);
+    }
+    if (ext2 && !local) {
+        // The multi-megabyte payload is still present. A small second
+        // file should cost just its data and changed metadata blocks.
+        const start = uploads.length;
+        await shell(page, 'echo tiny >/tmp/tiny');
+        const bytes = uploads.slice(start).reduce((a, b) => a + b, 0);
+        console.log('small edit after 3 MiB import', bytes, 'uploaded bytes');
+        assert(bytes > 0 && bytes < 64 * 1024);
+    }
+    // Direct boot puts the System disk first. Standalone has executor
+    // and Host above it on the private 7.6.1 desktop.
     await page.waitForTimeout(3000);
     const box = await page.locator('#screen').boundingBox();
     const diskOpen = async () => (await request(page, 'windows'))
@@ -167,7 +277,7 @@ async function pipeTest(page) {
     assert.equal(r.status, -1, JSON.stringify(r));
     const latencies = [];
     let opened = false;
-    await page.mouse.dblclick(box.x + box.width * 600 / 640, box.y + box.height * 155 / 480);
+    await page.mouse.dblclick(box.x + box.width * 600 / 640, box.y + box.height * (local ? 51 : 155) / 480);
     assert(await until(async () => {
         const t = performance.now();
         assert.equal(await request(page, 'app'), 'Finder');

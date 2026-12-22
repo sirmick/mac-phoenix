@@ -278,7 +278,7 @@ func putHead(buf *bytes.Buffer, kind, a, b uint32) {
 
 // The blocks newer than since: (version, reset since, their numbers and
 // places). The caller reads them with readBlock and then calls done.
-func (o *overlay) since(since int64) (version uint32, reset bool, blocks []uint32, places []int64) {
+func (o *overlay) since(since int64) (version uint32, reset bool, blocks []uint32, places []int64, size int64) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	for b, at := range o.index {
@@ -293,7 +293,7 @@ func (o *overlay) since(since int64) (version uint32, reset bool, blocks []uint3
 	if len(blocks) > 0 {
 		o.readers++
 	}
-	return o.version, int64(o.reset) > since, blocks, places
+	return o.version, int64(o.reset) > since, blocks, places, o.size
 }
 
 func (o *overlay) readBlock(off int64, buf []byte) error {
@@ -655,7 +655,7 @@ func (s *OverlayStore) serve(c *ctx, key string, since int64) error {
 	if err != nil {
 		return err
 	}
-	version, reset, blocks, places := o.since(since)
+	version, reset, blocks, places, size := o.since(since)
 	if len(blocks) > 0 {
 		defer o.done()
 	}
@@ -664,6 +664,7 @@ func (s *OverlayStore) serve(c *ctx, key string, since int64) error {
 	h.Set("Content-Type", "application/octet-stream")
 	h.Set("Content-Length", strconv.Itoa(len(blocks)*record))
 	h.Set("X-Sync-Version", strconv.FormatUint(uint64(version), 10))
+	h.Set("X-Sync-Size", strconv.FormatInt(size, 10))
 	if reset {
 		h.Set("X-Sync-Reset", "1")
 	} else {

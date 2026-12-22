@@ -55,7 +55,7 @@ func blocks(t *testing.T, s *OverlayStore, key string, since int64) (uint32, boo
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, reset, bs, places := o.since(since)
+	v, reset, bs, places, _ := o.since(since)
 	out := map[uint32]byte{}
 	buf := make([]byte, block)
 	for i, b := range bs {

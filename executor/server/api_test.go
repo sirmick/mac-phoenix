@@ -317,7 +317,8 @@ func TestAPIOverlaySync(t *testing.T) {
 	_, v = post("base=1", cat(rec(7, 3), rec(9, 4)))
 	v2 := int(v["version"].(float64))
 	res, data := l.req("GET", "/api/sync/overlays/a.img-x?since=0", nil)
-	if res.Header.Get("X-Sync-Version") != fmt.Sprint(v2) || fmt.Sprint(records(data)) != fmt.Sprint(map[uint32]byte{0: 1, 7: 3, 9: 4}) {
+	if res.Header.Get("X-Sync-Version") != fmt.Sprint(v2) || res.Header.Get("X-Sync-Size") != "1048576" ||
+		fmt.Sprint(records(data)) != fmt.Sprint(map[uint32]byte{0: 1, 7: 3, 9: 4}) {
 		t.Errorf("since 0: %v %v", res.Header, records(data))
 	}
 	if _, data := l.req("GET", "/api/sync/overlays/a.img-x?since=1", nil); len(data) != 2*4100 {

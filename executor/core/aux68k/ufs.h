@@ -30,6 +30,8 @@ class Ufs
     static constexpr uint32_t block = 8192;
     bool read(Node node, uint32_t pos, char *out, size_t count);
     uint64_t identity() const { return fingerprint; }
+    uint64_t partitionBytes() const { return length; }
+    uint64_t inodeCount() const { return uint64_t(groups) * 1920; }
 
   private:
     std::ifstream disk;
