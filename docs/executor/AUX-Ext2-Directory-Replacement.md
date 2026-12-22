@@ -49,4 +49,29 @@ link count from a later listing. Relative lookup after rename, inode
 reuse, nonzero offsets, metadata isolation and remount were tested here
 on Executor only. Executor returns EBUSY for an empty target used as a
 live cwd so relative paths cannot silently enter a different tree.
-Measure that case on Q800 next. Final symlink moves remain unsupported.
+Final symlink moves remain unsupported.
+
+## Working directory discrepancy
+
+Four isolated Q800 tests ran as root with same-parent absolute paths.
+The caller or a child used the empty destination as its working directory,
+with and without an extra open directory descriptor. Apple allowed all
+four replacements. The source tree appeared at the absolute destination
+path. Relative stat of dot and of the incoming child returned ENOENT for
+the process left in the displaced directory. An extra descriptor retained
+the old inode with zero links.
+
+The same guest probes on Executor returned EBUSY (16), leaving both
+trees unchanged. Keep this restriction until a displaced working directory
+can be represented independently of the replacement. Do not redirect
+relative operations to the incoming tree. Cross-parent replacement of a
+live working directory and lookup of its parent remain unmeasured.
+
+## Independent verification
+
+For open destinations outside the working-directory restriction, the
+integrated build passed the selected Linux (39), single-thread WASM (35)
+and threaded WASM (38) tests. Four Chromium runs checked both directory
+layouts and regular-file replacement through reload and remount. Native
+checks also covered directory iteration failures and artificial link
+saturation. These tests do not establish rollback after late I/O errors.

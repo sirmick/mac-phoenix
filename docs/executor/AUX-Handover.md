@@ -121,7 +121,19 @@ times (#43). They completed these builds without those calls.
 
 ## Next session
 
-Checkpoint, 2026-12-22. The per-test short hashes in the A/UX notes
+Checkpoint, 2026-12-22. The original Finder runs in classic mode.
+The ext2 driver is opt-in, and the UNIX runtime covers 58 of 148
+inventoried syscall slots including partial handlers. The reference
+remains Apple's Q800 kernel. Product builds do not include Apple media.
+
+[Directory moves](AUX-Ext2-Directory-Rename.md), [open directory
+replacement](AUX-Ext2-Directory-Replacement.md), [access times](AUX-Ext2-Atime.md)
+and [checkpoint retry](AUX-Ext2-Write-Status.md) have independent native
+and browser checks. Keep a failed save mounted and retry aux-sync. The
+driver has no journal. Late write failures during a directory move can
+leave inconsistent entries or counts.
+
+The per-test short hashes in the A/UX notes
 refer to the local development history. The publication branch groups
 those changes and excludes private workspace transcripts.
 
@@ -130,9 +142,9 @@ those changes and excludes private workspace transcripts.
    returning the calling process's existing layer. Verify folder and
    Trash moves and a responsive Finder afterwards. Do not advertise
    A/UX Gestalt until the UNIX volume and startup selectors are ready.
-2. Check [empty directory replacement](AUX-Ext2-Directory-Replacement.md)
-   when a process holds the target as its working directory. Executor
-   currently returns EBUSY. Keep late write failures and moves of final
+2. Address the measured [working directory discrepancy](AUX-Ext2-Directory-Replacement.md#working-directory-discrepancy).
+   Apple permits replacing a live working directory and subsequent relative
+   stat fails with ENOENT. Executor currently returns EBUSY. Keep late write failures and moves of final
    symlinks separate. The [directory block fix](AUX-Ext2-Directory-Blocks.md)
    only establishes getdirentries behavior at aligned offsets.
 3. The [Terminal identification fix](AUX-Terminal-TTY.md) lets plain sh
