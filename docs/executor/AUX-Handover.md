@@ -5,7 +5,9 @@ for CommandShell and the automation session. Native saves a separate
 overlay. Both WASM builds save changes to the companion server by default.
 Use `?local=1` for browser-local storage. [Ext2](AUX311.md#private-ext2-developer-image)
 uses OPFS and the raw UFS mount uses IndexedDB. The packaged
-Terminal still runs in its own temporary tree.
+Terminal still runs in its own temporary tree. The [Finder launch and
+interactive Terminal tests](AUX-Finder-Terminal.md) passed all five
+independent sessions on Qt and both WASM builds.
 
 **[Start here next session](#next-session).** Read [scheduling and ownership](AUX-Scheduling.md)
 for the Q800 evidence, private reference paths and threaded build. The
@@ -25,7 +27,7 @@ UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
 * [Output and Error](AUX-Hybrid.md#h4--output-and-error) now use
   CDEF 257 and the original shell. The local coverage report at
   `build/h4/aux-coverage.html` shows 170/172 routed, 169 reached in Qt,
-  159 Pascal and 20 register adapters, with 312/1,315 candidate routes.
+  159 Pascal and 20 register adapters, with 313/1,315 candidate routes.
   [Manual work remaining](AUX-Coverage.md#where-manual-work-remains).
 * [Files to search](AUX-Hybrid.md#h3--files-to-search) uses the private
   UNIX tree. Qt runs grep on a selected file. Chromium also covers
@@ -143,7 +145,9 @@ QA on 852e064a1 in native and both Chromium builds, with server and
 local storage. Native also checked the removed working directory and
 COFF resource companion. [Full-length ext2 names](AUX-Ext2-Names.md) passed
 native and both browser storage modes on f58da7b88. [Mode and ownership](AUX-Ext2-Metadata.md)
-passed remount checks on 0aa2ba097. Next compare utimes against Q800.
+passed remount checks on 0aa2ba097. [Guest utimes](AUX-Ext2-Times.md)
+passed native and all four browser replays on 960fa7a5a. Next compare
+access-time changes on reads.
 Watch for the intermittent threaded browser prompt timeout on reload.
 
 The [pipe replay](AUX-Scheduling.md#pipe-backpressure) passed on Qt and
@@ -255,7 +259,7 @@ and disk data out of the web root and Git.
   both Chromium hybrid suites passed on the final runs.
 
 See [kernel gaps and acceptance tests](AUX-Roadmap.md#kernel-work-remaining)
-and [all 91 missing syscall slots](AUX-Roadmap.md#missing-syscall-slots).
+and [all 90 missing syscall slots](AUX-Roadmap.md#missing-syscall-slots).
 The two missing calls in the Commando sample are getdomainname and
 _gettimeofday.
 

@@ -1,5 +1,6 @@
 #pragma once
 #include "ufs.h"
+#include <optional>
 
 namespace aux68k
 {
@@ -13,7 +14,7 @@ struct WritableVolume
     virtual bool readlink(const std::string &, std::string &) = 0;
     virtual bool read(uint32_t ino, uint32_t pos, char *data, size_t count) = 0;
     virtual int write(uint32_t ino, uint32_t pos, const char *data, size_t count, uint32_t time) = 0;
-    virtual bool touch(uint32_t ino, uint32_t time) = 0;
+    virtual bool touch(uint32_t ino, uint32_t mtime, std::optional<uint32_t> atime) = 0;
     virtual bool truncate(uint32_t ino, uint32_t time) = 0;
     virtual int create(const std::string &, bool directory, uint16_t mode) = 0;
     virtual int remove(const std::string &, bool directory, std::string *hold) = 0;
@@ -22,7 +23,7 @@ struct WritableVolume
     struct Metadata
     {
         uint16_t mode = 0, links = 1;
-        uint32_t uid = 0, gid = 0, ctime = 0;
+        uint32_t uid = 0, gid = 0, atime = 0, mtime = 0, ctime = 0;
     };
     virtual bool metadata(uint32_t ino, Metadata &) = 0;
     // A negative mode leaves permissions alone. 0xffff leaves an ID alone.

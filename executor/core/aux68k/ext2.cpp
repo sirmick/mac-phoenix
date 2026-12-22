@@ -159,11 +159,16 @@ struct Volume final : WritableVolume
         return !ext4_fread(&f, data, count, &got) && got == count;
     }
 
-    bool touch(uint32_t ino, uint32_t time) override
+    bool touch(uint32_t ino, uint32_t time, std::optional<uint32_t> atime) override
     {
         dirty = true;
         ext4_inode_ref ref{};
         if (ext4_fs_get_inode_ref(disk.device.fs, ino, &ref)) return false;
+        if (atime)
+        {
+            ext4_inode_set_access_time(ref.inode, *atime);
+            ext4_inode_set_change_inode_time(ref.inode, std::time(nullptr));
+        }
         ext4_inode_set_modif_time(ref.inode, time);
         ref.dirty = true;
         return !ext4_fs_put_inode_ref(&ref);
@@ -173,7 +178,7 @@ struct Volume final : WritableVolume
     {
         dirty = true;
         ext4_file f{mp, ino, O_RDWR, 0, 0};
-        return !ext4_ftruncate(&f, 0) && touch(ino, time);
+        return !ext4_ftruncate(&f, 0) && touch(ino, time, std::nullopt);
     }
 
     int write(uint32_t ino, uint32_t pos, const char *data, size_t count, uint32_t time) override
@@ -260,6 +265,8 @@ struct Volume final : WritableVolume
         out.links = ext4_inode_get_links_cnt(ref.inode);
         out.uid = ext4_inode_get_uid(ref.inode);
         out.gid = ext4_inode_get_gid(ref.inode);
+        out.atime = ext4_inode_get_access_time(ref.inode);
+        out.mtime = ext4_inode_get_modif_time(ref.inode);
         out.ctime = ext4_inode_get_change_inode_time(ref.inode);
         return !ext4_fs_put_inode_ref(&ref);
     }

@@ -72,6 +72,8 @@ try {
         }
         let cmd = reload ? 'cat /tmp/ufs-test' : 'rm /tmp/payload && echo hello >/tmp/ufs-test';
         if (ext2) {
+            // Check atime before cat can read the file on reload.
+            if (reload) await shell(page, 'cd /tmp && ./stamp check');
             const prefix = 'n'.repeat(254);
             if (reload) cmd = `cd /tmp && cat ${prefix} ${prefix}f && cat sym && rm sym && cat ufs-test`;
             else cmd += ' && ln /tmp/ufs-test /tmp/peer && echo linked >/tmp/peer' +
@@ -81,6 +83,17 @@ try {
         }
         if (!reload) await pipeTest(page);
         const output = await shell(page, cmd);
+        if (ext2 && !reload) {
+            const stamp = `#include <sys/types.h>
+#include <sys/stat.h>
+long t[]={111,123,222,456};
+main(argc) int argc; {
+    struct stat s;
+    if(argc==1 && utimes("sym",t))return 1;
+    return stat("ufs-test",&s) || s.st_atime!=111 || s.st_mtime!=222;
+}`;
+            await shell(page, `cd /tmp && echo '${stamp}' >stamp.c && cc stamp.c -o stamp && ./stamp`);
+        }
         if (ext2) assert.match(await shell(page, 'ls -ln /tmp/ufs-test'), /^-rw-r-----\s+1\s+123\s+45\s+7\s/);
         if (reload) assert.equal(output, ext2 ? 'short\nfull\nlinked\nlinked\n' : 'hello\n');
         assert.equal(await request(page, 'aux-sync'), true);

@@ -194,6 +194,57 @@ TEST(Aux68k, Ext2DeveloperImage)
         ASSERT_EQ("", r.sync());
         EXPECT_EQ(saved, fs::file_size(changes));
     };
+    shell("echo test >clock && ln clock aliasclock && ln -s clock symclock && "
+          "chmod 640 clock && chown 123 clock && chgrp 45 clock", "");
+    shell("cc probe.c -o times && ./times; echo times=$?", "times=0", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+#define fails(call,e) ((call)==-1 && errno==(e))
+#define same(s,a,m) ((s).st_atime==(a) && (s).st_mtime==(m))
+long t[]={111,999999,222,666666};
+main(argc)
+int argc;
+{
+    struct stat a,b,l;
+    int f,d;
+    long now;
+    if(argc==1){
+        f=open("aliasclock",0);
+        if(f<0 || fstat(f,&a) || lstat("symclock",&l))return 1;
+        if(utimes("symclock",t) || fstat(f,&b) || !same(b,111,222) ||
+           a.st_ino!=b.st_ino || b.st_nlink!=2 || b.st_size!=5)return 2;
+        if(lstat("symclock",&b) || b.st_ino!=l.st_ino ||
+           !same(b,l.st_atime,l.st_mtime))return 3;
+        now=time(0);
+        if(utimes("clock",0) || fstat(f,&b) || b.st_atime<now ||
+           b.st_atime>time(0) || b.st_atime!=b.st_mtime || b.st_ctime<now)return 4;
+        if(utime("aliasclock",t) || fstat(f,&b) || !same(b,111,999999))return 5;
+        if(utime("clock",0) || fstat(f,&b) || b.st_atime<now ||
+           b.st_atime>time(0) || b.st_atime!=b.st_mtime)return 6;
+        if(mkdir("clockdir",0700) || (d=open("clockdir",0))<0 ||
+           utime("clockdir",t) || fstat(d,&b) || !same(b,111,999999) ||
+           utimes("clockdir",t) || fstat(d,&b) || !same(b,111,222))return 7;
+        t[1]=-1; t[3]=1000000;
+        if(utimes("clock",t) || fstat(f,&a) || !same(a,111,222))return 8;
+        /* Only twelve bytes left in the mapped stack. */
+        if(!fails(utimes("clock",0xfffffff4),14) ||
+           !fails(utimes("clock",0x30000000),14) || !fails(utime("clock",0x30000000),14) ||
+           !fails(utimes(0x30000000,t),14) || !fails(utimes("absent",0x30000000),14) ||
+           !fails(utime("absent",0x30000000),14))return 9;
+        if(symlink("absent","dangclock") || symlink("loopclock","loopclock") ||
+           !fails(utimes("dangclock",t),2) || !fails(utimes("loopclock",t),82) ||
+           !fails(utime("loopclock",t),82) || !fails(utimes("clock/a",t),20) ||
+           !fails(utimes("",t),2) || !fails(utimes("/.aux-open",t),90))return 10;
+        if(fstat(f,&b) || b.st_ctime!=a.st_ctime)return 11;
+    }
+    if(stat("clock",&b) || !same(b,111,222) || b.st_mode!=0100640 ||
+       b.st_uid!=123 || b.st_gid!=45 ||
+       b.st_nlink!=2 || b.st_size!=5 || stat("clockdir",&b) || !same(b,111,222))return 12;
+    return 0;
+}
+)");
+    shell("./times check && cat aliasclock", "test");
     // Separate the metadata-only edit from creation and the two libc layouts.
     shell("echo test >meta && ln meta peer && ls -ln meta", "-rw-r--r--   2");
     shell("chmod 640 peer && chown 123 peer && chgrp 45 peer && ls -ln meta", "-rw-r-----   2 123");
@@ -492,8 +543,10 @@ int argc; char **argv;
 {
     struct stat a,b,guard;
     int op,f,r,e,p[2],dir;
+    long t[4];
     char *name;
     name="selected";
+    t[0]=111; t[1]=0; t[2]=222; t[3]=0;
     if(stat("/usr",&guard) || guard.st_uid || guard.st_gid)return 1;
     if(argc==1)return 0;
     op=argv[1][0];
@@ -522,6 +575,7 @@ int argc; char **argv;
     switch(op){
     case 'o': case 'd': r=open(name,0); break;
     case 's': r=stat(name,&b); break;
+    case 't': r=utimes(name,t); break;
     case 'r': r=rmdir(name); break;
     case 'u': r=unlink(name); break;
     case 'm': r=rename("source",name); break;
@@ -530,6 +584,9 @@ int argc; char **argv;
     stat("off",&guard);
     if(r<0){
         if(e!=5 || stat(name,&b) || b.st_ino!=a.st_ino)return 6;
+        if(op=='t' && (b.st_atime!=a.st_atime || b.st_mtime!=a.st_mtime))return 18;
+    }else if(op=='t'){
+        if(fstat(f,&b) || b.st_atime!=111 || b.st_mtime!=222)return 19;
     }else if(op=='s'){
         if(b.st_ino!=a.st_ino || b.st_mode!=a.st_mode)return 7;
     }else if(op=='r'){
@@ -550,7 +607,7 @@ int argc; char **argv;
     return 0;
 }
 )");
-    for (char op : std::string("srumdo"))
+    for (char op : std::string("srumdot"))
     {
         for (int n = 1; n <= 12; ++n)
         {
@@ -637,7 +694,7 @@ TEST(Aux68k, UfsOverlay)
         EXPECT_EQ(expected, r.status());
     };
     auto noMetadata = [&](Runtime &r) {
-        for (unsigned selector : {15, 16, 143, 144})
+        for (unsigned selector : {15, 16, 143, 144, 145})
         {
             ASSERT_TRUE(r.put("/unsupported", program({
                 0x91c8, 0x203c, 0, selector, 0x4e4f, // null path or stdin

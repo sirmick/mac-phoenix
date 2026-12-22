@@ -34,7 +34,7 @@ Select a program to see its calls. The CSV includes the same counts.
 | vi | 24 / 25 | alarm |
 
 The union has 240 routes for 247 distinct calls. Seven gaps appeared
-in these successful runs. Another 996 unrouted entries were absent.
+in these successful runs. Another 995 unrouted entries were absent.
 The current route count includes chmod on mounted ext2 only.
 A route may cover only the arguments that occurred here. Opening a
 Commando definition does not launch the utility it describes.
@@ -151,7 +151,7 @@ The 230 routed Toolbox words split into three groups.
 | [Custom handlers](http://devel.home.arpa:8311/#view=Custom+handlers) | 53 | Generated stack or register access and return, handwritten behaviour for object lifetimes, private state, callbacks or waits |
 | [Handwritten Toolbox](http://devel.home.arpa:8311/#view=Handwritten+Toolbox) | 51 | Guest memory, resource files, startup, trap patches, register calls, file pickers and exit |
 
-The other 82 routed entries cover UNIX, uinter0 and selector dispatch.
+The other 83 routed entries cover UNIX, uinter0 and selector dispatch.
 The bridge generator covers none of those. Eleven handwritten Toolbox
 words have simple Pascal signatures, but call private services. For example,
 CurResFile reads the COFF process's resource map. Calling the Mac Resource
@@ -323,10 +323,10 @@ Filtering also updates the URL. CSV export applies to the visible APIs.
 | OSDispatch | 2 / 80 | 2 / 2 |
 | HFSDispatch sync | 2 / 47 | 2 / 2 |
 | HFSDispatch async | 0 / 42 | — |
-| UNIX syscall slots | 57 / 148 | 18 / 20 |
+| UNIX syscall slots | 58 / 148 | 18 / 20 |
 | uinter0 | 6 / 67 | 5 / 5 |
 | Other ioctl requests | 10 / 10 | 1 / 1 |
-| **Total** | **312 / 1,315 (23.7%)** | **170 / 172 (98.8%)** |
+| **Total** | **313 / 1,315 (23.8%)** | **170 / 172 (98.8%)** |
 
 On the individual Q800 workloads, Qt reached 142/144 entries with
 routes for ls -a and 149/151 for grep et. Redirection added 15 entries.

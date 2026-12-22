@@ -256,7 +256,7 @@ bool stringAt(Machine &m, uint32_t address, std::string &out)
 // Resolve each directory before consuming "..". Entry operations leave
 // a bare final component alone so dangling links can be read or removed.
 int volumePath(WritableVolume &volume, std::string pending, const std::string &cwd,
-               std::string &path, bool follow)
+               std::string &path, bool follow, int loopError = -90)
 {
     if (pending.empty()) return noEntry;
     if (!validPath(pending)) return -83;
@@ -284,7 +284,7 @@ int volumePath(WritableVolume &volume, std::string pending, const std::string &c
             if (node.kind == Ufs::error) return -5;
             if (node.kind == Ufs::link)
             {
-                if (++hops > 16) return -90;
+                if (++hops > 16) return loopError;
                 if (node.size > 1024) return -83;
                 std::string target(node.size, 0);
                 if (!volume.readlink(next, target)) return -5;
@@ -571,6 +571,7 @@ struct Runtime::State : FileTree
         if (!m.valid(addr, length)) return badAddress;
         WritableVolume::Metadata info;
         info.mode = fd->mode;
+        info.mtime = fd->file ? fd->file->mtime : fd->diskMtime;
         if (volume && fd->mode)
         {
             if (!fd->ino || !volume->metadata(fd->ino, info)) return -5;
@@ -597,9 +598,10 @@ struct Runtime::State : FileTree
         mem.write32(addr + 54, info.gid);
         unsigned size = fd->file ? fd->file->size : fd->data ? fd->data->size() : fd->diskSize;
         mem.write32(addr + 14, size);
+        mem.write32(addr + 18, info.atime);
         mem.write32(addr + 22, fd->ino);
         // A/UX make treats st_mtime == 0 as a missing prerequisite.
-        mem.write32(addr + 26, fd->file ? fd->file->mtime : fd->diskMtime);
+        mem.write32(addr + 26, info.mtime);
         mem.write32(addr + 42, 4096);
         mem.write32(addr + 46, (size + 511) / 512);
         return 0;
@@ -770,6 +772,7 @@ struct Runtime::State : FileTree
         {
             case 15:
             case 16:
+            case 145:
                 if (!volume) return done(notImplemented);
                 [[fallthrough]];
             case 5:
@@ -787,6 +790,9 @@ struct Runtime::State : FileTree
             case 163:
             case 166:
             {
+                // A/UX copies the time buffer before looking up the pathname.
+                bool times = nr == 30 || nr == 145;
+                if (volume && times && b && !m.valid(b, nr == 145 ? 16 : 8)) return done(badAddress);
                 std::string raw;
                 if (!stringAt(m, a, raw)) return done(badAddress);
                 if (raw.empty()) return done(noEntry);
@@ -803,7 +809,8 @@ struct Runtime::State : FileTree
                         if (leaf == "." || leaf == "..") return done(invalid);
                     }
                     bool exclusive = nr == 5 && (b & 0x500) == 0x500;
-                    if (int err = volumePath(*volume, std::move(raw), p.cwd, path, follow && !exclusive))
+                    if (int err = volumePath(*volume, std::move(raw), p.cwd, path, follow && !exclusive,
+                                             times ? -82 : -90))
                         return done(err);
                 }
                 else
@@ -1187,16 +1194,25 @@ struct Runtime::State : FileTree
             case 20: return done(p.pid, p.parent);
             case 24:
             case 47: return done(0, 0);
-            case 30: // utime: regular-file modification time
+            case 30:  // utime
+            case 145: // utimes
             {
+                if (volume)
+                {
+                    auto node = lower(path);
+                    if (node.kind == Ufs::error) return done(-5);
+                    if (node.kind == Ufs::missing) return done(noEntry);
+                    // A/UX copies two timevals but ignores both microsecond fields.
+                    uint32_t atime = b ? mem.read32(b) : std::time(nullptr);
+                    uint32_t mtime = b ? mem.read32(b + (nr == 145 ? 8 : 4)) : atime;
+                    return done(volume->touch(node.number, mtime, atime) ? 0 : -5);
+                }
                 if (b && !m.valid(b, 8)) return done(badAddress);
                 auto target = file(path);
                 if (!target) return done(isDir(path) ? notImplemented : noEntry);
                 if (fs.size() >= maxEntries() && !fs.count(path)) return done(-28);
                 uint32_t time = b ? mem.read32(b + 4) : std::time(nullptr);
-                if (volume && !volume->touch(target->original.number, time)) return done(-5);
                 target->mtime = time;
-                if (volume) return done(0);
                 fs[path] = target;
                 return done(0);
             }
