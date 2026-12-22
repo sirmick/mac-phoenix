@@ -29,7 +29,7 @@ struct Volume final : WritableVolume
     using Transport = Volume;
 #endif
     Ext2Device<Transport> disk;
-    bool dirty = true;
+    bool dirty = true, atimeDirty = false;
     ext4_mountpoint *mp = nullptr;
 
     bool open(const std::string &image, const std::string &changes)
@@ -86,15 +86,15 @@ struct Volume final : WritableVolume
 
     bool sync() override
     {
-        if (!dirty) return true;
+        if (!dirty && !atimeDirty) return true;
         // Cache flush alone does not write updated free block/inode counts.
-        if (ext4_cache_flush("/") || ext4_sb_write(&disk.device, &disk.device.fs->sb)) return false;
+        if (ext4_cache_flush("/") || (dirty && ext4_sb_write(&disk.device, &disk.device.fs->sb))) return false;
 #ifdef __EMSCRIPTEN__
         if (Executor::image_io::fsync(fd)) return false;
 #else
         if (!transport->sync()) return false;
 #endif
-        dirty = false;
+        dirty = atimeDirty = false;
         return true;
     }
 
@@ -157,6 +157,18 @@ struct Volume final : WritableVolume
         ext4_file f{mp, ino, O_RDONLY, 0, pos};
         size_t got = 0;
         return !ext4_fread(&f, data, count, &got) && got == count;
+    }
+
+    bool accessed(uint32_t ino, uint32_t time) override
+    {
+        ext4_inode_ref ref{};
+        if (ext4_fs_get_inode_ref(disk.device.fs, ino, &ref)) return false;
+        if (ext4_inode_get_access_time(ref.inode) != time)
+        {
+            ext4_inode_set_access_time(ref.inode, time);
+            atimeDirty = ref.dirty = true;
+        }
+        return !ext4_fs_put_inode_ref(&ref);
     }
 
     bool touch(uint32_t ino, uint32_t time, std::optional<uint32_t> atime) override

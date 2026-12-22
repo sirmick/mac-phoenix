@@ -14,6 +14,7 @@ struct WritableVolume
     virtual bool readlink(const std::string &, std::string &) = 0;
     virtual bool read(uint32_t ino, uint32_t pos, char *data, size_t count) = 0;
     virtual int write(uint32_t ino, uint32_t pos, const char *data, size_t count, uint32_t time) = 0;
+    virtual bool accessed(uint32_t ino, uint32_t time) = 0;
     virtual bool touch(uint32_t ino, uint32_t mtime, std::optional<uint32_t> atime) = 0;
     virtual bool truncate(uint32_t ino, uint32_t time) = 0;
     virtual int create(const std::string &, bool directory, uint16_t mode) = 0;

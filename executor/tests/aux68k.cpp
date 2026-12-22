@@ -12,6 +12,7 @@
 #ifdef EXECUTOR_TEST_EXT2
 #include <cerrno>
 #include <string_view>
+#include "../core/aux68k/ext2.h"
 #include <ext4.h>
 #include <ext4_dir.h>
 #endif
@@ -194,6 +195,25 @@ TEST(Aux68k, Ext2DeveloperImage)
         ASSERT_EQ("", r.sync());
         EXPECT_EQ(saved, fs::file_size(changes));
     };
+    // Use fixed seconds to test write suppression without racing the clock.
+    {
+        auto volume = aux68k::mountExt2(image, changes);
+        ASSERT_TRUE(volume);
+        auto ino = volume->lookup("/bin/sh").number;
+        ASSERT_NE(0u, ino);
+        ASSERT_TRUE(volume->sync());
+        auto initial = fs::file_size(changes);
+        ASSERT_TRUE(volume->accessed(ino, 111));
+        ASSERT_TRUE(volume->sync());
+        auto saved = fs::file_size(changes);
+        EXPECT_GT(saved, initial);
+        EXPECT_LT(saved - initial, 2u * 4096); // one inode block plus overlay headers
+        char byte;
+        ASSERT_TRUE(volume->read(ino, 0, &byte, 1));
+        ASSERT_TRUE(volume->accessed(ino, 111));
+        ASSERT_TRUE(volume->sync());
+        EXPECT_EQ(saved, fs::file_size(changes));
+    }
     shell("echo test >clock && ln clock aliasclock && ln -s clock symclock && "
           "chmod 640 clock && chown 123 clock && chgrp 45 clock", "");
     shell("cc probe.c -o times && ./times; echo times=$?", "times=0", R"(
@@ -208,7 +228,17 @@ int argc;
 {
     struct stat a,b,l;
     int f,d;
+    char ch;
     long now;
+    /* Loading the shell is not a guest read(2). */
+    if(stat("/bin/sh",&a) || a.st_atime!=111)return 19;
+    if(argc==3){
+        if(stat("aliasclock",&a) || a.st_atime<a.st_ctime || a.st_atime>time(0) ||
+           a.st_mtime!=222 ||
+           a.st_size!=5 || a.st_nlink!=2 || a.st_mode!=0100640 ||
+           a.st_uid!=123 || a.st_gid!=45)return 20;
+        return 0;
+    }
     if(argc==1){
         f=open("aliasclock",0);
         if(f<0 || fstat(f,&a) || lstat("symclock",&l))return 1;
@@ -241,10 +271,30 @@ int argc;
     if(stat("clock",&b) || !same(b,111,222) || b.st_mode!=0100640 ||
        b.st_uid!=123 || b.st_gid!=45 ||
        b.st_nlink!=2 || b.st_size!=5 || stat("clockdir",&b) || !same(b,111,222))return 12;
+    if(argc==2){
+        f=open("symclock",0);
+        d=open("aliasclock",1);
+        if(f<0 || d<0 || fstat(f,&a) || !same(a,111,222) || lstat("symclock",&l))return 13;
+        if(read(f,&ch,0) || !fails(read(d,&ch,1),9) ||
+           fstat(f,&b) || !same(b,111,222) || b.st_ctime!=a.st_ctime)return 14;
+        now=time(0);
+        if(read(f,&ch,1)!=1 || ch!='t' || fstat(f,&b) || b.st_atime<now ||
+           b.st_atime>time(0) || b.st_mtime!=222 || b.st_ctime!=a.st_ctime)return 15;
+        if(stat("aliasclock",&a) || !same(a,b.st_atime,222) ||
+           lstat("symclock",&b) || !same(b,l.st_atime,l.st_mtime))return 16;
+        if(utimes("clock",t) || fstat(f,&a) || !fails(read(f,0x30000000,1),14) ||
+           fstat(f,&b) || b.st_atime<now || b.st_mtime!=222 ||
+           b.st_ctime!=a.st_ctime || lseek(f,0,1)!=1)return 17;
+        if(utimes("clock",t) || fstat(f,&a) || lseek(f,0,2)!=5 || read(f,&ch,1) ||
+           fstat(f,&b) || b.st_atime<now || b.st_mtime!=222 || b.st_ctime!=a.st_ctime)return 18;
+    }
     return 0;
 }
 )");
-    shell("./times check && cat aliasclock", "test");
+    // Distinguish a spurious ctime update from the preceding utimes.
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    shell("./times check; echo read=$?", "read=0");
+    shell("./times check saved && cat aliasclock", "test");
     // Separate the metadata-only edit from creation and the two libc layouts.
     shell("echo test >meta && ln meta peer && ls -ln meta", "-rw-r--r--   2");
     shell("chmod 640 peer && chown 123 peer && chgrp 45 peer && ls -ln meta", "-rw-r-----   2 123");

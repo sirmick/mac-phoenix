@@ -861,6 +861,8 @@ struct Runtime::State : FileTree
                 if (!c || fd->kind == nullDevice) return done(0);
                 if (fd->file)
                 {
+                    // A/UX counts nonempty read requests even at EOF or on EFAULT.
+                    if (volume && !volume->accessed(fd->ino, std::time(nullptr))) return done(-5);
                     if (fd->offset >= fd->file->size) return done(0);
                     auto length = std::min(c, fd->file->size - uint32_t(fd->offset));
                     if (!m.valid(b, length)) return done(badAddress);
