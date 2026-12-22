@@ -118,15 +118,32 @@ struct Volume final : WritableVolume
 
     bool list(const std::string &name, std::set<std::string> &entries) override
     {
-        ext4_dir dir{};
-        if (ext4_dir_open(&dir, name.c_str())) return false;
-        while (auto entry = ext4_dir_entry_next(&dir))
+        // ext4_dir_entry_next hides I/O errors as EOF. A false empty
+        // result would let recursive ext4_dir_rm remove open children.
+        auto node = lookup(name);
+        if (node.kind != Ufs::directory) return false;
+        auto fs = disk.device.fs;
+        ext4_inode_ref ref{};
+        if (ext4_fs_get_inode_ref(fs, node.number, &ref)) return false;
+        ext4_dir_iter it{};
+        int err = ext4_dir_iterator_init(&it, &ref, 0);
+        if (!err)
         {
-            std::string leaf(reinterpret_cast<const char *>(entry->name), entry->name_length);
-            if (leaf != "." && leaf != ".." && !(name == "/" && leaf == ".aux-open"))
-                entries.insert(leaf);
+            while (!err && it.curr)
+            {
+                auto entry = it.curr;
+                if (ext4_dir_en_get_inode(entry))
+                {
+                    auto length = ext4_dir_en_get_name_len(&fs->sb, entry);
+                    std::string leaf(reinterpret_cast<const char *>(entry->name), length);
+                    if (leaf != "." && leaf != ".." && !(name == "/" && leaf == ".aux-open"))
+                        entries.insert(leaf);
+                }
+                err = ext4_dir_iterator_next(&it);
+            }
+            if (ext4_dir_iterator_fini(&it)) err = EIO;
         }
-        return !ext4_dir_close(&dir);
+        return !ext4_fs_put_inode_ref(&ref) && !err;
     }
 
     bool readlink(const std::string &path, std::string &target) override
@@ -206,13 +223,17 @@ struct Volume final : WritableVolume
         return done || !err ? done : err == ENOSPC ? -28 : -5;
     }
 
-    int create(const std::string &path, bool dir) override
+    int create(const std::string &path, bool dir, uint16_t mode) override
     {
         dirty = true;
         ext4_file f{};
         int e = dir ? ext4_dir_mk(path.c_str()) : ext4_fopen(&f, path.c_str(), "wb");
-        if (!e && !dir) e = ext4_fclose(&f);
+        if (e) return e == ENOSPC ? -28 : -5;
+        if (!dir) e = ext4_fclose(&f);
+        if (!e) e = ext4_mode_set(path.c_str(), mode);
         if (!e) e = ext4_mtime_set(path.c_str(), std::time(nullptr));
+        if (e && remove(path, dir, nullptr))
+            std::fprintf(stderr, "A/UX: failed to remove incomplete ext2 creation\n");
         return !e ? 0 : e == ENOSPC ? -28 : -5;
     }
 
@@ -230,12 +251,34 @@ struct Volume final : WritableVolume
         return !err ? 0 : err == ENOSPC ? -28 : -5;
     }
 
-    int linkCount(uint32_t ino) override
+    bool metadata(uint32_t ino, Metadata &out) override
     {
         ext4_inode_ref ref{};
-        if (ext4_fs_get_inode_ref(disk.device.fs, ino, &ref)) return -5;
-        int count = ext4_inode_get_links_cnt(ref.inode);
-        return ext4_fs_put_inode_ref(&ref) ? -5 : count;
+        auto fs = disk.device.fs;
+        if (ext4_fs_get_inode_ref(fs, ino, &ref)) return false;
+        out.mode = ext4_inode_get_mode(&fs->sb, ref.inode);
+        out.links = ext4_inode_get_links_cnt(ref.inode);
+        out.uid = ext4_inode_get_uid(ref.inode);
+        out.gid = ext4_inode_get_gid(ref.inode);
+        out.ctime = ext4_inode_get_change_inode_time(ref.inode);
+        return !ext4_fs_put_inode_ref(&ref);
+    }
+
+    bool setMetadata(uint32_t ino, int mode, uint16_t uid, uint16_t gid) override
+    {
+        ext4_inode_ref ref{};
+        auto fs = disk.device.fs;
+        if (ext4_fs_get_inode_ref(fs, ino, &ref)) return false;
+        if (mode >= 0)
+        {
+            auto type = ext4_inode_get_mode(&fs->sb, ref.inode) & 0170000;
+            ext4_inode_set_mode(&fs->sb, ref.inode, type | (mode & 07777));
+        }
+        if (uid != UINT16_MAX) ext4_inode_set_uid(ref.inode, uid);
+        if (gid != UINT16_MAX) ext4_inode_set_gid(ref.inode, gid);
+        ext4_inode_set_change_inode_time(ref.inode, std::time(nullptr));
+        dirty = ref.dirty = true;
+        return !ext4_fs_put_inode_ref(&ref);
     }
 
     int link(const std::string &from, const std::string &to) override
@@ -248,9 +291,9 @@ struct Volume final : WritableVolume
         auto dst = lookup(to);
         if (dst.kind == Ufs::error) return -5;
         if (dst.kind != Ufs::missing) return -17;
-        int count = linkCount(src.number);
-        if (count < 0) return count;
-        if (count >= INT16_MAX) return -31; // A/UX LINK_MAX
+        Metadata info;
+        if (!metadata(src.number, info)) return -5;
+        if (info.links >= INT16_MAX) return -31; // A/UX LINK_MAX
         dirty = true;
         int err = ext4_flink(from.c_str(), to.c_str());
         return !err ? 0 : err == ENOSPC ? -28 : -5;
@@ -269,9 +312,10 @@ struct Volume final : WritableVolume
         return -5;
     }
 
-    int rename(const std::string &from, const std::string &to, std::string *hold) override
+    int rename(const std::string &from, const std::string &to, const Ufs::Node &dst, std::string *hold) override
     {
-        auto src = lookup(from), dst = lookup(to);
+        // Use the exact destination checked for open descriptions.
+        auto src = lookup(from);
         if (src.kind == Ufs::error || dst.kind == Ufs::error) return -5;
         if (src.kind == Ufs::missing) return -2;
         if (src.number == dst.number) return 0;
@@ -280,6 +324,7 @@ struct Volume final : WritableVolume
         if (dst.kind == Ufs::directory) return -21;
         auto split = to.rfind('/');
         auto parent = lookup(split ? to.substr(0, split) : "/");
+        if (parent.kind == Ufs::error) return -5;
         if (parent.kind == Ufs::missing) return -2;
         if (parent.kind != Ufs::directory) return -20;
         if (dst.kind == Ufs::missing) return moveToEmpty(from, to);
@@ -291,6 +336,7 @@ struct Volume final : WritableVolume
         auto fs = disk.device.fs;
         auto slash = from.rfind('/');
         auto oldParent = lookup(slash ? from.substr(0, slash) : "/");
+        if (oldParent.kind != Ufs::directory) return -5;
         ext4_inode_ref oldDir{}, newDir{}, victim{};
         // Once the entry is switched, a retry could target a different
         // file. Report cleanup errors separately from the rename result.

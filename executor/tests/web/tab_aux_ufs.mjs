@@ -74,12 +74,14 @@ try {
         if (ext2) {
             const prefix = 'n'.repeat(254);
             if (reload) cmd = `cd /tmp && cat ${prefix} ${prefix}f && cat sym && rm sym && cat ufs-test`;
-            else cmd += ' && ln /tmp/ufs-test /tmp/peer && echo linked >/tmp/peer && rm /tmp/peer' +
+            else cmd += ' && ln /tmp/ufs-test /tmp/peer && echo linked >/tmp/peer' +
+                        ' && chmod 640 /tmp/peer && chown 123 /tmp/peer && chgrp 45 /tmp/peer && rm /tmp/peer' +
                         ' && ln -s ufs-test /tmp/sym' +
                         ` && cd /tmp && echo short >${prefix} && echo full >${prefix}f`;
         }
         if (!reload) await pipeTest(page);
         const output = await shell(page, cmd);
+        if (ext2) assert.match(await shell(page, 'ls -ln /tmp/ufs-test'), /^-rw-r-----\s+1\s+123\s+45\s+7\s/);
         if (reload) assert.equal(output, ext2 ? 'short\nfull\nlinked\nlinked\n' : 'hello\n');
         assert.equal(await request(page, 'aux-sync'), true);
         assert.equal(transfers.includes('POST'), !local);

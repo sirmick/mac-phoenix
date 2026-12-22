@@ -10,7 +10,10 @@
 #include <filesystem>
 #include <fstream>
 #ifdef EXECUTOR_TEST_EXT2
+#include <cerrno>
+#include <string_view>
 #include <ext4.h>
+#include <ext4_dir.h>
 #endif
 
 namespace
@@ -101,6 +104,56 @@ std::string ufsFixture()
 #ifdef EXECUTOR_TEST_EXT2
 static void checkExt2Fork(const char *image, const std::string &changes);
 
+#ifdef AUX_LOOKUP_FAULT
+static struct
+{
+    int nth = 0;
+    bool armed = false, fired = false;
+    int walk = 0;
+} fault;
+
+extern "C" int __real_ext4_raw_inode_fill(const char *, uint32_t *, ext4_inode *);
+extern "C" int __wrap_ext4_raw_inode_fill(const char *path, uint32_t *ino, ext4_inode *raw)
+{
+    if (fault.nth || fault.walk)
+    {
+        std::string_view name(path);
+        if (name == "/tmp/arm") fault.armed = true;
+        if (name == "/tmp/off") fault.armed = false;
+        if (fault.nth && fault.armed && name == "/tmp/selected" && !--fault.nth)
+        {
+            fault.fired = true;
+            return EIO;
+        }
+    }
+    return __real_ext4_raw_inode_fill(path, ino, raw);
+}
+
+extern "C" int __real_ext4_dir_iterator_init(ext4_dir_iter *, ext4_inode_ref *, uint64_t);
+extern "C" int __wrap_ext4_dir_iterator_init(ext4_dir_iter *it, ext4_inode_ref *ref, uint64_t pos)
+{
+    if (fault.armed && fault.walk == -1)
+    {
+        fault.walk = 0;
+        fault.fired = true;
+        return EIO;
+    }
+    return __real_ext4_dir_iterator_init(it, ref, pos);
+}
+
+extern "C" int __real_ext4_dir_iterator_next(ext4_dir_iter *);
+extern "C" int __wrap_ext4_dir_iterator_next(ext4_dir_iter *it)
+{
+    if (fault.armed && fault.walk > 0 && !--fault.walk)
+    {
+        fault.fired = true;
+        it->curr = nullptr; // lwext4 clears curr on a failed seek.
+        return EIO;
+    }
+    return __real_ext4_dir_iterator_next(it);
+}
+#endif
+
 // A fresh native runtime per command, sharing only persisted block changes.
 TEST(Aux68k, Ext2DeveloperImage)
 {
@@ -141,6 +194,73 @@ TEST(Aux68k, Ext2DeveloperImage)
         ASSERT_EQ("", r.sync());
         EXPECT_EQ(saved, fs::file_size(changes));
     };
+    // Separate the metadata-only edit from creation and the two libc layouts.
+    shell("echo test >meta && ln meta peer && ls -ln meta", "-rw-r--r--   2");
+    shell("chmod 640 peer && chown 123 peer && chgrp 45 peer && ls -ln meta", "-rw-r-----   2 123");
+    shell("cc probe.c -o metadata && ./metadata; echo metadata=$?", "metadata=0", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+#define fails(call,e) ((call)==-1 && errno==(e))
+#define match(s,m,u,g) ((s).st_mode==(m) && (s).st_uid==(u) && (s).st_gid==(g))
+main(){
+    int f,h,d;
+    struct stat a,b;
+    if(sizeof a!=58 || (char *)&a.st_uid-(char *)&a!=8)return 1;
+    f=open("meta",0);
+    h=open("peer",0);
+    if(f<0 || h<0 || fstat(f,&a) || !match(a,0100640,123,45) || a.st_nlink!=2)return 2;
+    if(symlink("peer","ref") || chmod("ref",046751) || chown("ref",321,54) ||
+       lstat("ref",&b) || (b.st_mode&0170000)!=0120000 || b.st_uid!=321 || b.st_gid!=54)return 3;
+    if(chown("meta",-1,67) || fstat(h,&b) || !match(b,0106751,123,67) ||
+       b.st_mtime!=a.st_mtime || !b.st_ctime)return 4;
+    if(fchown(f,65536,-1) || fchmod(h,0601) || stat("ref",&a) || !match(a,0100601,0,67))return 5;
+    if(rename("meta","saved") || unlink("peer") || chown("ref",1,2) ||
+       !fails(chmod("ref",0),2) || !fails(chown("peer",1,1),2))return 6;
+    if(symlink("cycle","cycle") || !fails(chmod("cycle",0),90) ||
+       !fails(chown("saved/x",2,3),20) || !fails(chmod("/.aux-open",0),90) ||
+       !fails(chmod((char *)0,0),14) || !fails(fchmod(-1,0),9) || !fails(fchown(99,0,0),9))return 7;
+    if(umask(027)!=022 || mkdir("mdir",0777) || (d=open("mdir",0))<0 ||
+       fstat(d,&a) || a.st_mode!=040750 || fchmod(d,0711) || fchown(d,23,34) ||
+       stat("mdir",&a) || !match(a,040711,23,34))return 8;
+    if(unlink("saved") || close(creat("saved",0666)) || fchmod(f,0777) || fchown(h,-2,65535) ||
+       fstat(f,&a) || a.st_nlink || !match(a,0100777,65534,67))return 9;
+    if(stat("saved",&b) || b.st_ino==a.st_ino || !match(b,0100640,0,0))return 10;
+    if(close(creat("saved",0000)) || stat("saved",&a) || a.st_mode!=0100640 ||
+       close(open("new",0x101,0766)) || stat("new",&a) || a.st_mode!=0100740)return 11;
+    if(rmdir("mdir") || mkdir("mdir",0700) || !fails(fchmod(d,0),22) ||
+       stat("mdir",&a) || a.st_mode!=040700)return 12;
+    d=open("saved",0);
+    if(d<0 || rename("new","saved") || fchmod(d,0000) || fchown(d,10,11) ||
+       fstat(d,&a) || a.st_nlink || !match(a,0100000,10,11) ||
+       stat("saved",&b) || !match(b,0100740,0,0))return 13;
+    if(chown("saved",65432,321) || chmod("saved",0751))return 14;
+    d=open("/dev/null",0);
+    if(d<0 || fstat(d,&a) || (a.st_mode&0170000)!=0020000 ||
+       !fails(fchmod(d,0),22) || !fails(fchown(d,1,2),22))return 15;
+    return 0;
+}
+)");
+    shell("cc probe.c -o posix && ./posix; echo posix=$?", "posix=0", R"(
+#define _POSIX_SOURCE
+#include <sys/types.h>
+#include <sys/stat.h>
+main(){
+    struct stat a,b;
+    struct xstat x;
+    int f;
+    if(sizeof a!=58 || (char *)&a.st_uid-(char *)&a!=50)return 1;
+    f=open("saved",0);
+    if(f<0 || stat("saved",&a) || fstat(f,&b))return 2;
+    if(a.st_mode!=0100751 || a.st_uid!=65432 || a.st_gid!=321 ||
+       b.st_mode!=a.st_mode || b.st_uid!=a.st_uid || b.st_gid!=a.st_gid)return 3;
+    if(lstat("ref",&a) || a.st_uid!=1 || a.st_gid!=2)return 4;
+    if(sizeof x!=98 || xlstat("ref",&x) || x.st_uid!=1 || x.st_gid!=2)return 5;
+    if(xfstat(f,&x) || x.st_uid!=65432 || x.st_gid!=321)return 6;
+    if(xstat("mdir",&x) || x.st_mode!=040700 || x.st_uid!=0 || x.st_gid!=0)return 7;
+    return 0;
+}
+)");
     shell("echo old >held; exec 3<held; rm held; echo new >held; cat <&3; cat held", "old\nnew\n");
     shell("echo marker >word; dd if=word of=sparse bs=4096 seek=1536", "0+1 blocks out");
     shell("dd if=sparse bs=4096 skip=1536", "marker\n");
@@ -359,6 +479,147 @@ main(){
     shell("make && ./sum; echo edited=$?", "edited=43");
     shell("make", "up to date");
     shell("./sum; echo again=$?", "again=43");
+#ifdef AUX_LOOKUP_FAULT
+    // One EIO at each lookup of the selected name during a single syscall.
+    // The two missing marker paths delimit it without depending on how many
+    // lookups open, the shell or the dynamic loader happen to perform.
+    shell("cc probe.c -o fault && echo built", "built", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+main(argc,argv)
+int argc; char **argv;
+{
+    struct stat a,b,guard;
+    int op,f,r,e,p[2],dir;
+    char *name;
+    name="selected";
+    if(stat("/usr",&guard) || guard.st_uid || guard.st_gid)return 1;
+    if(argc==1)return 0;
+    op=argv[1][0];
+    if(op=='x'){
+        stat("arm",&b);
+        if(open(name,0x500,0600)!=-1 || errno!=(argc==3 ? 5 : 17))return 17;
+        return 0;
+    }
+    if(argc==3){
+        if(stat(name,&a) || a.st_uid || a.st_gid ||
+           a.st_mode!=(op=='r' ? 040700 : 0100644))return 15;
+        if(op=='m' && (stat("reuse",&a) || a.st_uid || a.st_gid || a.st_mode!=0100644))return 16;
+        return 0;
+    }
+    dir=op=='d' || op=='r';
+    unlink(name); rmdir(name); unlink("source"); unlink("reuse");
+    if(dir ? mkdir(name,0700) : close(creat(name,0600)))return 2;
+    if(stat(name,&a) || close(creat("source",0644)))return 3;
+    f=open(name,0);
+    if(f<0)return 4;
+    /* Make the next synthetic number collide with a real directory. */
+    do {
+        if(pipe(p) || fstat(p[0],&b) || close(p[0]) || close(p[1]))return 5;
+    } while(b.st_ino+1<guard.st_ino);
+    stat("arm",&b);
+    switch(op){
+    case 'o': case 'd': r=open(name,0); break;
+    case 's': r=stat(name,&b); break;
+    case 'r': r=rmdir(name); break;
+    case 'u': r=unlink(name); break;
+    case 'm': r=rename("source",name); break;
+    }
+    e=errno;
+    stat("off",&guard);
+    if(r<0){
+        if(e!=5 || stat(name,&b) || b.st_ino!=a.st_ino)return 6;
+    }else if(op=='s'){
+        if(b.st_ino!=a.st_ino || b.st_mode!=a.st_mode)return 7;
+    }else if(op=='r'){
+        if(mkdir(name,0700) || !fstat(f,&b) || !fchmod(f,0) || !fchown(f,8,9) ||
+           stat(name,&b) || b.st_mode!=040700 || b.st_uid || b.st_gid)return 8;
+        return 0;
+    }else if(op=='u' || op=='m'){
+        if(close(creat(op=='u' ? name : "reuse",0644)))return 9;
+        if(fchmod(f,0) || fchown(f,8,9) || fstat(f,&b) || b.st_ino!=a.st_ino ||
+           b.st_nlink || b.st_uid!=8 || stat(name,&b) || b.st_ino==a.st_ino ||
+           b.st_mode!=0100644 || b.st_uid || b.st_gid)return 10;
+        if(op=='m' && (stat("reuse",&b) || b.st_mode!=0100644 || b.st_uid || b.st_gid))return 14;
+        return 0;
+    }else f=r;
+    if(fchown(f,8,9) || fchmod(f,0710))return 11;
+    if(stat("/usr",&b) || b.st_uid || b.st_gid)return 12;
+    if(stat(name,&b) || b.st_uid!=8 || b.st_gid!=9 || (b.st_mode&07777)!=0710)return 13;
+    return 0;
+}
+)");
+    for (char op : std::string("srumdo"))
+    {
+        for (int n = 1; n <= 12; ++n)
+        {
+            SCOPED_TRACE(n);
+            fault = {n};
+            shell(std::string("./fault ") + op + "; echo fault=$?", "fault=0");
+            if (!fault.fired)
+            {
+                EXPECT_GT(n, 1);
+                break;
+            }
+            ASSERT_LT(n, 12);
+        }
+        fault = {};
+        if (op == 'r' || op == 'u' || op == 'm')
+            shell(std::string("./fault ") + op + " check; echo remount=$?", "remount=0");
+    }
+    shell("./fault; echo guard=$?", "guard=0");
+    shell("cc probe.c -o walk && echo built", "built", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+main(argc)
+int argc;
+{
+    struct stat a,b;
+    char buf[6];
+    int f,r,e,g;
+    f=open("d/file",0);
+    if(f<0 || fstat(f,&a))return 1;
+    if(argc==1){
+        g=creat("other",0644);
+        if(g<0 || write(g,&a.st_ino,sizeof a.st_ino)!=sizeof a.st_ino || close(g))return 7;
+        stat("arm",&b);
+        r=rmdir("d");
+        e=errno;
+        stat("off",&b);
+        if(r!=-1 || e!=5){
+            printf("rmdir=%d errno=%d child=%d\n",r,e,stat("d/file",&b));
+            return 2;
+        }
+        if(rmdir("d")!=-1 || errno!=86 || fchmod(f,0610) || fchown(f,81,82))return 3;
+    }
+    if(read(f,buf,6)!=5 || strncmp(buf,"keep\n",5) || stat("d/file",&b) ||
+       b.st_ino!=a.st_ino || b.st_mode!=0100610 || b.st_uid!=81 || b.st_gid!=82)return 4;
+    if(stat("other",&b) || b.st_uid || b.st_gid || b.st_mode!=0100644)return 5;
+    g=open("other",0);
+    if(g<0 || read(g,&b.st_ino,sizeof b.st_ino)!=sizeof b.st_ino || b.st_ino!=a.st_ino)return 8;
+    if(argc>1 && (close(f) || unlink("d/file") || rmdir("d")))return 6;
+    return 0;
+}
+)");
+    // Fail initialization, then each advance past ".", ".." and "file".
+    for (int step : {-1, 1, 2, 3})
+    {
+        SCOPED_TRACE(step);
+        fault.walk = step;
+        shell("mkdir d && echo keep >d/file && ./walk; echo walk=$?", "walk=0");
+        EXPECT_TRUE(fault.fired);
+        fault = {};
+        shell("./walk again; echo intact=$?", "intact=0");
+    }
+    shell("rm selected && mkdir selected && echo ready", "ready");
+    fault = {1};
+    shell("./fault x io; echo io=$?", "io=0");
+    EXPECT_TRUE(fault.fired);
+    fault = {};
+    shell("./fault x; echo exists=$?", "exists=0");
+#endif
     fs::remove_all(dir);
 }
 #endif
@@ -375,6 +636,20 @@ TEST(Aux68k, UfsOverlay)
         r.run(16);
         EXPECT_EQ(expected, r.status());
     };
+    auto noMetadata = [&](Runtime &r) {
+        for (unsigned selector : {15, 16, 143, 144})
+        {
+            ASSERT_TRUE(r.put("/unsupported", program({
+                0x91c8, 0x203c, 0, selector, 0x4e4f, // null path or stdin
+                0x2040, 0x7001, 0x4e4f               // exit(errno)
+            })));
+            run(r, "/unsupported", 102);
+        }
+    };
+    {
+        Runtime temporary;
+        noMetadata(temporary);
+    }
     {
         Runtime r;
         std::ofstream(disk, std::ios::binary) << image.substr(0, 16384);
@@ -384,6 +659,7 @@ TEST(Aux68k, UfsOverlay)
         run(r, "/alias", 42);
         ASSERT_EQ("", r.sync());
         EXPECT_FALSE(fs::exists(changes));
+        noMetadata(r);
         // stat("/old") and fstat(open("/old")) must expose the same
         // st_mtime, first from UFS and then from the replacement file.
         ASSERT_TRUE(r.put("/times", program({

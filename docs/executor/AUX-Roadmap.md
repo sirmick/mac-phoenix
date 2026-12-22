@@ -171,8 +171,8 @@ issue separate. The ROM machine remains an optional hardware investigation.
 
 ## Kernel work remaining
 
-The [inventory](AUX-Coverage.md) and runtime dispatch agree on 53 of
-148 installed syscall slots with handlers. 95 lack routes. This count
+The [inventory](AUX-Coverage.md) and runtime dispatch agree on 57 of
+148 installed syscall slots with handlers. 91 lack routes. This count
 excludes ioctl, whose request families are counted separately. It includes
 partial handlers and counts aliases as separate slots. The four Q800
 Commando workloads used 20 slots. The two missing routes in that sample
@@ -182,8 +182,8 @@ were getdomainname (100) and _gettimeofday (136).
 |---|---|---|
 | Signals, job control and child lifetime | Guest kill, SIGHUP, SIGCLD, PTY SIGINT and integer sigcleanup cover the measured jobs. No waitpid, general sessions or foreground group switching. The initial task exiting ends the job. | Compare a background reader competing for the same PTY on Q800. |
 | Blocking I/O and time | Blocking pipe writers park and resume. Select handles read readiness with zero or infinite timeout. No general timers, alarm or gettimeofday. | Check SIGPIPE on early reader exit, write readiness, read timeout and alarm interruption. |
-| UNIX file semantics | [Block overlays](AUX311.md#mount-the-q800-disk) persist. [Hard links](AUX-Ext2-Links.md) work on ext2 regular files. [Symbolic links and readlink](AUX-Ext2-Symlinks.md) work on mounted ext2. Missing directory rename, truncate by length, fsync, locking, filesystem statistics and most metadata mutation. | Save via temporary file and rename, reopen after reset, then compile, link and run a small C program from the mounted tools. |
-| Identity and access | Fixed root identity, partial mode metadata, no permissions enforcement, user or group switching. | Compare file creation, umask and access checks as two users on Q800. |
+| UNIX file semantics | [Block overlays](AUX311.md#mount-the-q800-disk) persist. [Hard links](AUX-Ext2-Links.md) work on ext2 regular files. [Symbolic links and readlink](AUX-Ext2-Symlinks.md) work on mounted ext2. Missing directory rename, truncate by length, fsync, locking, filesystem statistics and utimes. | Save via temporary file and rename, reopen after reset, then compile, link and run a small C program from the mounted tools. |
+| Identity and access | Fixed root identity. [Modes and ownership](AUX-Ext2-Metadata.md) persist on ext2. No permission enforcement or user or group switching. | Compare file creation, umask and access checks as two users on Q800. |
 | Address spaces and IPC | Fork copies pages. Per-task mappings and heap growth are bounded. Only the Toolbox low-memory shared segment is modeled. Message queues and semaphore services are absent. | Measure the first failing allocation in a compiler workload. Test two processes sharing a segment and a semaphore. |
 | Sockets and devices | No socket family, local socket pairs, general device drivers or network stack. PTYs and uinter0 implement selected operations. | Start with socketpair and select. An X client also needs a functioning X server and the separate Macintosh communications path. |
 
@@ -197,14 +197,14 @@ Snapshot from the Q800 disk on 2026-12-21. Each number is an installed
 slot without a runtime case. Some names are kernel entry points, some
 slots are aliases and some network entries point to `netdown` on this
 kernel. Check the guest wrapper and reference behaviour before adding a
-handler. This list excludes missing behaviour inside the 53 routed slots,
+handler. This list excludes missing behaviour inside the 57 routed slots,
 including signal delivery, nonblocking pipe writes and timed select.
 
 | Area | Count | Slot and name |
 |---|---:|---|
 | Signals, process groups and waiting | 7 | `29 pause`, `132 sigpause`, `133 sigstack`, `147 setpgid`, `148 getcterm`, `149 sigpending`, `151 waitpid` |
 | Clocks, alarms and accounting | 12 | `25 stime`, `27 alarm`, `43 times`, `44 profil`, `51 sysacct`, `134 getitimer`, `135 setitimer`, `136 _gettimeofday`, `137 _settimeofday`, `138 adjtime`, `168 gettimeofday`, `169 settimeofday` |
-| Names, metadata and permissions | 11 | `14 mknod`, `15 chmod`, `16 chown`, `18 ostat`, `28 ofstat`, `143 fchmod`, `144 fchown`, `145 utimes`, `160 chnod`, `164 fsetxinfo`, `165 setxinfo` |
+| Names, metadata and permissions | 7 | `14 mknod`, `18 ostat`, `28 ofstat`, `145 utimes`, `160 chnod`, `164 fsetxinfo`, `165 setxinfo` |
 | File data, locking and async I/O | 12 | `36 sync`, `45 lock`, `56 locking`, `105 flock`, `106 readv`, `114 truncate`, `115 ftruncate`, `116 fsync`, `153 asioread`, `154 asiowrite`, `155 asiowait`, `170 fexpand` |
 | Filesystems and mounts | 6 | `22 unmount`, `61 chroot`, `117 statfs`, `118 fstatfs`, `141 mount`, `142 umount` |
 | User and group identity | 6 | `23 setuid`, `46 setgid`, `88 setregid`, `89 setreuid`, `102 getgroups`, `103 setgroups` |

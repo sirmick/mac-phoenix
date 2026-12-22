@@ -541,14 +541,24 @@ struct Runtime::State : FileTree
             if ((result.size() & 511) + bytes > 512) finish();
             last = result.size();
             result.resize(last + bytes);
-            be16(last + 2, ino(normalize(name, leaf)));
+            auto path = normalize(name, leaf);
+            auto number = volume ? lower(path).number : ino(path);
+            if (!number) return false;
+            be16(last + 2, number);
             be16(last + 4, bytes);
             be16(last + 6, leaf.size());
             result.replace(last + 8, leaf.size(), leaf);
+            return true;
         };
-        entry(".");
-        entry("..");
-        for (const auto &leaf : children(name)) entry(leaf);
+        if (!entry(".") || !entry("..")) return {};
+        std::set<std::string> names;
+        if (volume)
+        {
+            if (!volume->list(name, names)) return {};
+        }
+        else names = children(name);
+        for (const auto &leaf : names)
+            if (!entry(leaf)) return {};
         finish();
         return result;
     }
@@ -559,13 +569,13 @@ struct Runtime::State : FileTree
         // 2-byte alignment in sys/stat.h. xstat adds st_xerror and nine longs.
         const unsigned length = extended ? 98 : 58;
         if (!m.valid(addr, length)) return badAddress;
-        int links = 1;
-        if (volume && (fd->mode & 0170000) == 0100000)
+        WritableVolume::Metadata info;
+        info.mode = fd->mode;
+        if (volume && fd->mode)
         {
-            // An open description can outlive every visible name. The
-            // private link keeping its inode alive must not count.
-            links = fd->file && !fd->file->held.empty() ? 0 : volume->linkCount(fd->ino);
-            if (links < 0) return links;
+            if (!fd->ino || !volume->metadata(fd->ino, info)) return -5;
+            // Hide the private link retaining an unlinked file until close.
+            if (fd->file && !fd->file->held.empty()) info.links = 0;
         }
         auto &mem = m.mem;
         for (unsigned i = 0; i < length; i++)
@@ -576,8 +586,15 @@ struct Runtime::State : FileTree
                                                                         : 0020600;
         mem.write16(addr, 1);
         mem.write16(addr + 2, fd->ino);
-        mem.write16(addr + 4, fd->mode ? fd->mode : mode);
-        mem.write16(addr + 6, links);
+        mem.write16(addr + 4, info.mode ? info.mode : mode);
+        mem.write16(addr + 6, info.links);
+        // sys/stat.h puts IDs in different spare fields depending on
+        // _POSIX_SOURCE. The same selectors serve both layouts.
+        mem.write16(addr + 8, info.uid);
+        mem.write16(addr + 10, info.gid);
+        mem.write32(addr + 34, info.ctime);
+        mem.write32(addr + 50, info.uid);
+        mem.write32(addr + 54, info.gid);
         unsigned size = fd->file ? fd->file->size : fd->data ? fd->data->size() : fd->diskSize;
         mem.write32(addr + 14, size);
         mem.write32(addr + 22, fd->ino);
@@ -594,7 +611,7 @@ struct Runtime::State : FileTree
         return pos == 0 || (pos != std::string::npos && isDir(path.substr(0, pos)));
     }
 
-    int openFile(const std::string &name, int flags, Fd &fd)
+    int openFile(const std::string &name, int flags, Fd &fd, uint16_t mode = 0644)
     {
         if ((flags & 3) == 3) return invalid;
         // Commando's Console and Null Device are guest endpoints. Neither
@@ -625,19 +642,25 @@ struct Runtime::State : FileTree
             fd->ino = ino(name);
             return 0;
         }
-        bool dir = isDir(name);
+        auto node = lower(name);
+        bool dir = volume ? node.kind == Ufs::directory : isDir(name);
+        if (!dir && node.kind == Ufs::error) return -5;
+        if (volume && (flags & 0x500) == 0x500 && node.kind != Ufs::missing) return -17;
         fd = std::make_shared<File>(dir ? directory : regular, flags);
         if (dir)
         {
             if (flags & 3) return -21;
-            auto node = lower(name);
+            if (volume)
+            {
+                fd->mode = node.mode;
+                fd->ino = node.number;
+            }
             if (base && node.kind == Ufs::directory && !base->entries(node)) return -5;
             fd->data = std::make_shared<std::string>(directoryData(name));
+            if (fd->data->empty()) return -5; // even an empty directory has . and ..
         }
         else
         {
-            auto node = lower(name);
-            if (node.kind == Ufs::error) return -5;
             if (node.kind == Ufs::special) return -6;
             bool exists = fs.count(name) || node.kind == Ufs::regular;
             if (exists && (flags & 0x500) == 0x500) return -17;
@@ -645,12 +668,13 @@ struct Runtime::State : FileTree
             if (node.size > RegularFile::limit) return -27;
             if (volume && !exists)
             {
-                if (int e = volume->create(name, false)) return e;
+                if (int e = volume->create(name, false, mode)) return e;
                 exists = true;
             }
             fd->file = exists ? file(name) : std::make_shared<RegularFile>(used, base.get(), Ufs::Node{});
             if (!fd->file) return -5;
             fd->mode = fd->file->original.mode;
+            if (volume) fd->ino = fd->file->original.number;
             if (!volume && (!exists || (flags & 3)))
             {
                 if (fs.size() >= maxEntries() && !fs.count(name)) return -28;
@@ -659,15 +683,16 @@ struct Runtime::State : FileTree
             }
             if ((flags & 0x200) && (flags & 3) && !fd->file->truncate()) return -5;
         }
-        fd->ino = ino(name);
+        // Synthetic numbers are never valid targets for ext2 metadata.
+        if (!volume) fd->ino = ino(name);
         return 0;
     }
 
-    int open(Process &p, const std::string &name, int flags)
+    int open(Process &p, const std::string &name, int flags, uint32_t mode)
     {
         if (std::find(p.files.begin(), p.files.end(), nullptr) == p.files.end()) return -24;
         Fd fd;
-        int err = openFile(name, flags, fd);
+        int err = openFile(name, flags, fd, mode & ~p.mask & 07777);
         if (err) return err;
         if (fd->kind == ptySlave && !fd->pty->foreground)
             fd->pty->foreground = p.group;
@@ -743,6 +768,10 @@ struct Runtime::State : FileTree
         std::string path;
         switch (nr)
         {
+            case 15:
+            case 16:
+                if (!volume) return done(notImplemented);
+                [[fallthrough]];
             case 5:
             case 8:
             case 10:
@@ -761,7 +790,7 @@ struct Runtime::State : FileTree
                 std::string raw;
                 if (!stringAt(m, a, raw)) return done(badAddress);
                 if (raw.empty()) return done(noEntry);
-                bool follow = nr != 10 && nr != 108 && nr != 109 && nr != 111 && nr != 166;
+                bool follow = nr != 10 && nr != 16 && nr != 108 && nr != 109 && nr != 111 && nr != 166;
                 if (volume)
                 {
                     // mkdir permits a trailing slash. rmdir must never remove
@@ -776,7 +805,6 @@ struct Runtime::State : FileTree
                     bool exclusive = nr == 5 && (b & 0x500) == 0x500;
                     if (int err = volumePath(*volume, std::move(raw), p.cwd, path, follow && !exclusive))
                         return done(err);
-                    if (exclusive && lower(path).kind == Ufs::link) return done(-17);
                 }
                 else
                 {
@@ -931,7 +959,7 @@ struct Runtime::State : FileTree
             case 5:
                 if (allocatePtr && path == "/dev/uinter0")
                     return done(p.install(std::make_shared<File>(userInterface, b)));
-                return done(open(p, path, b));
+                return done(open(p, path, b, c));
             case 6:
                 if (!fd) return done(badFd);
                 closeFile(p.files[a]);
@@ -951,7 +979,7 @@ struct Runtime::State : FileTree
                 }
                 return children ? false : done(-10);
             }
-            case 8: return done(open(p, path, 0x301));
+            case 8: return done(open(p, path, 0x301, b));
             case 112: // symlink: the first argument is literal data
             {
                 if (!volume) return done(notImplemented);
@@ -992,21 +1020,26 @@ struct Runtime::State : FileTree
                 if (int err = entryPath(b, to)) return done(err);
                 if (trace) fprintf(stderr, "  path %s\n", path.c_str());
                 if (nr == 9) return done(parentExists(to) ? volume->link(path, to) : noEntry);
-                auto it = readers.find(std::to_string(lower(to).number));
+                auto dst = lower(to);
+                if (dst.kind == Ufs::error) return done(-5);
+                auto it = readers.find(std::to_string(dst.number));
                 auto open = it == readers.end() ? nullptr : it->second.lock();
-                return done(volume->rename(path, to, open ? &open->held : nullptr));
+                return done(volume->rename(path, to, dst, open ? &open->held : nullptr));
             }
             case 10:
-                if (isDir(path)) return done(-21);
-                if (!fs.count(path) && lower(path).kind != Ufs::regular && lower(path).kind != Ufs::link)
-                    return done(noEntry);
                 if (volume)
                 {
                     auto node = lower(path);
+                    if (node.kind == Ufs::error) return done(-5);
+                    if (node.kind == Ufs::directory) return done(-21);
+                    if (node.kind != Ufs::regular && node.kind != Ufs::link) return done(noEntry);
                     auto it = readers.find(std::to_string(node.number));
                     auto open = it == readers.end() ? nullptr : it->second.lock();
                     return done(volume->remove(path, false, open ? &open->held : nullptr));
                 }
+                if (isDir(path)) return done(-21);
+                if (!fs.count(path) && lower(path).kind != Ufs::regular && lower(path).kind != Ufs::link)
+                    return done(noEntry);
                 if (base && !removed.count(path) && base->lookup(path).kind != Ufs::missing)
                 {
                     if (removed.size() >= maxDeletions()) return done(-28);
@@ -1020,22 +1053,29 @@ struct Runtime::State : FileTree
             case 108:
                 if (isDir(path) || fs.count(path) || lower(path).kind != Ufs::missing) return done(-17);
                 if (!parentExists(path)) return done(noEntry);
-                if (volume) return done(volume->create(path, true));
+                if (volume) return done(volume->create(path, true, b & ~p.mask & 07777));
                 if (directories.size() >= maxEntries()) return done(-28);
                 directories.insert(path);
                 dirty = true;
                 return done(0);
             case 109:
             {
-                if (!isDir(path)) return done(noEntry);
-                if (path == "/" || path == "/dev" || path == "/tmp") return done(-16);
                 auto node = lower(path);
+                if (volume && node.kind == Ufs::error) return done(-5);
+                if (volume ? node.kind != Ufs::directory : !isDir(path)) return done(noEntry);
+                if (path == "/" || path == "/dev" || path == "/tmp") return done(-16);
                 if (volume)
                 {
                     std::set<std::string> contents;
                     if (!volume->list(path, contents)) return done(-5);
                     if (!contents.empty()) return done(-86);
-                    return done(volume->remove(path, true, nullptr));
+                    if (int err = volume->remove(path, true, nullptr)) return done(err);
+                    // Directory opens hold a listing, not an inode link.
+                    // Never let a stale fd modify a recycled inode.
+                    for (auto &task : tasks)
+                        for (auto &f : task.files)
+                            if (f && f->kind == directory && f->ino == node.number) f->ino = 0;
+                    return done(0);
                 }
                 if (node.kind == Ufs::directory && !base->entries(node)) return done(-5);
                 if (!children(path).empty()) return done(-86);
@@ -1077,6 +1117,32 @@ struct Runtime::State : FileTree
                 p.cwd = path;
                 return done(0);
             case 13: return done(std::time(nullptr));
+            case 15:  // chmod follows the final link
+            case 16:  // A/UX chown changes the link itself
+            case 143: // fchmod
+            case 144: // fchown
+            {
+                if (!volume) return done(notImplemented);
+                uint32_t number;
+                if (nr == 15 || nr == 16)
+                {
+                    auto node = lower(path);
+                    if (node.kind == Ufs::error) return done(-5);
+                    if (node.kind == Ufs::missing) return done(noEntry);
+                    number = node.number;
+                }
+                else
+                {
+                    if (!fd) return done(badFd);
+                    if (!fd->mode || !fd->ino) return done(invalid);
+                    number = fd->ino;
+                }
+                // Q800 truncates both IDs to words, including the -1 sentinel.
+                bool ok = nr == 15 || nr == 143
+                    ? volume->setMetadata(number, b & 07777, UINT16_MAX, UINT16_MAX)
+                    : volume->setMetadata(number, -1, uint16_t(b), uint16_t(c));
+                return done(ok ? 0 : -5);
+            }
             case 17: return done(m.resize(a) ? 0 : -12);
             case 111:
             case 125:
@@ -1098,7 +1164,7 @@ struct Runtime::State : FileTree
                     object->mode = node.mode;
                     object->diskSize = node.size;
                     object->diskMtime = node.mtime;
-                    object->ino = ino(path);
+                    object->ino = volume ? node.number : ino(path);
                     return done(stat(m, b, object, nr >= 162));
                 }
                 int err = openFile(path, 0, object);
