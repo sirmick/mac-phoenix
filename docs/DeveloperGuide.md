@@ -87,7 +87,48 @@ The same core also runs in the browser tab and in `executor-desktop`
 is described in [`executor/README.md`](../executor/README.md). Plan,
 milestones and gotchas: [`docs/executor/PLAN.md`](executor/PLAN.md).
 
+### Executor interfaces and traps
+
+Declare library exports in [Multiversal definitions](../executor/core/multiversal/defs).
+The same definitions feed Executor and Retro68 guest headers. After changing
+generator inputs, use Ruby, Perl and Bison to rebuild the tracked files.
+
+```sh
+cmake -S . -B build-gen -DEXECUTOR_REGENERATE=ON
+cmake --build build-gen --target executor-generated
+git diff -- executor/core/romlib/generated
+```
+
+Commit the generated changes with their inputs. See the
+[generator rules](../executor/core/romlib/CMakeLists.txt) for the full input list.
+
+If an extension loads but never sees an event, check how C++ reaches the
+patched trap. For register traps declared with `REGISTER_TRAP2`, a direct
+call can bypass the guest patch. [Event dispatch](../executor/core/romlib/toolevent.cpp)
+uses `stub_GetOSEvent` and `stub_OSEventAvail` so CloseView sees its keys.
+Likewise, live volume changes must reach the System's mount and unmount
+traps for the System 7 Finder to notice them. See
+[hfsXbar.cpp](../executor/core/romlib/hfs/hfsXbar.cpp).
+
 ## Common Development Tasks
+
+### Isolated guest runs
+
+ROM machines can write to their boot disks. Make a separate copy for each
+run. Use `--config /dev/null` because `--disk` appends to the saved disk list.
+For a longer suite, finish linking first or use a separate build directory.
+Relinking between launches can leave the next child unable to start.
+
+For Executor in mac-phoenix, use `--storage-dir` with a scratch directory
+and put copies in its `images/` directory. Two details affect reproducibility.
+
+- [System selection](../src/core/executor_systems.cpp) skips extraction and
+  preparation of `--executor-system` when `--executor-data` supplies a data
+  directory. Omit that override when testing a particular System Folder.
+- The [IPC launcher](../src/core/emulator_subprocess.cpp) normally mounts
+  the System image locked. Naming the same image with `--disk` and enabling
+  `--executor-writable-images` makes it writable even if the paths differ
+  but refer to the same file.
 
 ### Adding a New EmulOp
 
@@ -116,7 +157,9 @@ milestones and gotchas: [`docs/executor/PLAN.md`](executor/PLAN.md).
 ### Debugging CPU Execution
 
 ```bash
-# Every A-trap with its caller's PC (snapshots write atraps.tsv)
+# UAE snapshots group repeated calls by site, routine and parent.
+# atraps.tsv is in first-seen order. Compare counts across snapshots
+# to find a loop. The final row only identifies the newest site.
 ./build/mac-phoenix --trace-atraps ...
 
 # Guest memory snapshot from a running emulator (src/core/snapshot.h) into

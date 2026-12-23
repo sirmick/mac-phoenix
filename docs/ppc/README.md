@@ -270,4 +270,4 @@ etc. (22–26), `NATIVE_MAKE_EXECUTABLE = 27`, `NATIVE_CHECK_LOAD_INVOC = 28`,
 - `../Commands.md` — `MACEMU_PPC_*` debug environment variables.
 - `../Architecture.md` — full Platform API + interrupt overview.
 - `../cpu/PLAN.md` — the MAME cores (mame-ppc, the C3 68k host), measurements.
-- `../../CLAUDE.md` — project-wide cheat sheet.
+- [Commands](../Commands.md) — build, run and test.

@@ -20,7 +20,7 @@
 > (Phase 8) is now optional and off by default (`-DBUILD_BROWSER=ON`,
 > `985ac3bc`, 2026-10-11), so the default build links only Qt Core and
 > Network. OpenSSL is still a build dependency for libdatachannel.
-> CLAUDE.md describes the current code.
+> See [Architecture](../Architecture.md) for the current code.
 >
 > For Executor (not mac-phoenix), what phases 9 and 10 were after exists
 > in another form: `executor-desktop`, a native Qt 6 Widgets application

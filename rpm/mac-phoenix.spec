@@ -94,7 +94,7 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/mac-phoenix.desktop
 %files
 %license LICENSE LICENSE-MIT src/cpu/mame/LICENSE-MAME src/cpu/mame/LICENSE-asmjit
 %license src/cpu/mame/third_party/softfloat3/COPYING.txt
-%doc README.md CLAUDE.md LICENSING.md
+%doc README.md LICENSING.md
 %{_bindir}/mac-phoenix
 %{_bindir}/net-bridge
 %{_datadir}/mac-phoenix/

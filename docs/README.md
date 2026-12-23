@@ -1,8 +1,7 @@
 # MacPhoenix documentation
 
-Start with the [README](../README.md). [CLAUDE.md](../CLAUDE.md) is the
-compact developer reference: every flag, endpoint and directory on one
-page, kept current with the code.
+Start with the [README](../README.md). See the [contributor quick start](../AGENTS.md),
+[commands](Commands.md) and [HTTP API](API.md).
 
 ## Choose a build
 

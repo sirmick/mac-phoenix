@@ -6,7 +6,7 @@
 > (`63ddd652`; no `qt6-httpserver-dev`), JSON moved to `QJsonDocument`
 > after all (Phase 17), Phase 3b and Phase 8 landed, and `qt-port` was
 > merged into `main` on 2026-05-06. See [PLAN.md](PLAN.md) for what was
-> done and CLAUDE.md for the current code.
+> done and [Architecture](../Architecture.md) for the current code.
 
 You're picking up the `qt-port` branch mid-port. Read this, then
 `docs/qt6/PLAN.md` for the full plan. **Don't re-derive what's
