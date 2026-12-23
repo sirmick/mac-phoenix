@@ -18,6 +18,19 @@ the crashes share a cause.
 With Open Transport 1.1.1, `ot_retro68_ppc_rom_761` reached `tcp_async`
 and then took PowerPC exceptions in low memory in five consecutive runs,
 including four isolated runs. See [issue 66](docs/executor/STRAGGLERS.md)
-and the [flaky test list](tests/flaky.txt). Repeat the isolated test with
+and the [flaky test list](tests/flaky.txt).
+
+The test needs a built `mac-phoenix`, the G3 ROM, a 7.6.1 test disk and
+the echo service provided by `net-bridge`. The [quick start](AGENTS.md)
+leaves `BUILD_NET_BRIDGE=OFF` in the CMake cache. With Cargo available,
+enable it and build the bridge beside the emulator.
+
+```sh
+cmake -S . -B build -DBUILD_NET_BRIDGE=ON
+cmake --build build --target net-bridge -j2
+```
+
+Skip that step if `net-bridge` is already installed in `/usr/local/bin`
+or `/usr/bin`. Repeat the isolated test with
 `ctest --test-dir build -R '^ot_retro68_ppc_rom_761$' -V` and compare the
 first notifier call and return with a passing run on 9.0.4.
