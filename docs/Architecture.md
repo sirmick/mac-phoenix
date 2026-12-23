@@ -216,7 +216,7 @@ One TCP listener on `--port` (default 11000), `src/webserver/http_server.cpp`:
 a QThread accept loop hands connections to 16 worker QThreads. It serves:
 
 - The static client (`client/`).
-- REST API at `/api/*` (`api_handlers.cpp`; see CLAUDE.md for the table).
+- REST API at `/api/*` (`api_handlers.cpp`; see the [HTTP API](API.md)).
 - `/api/frame` long-poll for the `httpstream` codec.
 - WebSocket upgrade at `/ws` (`websocket.cpp`): the fd is `dup()`'d to a
   thread that owns the socket. Signaling JSON, input events, PNG/WebP
@@ -281,7 +281,7 @@ src/webrtc/                          — peer-connection plumbing
 
 ## Related
 
-- `CLAUDE.md` — high-density project overview.
+- [Developer guide](DeveloperGuide.md) — backend internals and debugging.
 - `Commands.md` — build/run/test commands.
 - `JsonConfig.md` — config schema.
 - `ThreadingArchitecture.md` — threads, IPC, shutdown.

@@ -2,8 +2,8 @@
 
 Build, run, test, debug.
 
-See [`../CLAUDE.md`](../CLAUDE.md) for a tighter cheat-sheet covering the same
-ground; this doc adds debug workflows.
+See the [developer guide](DeveloperGuide.md) for backend internals and
+[isolated guest runs](DeveloperGuide.md#isolated-guest-runs).
 
 ## Build
 

@@ -523,7 +523,7 @@ endif()
 #   /usr/share/mac-phoenix/BridgeAgent.bin
 #   /usr/share/mac-phoenix/provisioning/install_bridge_agent.sh
 #   /usr/share/applications/mac-phoenix.desktop
-#   /usr/share/doc/mac-phoenix/{README.md,CLAUDE.md,LICENSE}
+#   /usr/share/doc/mac-phoenix/{README.md,LICENSE}
 #
 # Runtime path resolution lives in:
 #   src/config/emulator_config.cpp        — client_dir fallback
@@ -565,7 +565,7 @@ install(FILES packaging/mac-phoenix.desktop
 # Licences: the whole (LICENSE), MacPhoenix's own code (LICENSE-MIT), the
 # map (LICENSING.md), and the third-party notices the binary needs
 # (MAME and SoftFloat BSD-3, asmjit zlib).
-install(FILES README.md CLAUDE.md LICENSE LICENSE-MIT LICENSING.md
+install(FILES README.md LICENSE LICENSE-MIT LICENSING.md
               src/cpu/mame/LICENSE-MAME src/cpu/mame/LICENSE-asmjit
         DESTINATION ${CMAKE_INSTALL_DOCDIR}
         OPTIONAL)

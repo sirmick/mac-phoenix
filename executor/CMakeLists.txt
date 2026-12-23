@@ -101,7 +101,7 @@ if(EXECUTOR_SKIA)
     # FreeType's BUILD.gn always depends on libpng (for color-emoji glyphs)
     # and that in turn on zlib; skcms is Skia's own color-management
     # support. The native/arm64 prebuilt's link gets these transitively
-    # from the system zlib/libpng that Qt already needs (CLAUDE.md); the
+    # from the system zlib/libpng that Qt already needs; the
     # wasm build has no such thing linked in, so tools/skia/build-wasm.sh's
     # output needs them listed explicitly (harmless, if present but
     # unreferenced: a static archive only pulls the object files a symbol
