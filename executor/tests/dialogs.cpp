@@ -6,6 +6,7 @@
 #include <MemoryMgr.h>
 #include <dial/dial.h>
 #include <ProcessMgr.h>
+#include <rsys/process.h>
 #include <quickdraw/cquick.h>
 #include <wind/wind.h>
 
@@ -81,6 +82,18 @@ TEST(Windows, NewWindowWithNilTitle)
     ASSERT_NE(nullptr, (StringHandle)h);
     EXPECT_EQ(0, (*(StringHandle)h)[0]);
     DisposeWindow(w);
+}
+
+TEST(Windows, GetLayerFollowsCallerWhileRootIsCurrent)
+{
+    process_capture_template();
+    auto caller = GetLayer();
+    ASSERT_NE(nullptr, caller);
+    EXPECT_EQ(GetCurLayer(), caller);
+    SetCurLayer(nullptr);
+    EXPECT_NE(GetCurLayer(), caller);
+    EXPECT_EQ(caller, GetLayer());
+    SetCurLayer(caller);
 }
 
 /* LayerDispatch 19, which 8.6's Drag Manager asks for the window under the

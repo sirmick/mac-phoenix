@@ -66,18 +66,21 @@ port in a private copy. The default harness selects a free port.
 
 ```sh
 node executor/tests/web/tab_finder.mjs "$page" "$private/aux701.img" --aux-finder
-# Additional failing regression, run on a fresh session
+# Include folder and Trash drops on a fresh volume
 node executor/tests/web/tab_finder.mjs "$page" "$private/aux701.img" --aux-finder --trash
 ```
 
-The normal run passed 22 checks per build. For Qt under Xvfb use the
-same fixture at 640×480 scale 1. Open executor, create replay, put the
-ASCII bytes `finder test` in replay/seed on the private executor volume,
-duplicate replay and name the copy box, duplicate box as again. Inspect
-again, close Info and drag again to Trash. Qt reported missing selector
-4 at OSDispatch from 07d82034. The Chromium stack identified the trap
-dispatcher only. The next small check is the drag call's actual stack
-contract and a rerun of --trash.
+The table above records the original failure. After the
+[selector fix](AUX-Finder-Drag.md#executor-result-2026-12-26), the extended
+replay passed all 28 checks on both Chromium builds, including both
+drops, seed contents and fresh Finder input.
+
+For Qt under Xvfb use the same fixture at 640×480 scale 1. Open executor,
+create replay, put the ASCII bytes `finder test` in replay/seed on the
+private executor volume, duplicate replay and name the copy box,
+duplicate box as again. Drag again into box and double-click box.
+Repeat on a fresh volume with Trash as the destination. Check the seed
+under the moved folder and the two unchanged copies.
 
 The separate UNIX integration gap remains. Executor has no advertised
 `a/ux` version or Finder mount of the UNIX tree here. UNIX path sharing,

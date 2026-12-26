@@ -72,9 +72,6 @@ On c6de696fa, both Chromium builds passed all 22 normal
 and wait until Finder shows the host-written seed before duplicating it.
 An immediate duplicate during setup produced empty copies.
 
-The separate Trash run failed on all three frontends. Qt aborted at
-OSDispatch selector 4 from 07d82034. Both browser builds stopped drawing
-and timed out on app and window queries after Command-W, even though
-the worker still answered filesystem requests. All three original files
-survived restart, with no copy at the Trash destination. Verify a successful
-drag with both a file lookup and a subsequent Finder interaction.
+The original Trash run aborted in Qt at OSDispatch selector 4 from
+07d82034. The [drag fix and replay](AUX-Finder-Drag.md#executor-result-2026-12-26)
+cover folder and Trash moves and subsequent Finder interaction.

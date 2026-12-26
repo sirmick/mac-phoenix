@@ -168,6 +168,10 @@ OSErr C_GetFrontProcess(ProcessSerialNumber *serial_number, int32_t dummy);PASCA
 OSErr glue_GetFrontProcess(ProcessSerialNumber *serial_number);LIBRARY_FUNCTION(InterfaceLib, GetFrontProcess, glue_GetFrontProcess);
 
 
+// MacPhoenix: Finder 7.0.1 (A/UX) compares the calling process's layer with GetLayerAtPoint during a drag. See AUX-Finder-Drag.md.
+WindowPtr C_GetLayer();PASCAL_SUBTRAP(GetLayer, 0xA88F, 0x0004, OSDispatch);
+
+
 // MacPhoenix (name is a guess; Apple's at RAM $2874A). The layer whose window is under the point, searched from the root (FindWindowInLayer with the root current), nil if none. The Drag Manager's FinderTrackDrag starts from it; the System's GetNextEvent patch routes clicks with it.
 WindowPtr C_GetLayerAtPoint(Point pt);PASCAL_SUBTRAP(GetLayerAtPoint, 0xA88F, 0x000F, OSDispatch);
 

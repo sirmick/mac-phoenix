@@ -528,6 +528,18 @@
 # ####
 
 - function:
+    name: GetLayer
+    return: WindowPtr
+    dispatcher: OSDispatch
+    selector: 0x0004
+    executor: C_
+    comment: >
+      MacPhoenix: Finder 7.0.1 (A/UX) compares the calling process's
+      layer with GetLayerAtPoint during a drag. See AUX-Finder-Drag.md.
+
+# ####
+
+- function:
     name: GetLayerAtPoint
     return: WindowPtr
     args:

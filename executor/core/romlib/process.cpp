@@ -1183,6 +1183,13 @@ INTEGER Executor::C_FindWindowInAnyLayer(Point pt, GUEST<WindowPtr> *window)
     return FindWindow(pt, window);
 }
 
+/* OSDispatch $4 follows the caller even when GetCurLayer selects
+   a floating layer or another process's layer. */
+WindowPtr Executor::C_GetLayer()
+{
+    return current_process_info ? (WindowPtr)process_layer_record(current_process_info) : nullptr;
+}
+
 /* OSDispatch $F: the layer whose window is under the point, nil if none. */
 WindowPtr Executor::C_GetLayerAtPoint(Point pt)
 {

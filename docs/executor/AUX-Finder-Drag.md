@@ -38,13 +38,19 @@ layer, windows or file system in this handler. On crossing onto bare
 desktop Finder also used the return PCs $f607ce (fallback when
 OSDispatch $0f returned nil) and $f6059e (another layer comparison).
 
-The smallest change to try is a no-argument Pascal WindowPtr selector
-in ProcessMgr.yaml returning the calling process's existing
-`process_layer_record(current_process_info)` in process.cpp. That gives
-the identity used by GetLayerAtPoint for Finder windows. GetCurLayer
-can also select foreign, floating or root layers. This test only covers
-Finder's own process. Re-run both drops before changing HFS or adding
-other selectors. No product code changed here.
+## Executor result, 2026-12-26
+
+OSDispatch $4 now returns the calling process's layer record. GetCurLayer
+can instead identify a root, foreign or floating layer. The native test
+`Windows.GetLayerFollowsCallerWhileRootIsCurrent` selects the root and
+checks that GetLayer still returns the same process layer.
+
+Qt opened box after moving again into it and opened Trash after a
+separate move of again to Trash. Each fresh volume had all three
+11-byte seeds at the expected paths. The [Chromium replay](AUX-Finder-Replay.md#executor-regression)
+moves again into box and then moves box with its contents to Trash.
+A filesystem read alone can succeed after Finder aborts, so the replay
+also opens each destination with a new double-click.
 
 ## Repeat the two HFS drops
 

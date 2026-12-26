@@ -139,26 +139,38 @@ if (mode === '--aux-finder') {
         check(await until(async () => await request(page, 'app') === 'Finder', 8000),
               'Calculator quit back to Finder');
 
-        // Opt-in while the first drag can terminate the guest. The worker
-        // still answers filesystem requests after a guest abort.
         if (action === '--trash') {
             await page.waitForTimeout(600);
             await page.mouse.dblclick(...at(600, 52));
             check(await visible('executor'), 'reopened startup disk');
             await page.waitForTimeout(800);
-            await page.mouse.move(...at(201, 127));
-            await page.mouse.down();
-            await page.waitForTimeout(180);
-            await page.mouse.move(...at(592, 438), { steps: 16 });
-            await page.waitForTimeout(250);
-            await page.mouse.up();
-            const moved = await until(async () => await file('Trash/again') === content &&
-                await file('again') === null, 6000);
-            check(moved, 'drag moved again and its seed to Trash');
-            if (!moved)
-                check(await file('again') === content, 'the failed drag left the original intact');
-            check(await file('box') === content && await file('replay') === content,
-                  'the earlier copies are intact');
+            // The duplicate icons overlap. Use the exposed part of box.
+            // Filesystem requests still work after a guest abort, so give
+            // Finder fresh input after each drop and check its window.
+            const drag = async (from, to) => {
+                await page.mouse.move(...at(...from));
+                await page.mouse.down();
+                await page.waitForTimeout(180);
+                await page.mouse.move(...at(...to), { steps: 16 });
+                await page.waitForTimeout(250);
+                await page.mouse.up();
+            };
+            const boxIcon = [190, 109];
+            const trash = [592, 438];
+            await drag([201, 127], boxIcon);
+            check(await until(async () => await file('box/again') === content &&
+                await file('again') === null, 6000), 'moved again into box');
+            await page.mouse.dblclick(...at(...boxIcon));
+            check(await visible('box'), 'Finder opened box after the drop');
+            await key('Meta+w');
+            await page.waitForTimeout(800);
+            await drag(boxIcon, trash);
+            check(await until(async () => await file('Trash/box/again') === content &&
+                await file('Trash/box') === content && await file('box') === null, 6000),
+                'moved box and both seeds to Trash');
+            check(await file('replay') === content, 'original seed intact');
+            await page.mouse.dblclick(...at(...trash));
+            check(await visible('Trash'), 'Finder opened Trash after the drop');
         }
     }
 } else {
