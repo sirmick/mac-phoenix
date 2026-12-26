@@ -5,6 +5,7 @@
 #include <array>
 #include <bit>
 #include <bitset>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -435,6 +436,7 @@ struct Runtime::State : FileTree
     Runtime::Sample sample;
     Runtime::InitManager initManager;
     Runtime::Toolbox toolbox;
+    std::string hostName = "executor", domainName = "none";
     std::string coffName;
     const bool trace = std::getenv("EXECUTOR_AUX_TRACE") != nullptr;
     // The front process owns this invocation. Children are reaped by wait,
@@ -1504,11 +1506,47 @@ struct Runtime::State : FileTree
                 mem.write32(b, bits);
                 return done(n);
             }
+            case 73: return done(0); // gethostid on the standalone Q800
+            case 74: // gethostname
+            case 100: // getdomainname
+            {
+                // The NUL is part of the copy, only when it fits.
+                const auto &name = nr == 74 ? hostName : domainName;
+                auto n = std::min<size_t>(b, name.size() + 1);
+                if (!m.valid(a, n)) return done(badAddress);
+                for (size_t i = 0; i < n; ++i) mem.write8(a + i, name.data()[i]);
+                return done(0);
+            }
+            case 102: // getgroups: the fixed root session has one group
+                if (int32_t(a) < 1) return done(invalid);
+                if (!m.valid(b, 4)) return done(badAddress);
+                mem.write32(b, 0);
+                return done(1);
+            case 136: // _gettimeofday takes only the timeval
+            case 168: // gettimeofday accepts two optional outputs
+            {
+                if (nr == 136 || a)
+                {
+                    if (!m.valid(a, 8)) return done(badAddress);
+                    using namespace std::chrono;
+                    auto us = duration_cast<microseconds>(system_clock::now().time_since_epoch()).count();
+                    mem.write32(a, us / 1000000);
+                    mem.write32(a + 4, us % 1000000);
+                }
+                if (nr == 168 && b)
+                {
+                    if (!m.valid(b, 8)) return done(badAddress);
+                    mem.write32(b, 0); // minutes west of UTC
+                    mem.write32(b + 4, 0); // no daylight saving
+                }
+                return done(0);
+            }
             case 57:
             { // utssys: uname, five 9-byte fields
                 if (c) return done(notImplemented);
                 if (!m.valid(a, 45)) return done(badAddress);
-                const char fields[5][9] = {"A/UX", "executor", "3.1.1", "SVR2", "mc68040"};
+                char fields[5][9] = {"A/UX", "", "3.1.1", "SVR2", "mc68040"};
+                hostName.copy(fields[1], 8);
                 for (auto &field : fields)
                     for (auto ch : field)
                         mem.write8(a++, ch);
@@ -1597,8 +1635,20 @@ std::string Runtime::mount(const std::string &image, const std::string &overlay)
         return "mount before loading files or starting a job, or use aux-reset";
     FileTree tree;
     auto err = tree.mount(image, overlay);
-    if (err.empty()) static_cast<FileTree &>(*state) = std::move(tree);
-    return err;
+    if (!err.empty()) return err;
+    // /etc/sysinitrc reads host and domain once at startup. Never use
+    // the host OS name or consult the guest filesystem on each syscall.
+    if (auto f = tree.file("/etc/HOSTNAME"); f && f->size && f->size <= 1024)
+    {
+        std::string line(f->size, 0);
+        if (f->read(0, line.data(), line.size()) && line.find('\0') == line.npos)
+        {
+            std::istringstream names(line.substr(0, line.find('\n')));
+            names >> state->hostName >> state->domainName;
+        }
+    }
+    static_cast<FileTree &>(*state) = std::move(tree);
+    return {};
 }
 
 std::string Runtime::sync() { return state->sync(); }

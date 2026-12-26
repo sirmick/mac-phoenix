@@ -25,9 +25,8 @@ UNIX and hybrid COFF code. The Apple kernel in QEMU is the reference.
   Continue, Cancel and reopening. The [program breakdown](http://devel.home.arpa:8311/#apps)
   separates callers across exec. All four Qt replays reached a guest shell prompt and completed the subsequent Commando job.
 * [Output and Error](AUX-Hybrid.md#h4--output-and-error) now use
-  CDEF 257 and the original shell. The local coverage report at
-  `build/h4/aux-coverage.html` shows 170/172 routed, 169 reached in Qt,
-  159 Pascal and 20 register adapters, with 313/1,315 candidate routes.
+  CDEF 257 and the original shell. The December 26 coverage run
+  shows 172/172 routed, 171 reached in Qt and 319/1,315 candidate routes.
   [Manual work remaining](AUX-Coverage.md#where-manual-work-remains).
 * [Files to search](AUX-Hybrid.md#h3--files-to-search) uses the private
   UNIX tree. Qt runs grep on a selected file. Chromium also covers
@@ -122,7 +121,7 @@ times (#43). They completed these builds without those calls.
 ## Next session
 
 Checkpoint, 2026-12-26. The original Finder runs in classic mode.
-The ext2 driver is opt-in, and the UNIX runtime covers 58 of 148
+The ext2 driver is opt-in, and the UNIX runtime covers 64 of 148
 inventoried syscall slots including partial handlers. The reference
 remains Apple's Q800 kernel. Product builds do not include Apple media.
 
@@ -136,6 +135,11 @@ leave inconsistent entries or counts.
 The per-test short hashes in the A/UX notes
 refer to the local development history. The publication branch groups
 those changes and excludes private workspace transcripts.
+
+The [UNIX startup trace](AUX-Finder-Replay.md#unix-startup) reached the
+space queries. The [command sweep](AUX-Coverage.md#unix-command-sweep)
+found that df exits zero on missing statfs. Check free and used space
+against the same mounted filesystem before exposing it to Finder.
 
 The [Finder drag fix](AUX-Finder-Drag.md#executor-result-2026-12-26)
 covers classic volumes. Keep A/UX Gestalt disabled until the UNIX volume
@@ -292,9 +296,9 @@ and disk data out of the web root and Git.
   both Chromium hybrid suites passed on the final runs.
 
 See [kernel gaps and acceptance tests](AUX-Roadmap.md#kernel-work-remaining)
-and [all 90 missing syscall slots](AUX-Roadmap.md#missing-syscall-slots).
-The two missing calls in the Commando sample are getdomainname and
-_gettimeofday.
+and [all 84 missing syscall slots](AUX-Roadmap.md#missing-syscall-slots).
+The [command sweep](AUX-Coverage.md#unix-command-sweep) closed the last
+two missing routes in the Commando sample.
 
 ## Other open work
 

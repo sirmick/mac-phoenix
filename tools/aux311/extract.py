@@ -19,7 +19,7 @@ HYBRID = ('mac/bin/cmdo mac/bin/%cmdo mac/bin/Commando mac/lib/cmdo/l/ls mac/lib
           'mac/bin/CommandShell mac/bin/%CommandShell shlib/libmac1_s').split()
 
 
-def read_files(image, names, *, catalogue=False):
+def read_files(image, names, *, catalogue=False, command_dirs=()):
     # Locate the root partition by Apple Partition Map name and type.
     for index in range(1, 65):
         image.seek(index * 512)
@@ -47,10 +47,13 @@ def read_files(image, names, *, catalogue=False):
             or struct.unpack_from('>IIII', sb, 16) != (24, 264, 16, 0xfffffff0)):
         raise ValueError('expected the Q800 reference disk UFS1 geometry')
 
-    def contents(number, kind):
+    def inode_record(number):
         group, index = divmod(number, 1920)
         block = read(group * 4096 + 16 * (group & 15) + 24 + index // 8, 1024)
-        inode = block[index % 8 * 128:][:128]
+        return block[index % 8 * 128:][:128]
+
+    def contents(number, kind):
+        inode = inode_record(number)
         size = struct.unpack_from('>I', inode, 12)[0]
         if inode[0] >> 4 != kind or size > 1024 * 1024:
             raise ValueError(f'unexpected type or size for inode {number}')
@@ -91,11 +94,24 @@ def read_files(image, names, *, catalogue=False):
                     raise ValueError('unexpected Commando name')
                 yield 'mac/lib/cmdo/' + (group + b'/' + leaf).decode('ascii'), contents(ino, 8)
 
-    for name in names:
+    def find(name):
         number = 2
         for leaf in name.split('/'):
             number = lookup(number, leaf)
-        yield name, contents(number, 8)
+        return number
+
+    # Installed extras (including X11) can be absent from /FILES. Only
+    # enumerate names here, leaving link resolution to the guest shell.
+    for directory in command_dirs:
+        for leaf, ino in entries(find(directory)):
+            if leaf.startswith(b'%'):  # AppleDouble metadata
+                continue
+            mode = struct.unpack_from('>H', inode_record(ino))[0]
+            if mode >> 12 in (8, 10) and mode & 0o111:
+                yield directory + '/' + leaf.decode('latin1'), None
+
+    for name in names:
+        yield name, contents(find(name), 8)
 
 
 def extract(image, out, hybrid=False):

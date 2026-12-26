@@ -17,8 +17,8 @@ Select a program to see its calls. The CSV includes the same counts.
 
 | Program | Routed / observed | Continued after calling |
 |---|---:|---|
-| CommandShell | 144 / 147 | setregid, setreuid, getdomainname |
-| cmdo | 169 / 171 | getdomainname, _gettimeofday |
+| CommandShell | 145 / 147 | setregid, setreuid |
+| cmdo | 171 / 171 | — |
 | sh | 24 / 25 | nice |
 | ls | 12 / 12 | — |
 | grep | 9 / 9 | — |
@@ -323,14 +323,14 @@ Filtering also updates the URL. CSV export applies to the visible APIs.
 | OSDispatch | 2 / 80 | 2 / 2 |
 | HFSDispatch sync | 2 / 47 | 2 / 2 |
 | HFSDispatch async | 0 / 42 | — |
-| UNIX syscall slots | 58 / 148 | 18 / 20 |
+| UNIX syscall slots | 64 / 148 | 20 / 20 |
 | uinter0 | 6 / 67 | 5 / 5 |
 | Other ioctl requests | 10 / 10 | 1 / 1 |
-| **Total** | **313 / 1,315 (23.8%)** | **170 / 172 (98.8%)** |
+| **Total** | **319 / 1,315 (24.3%)** | **172 / 172 (100%)** |
 
 On the individual Q800 workloads, Qt reached 142/144 entries with
 routes for ls -a and 149/151 for grep et. Redirection added 15 entries.
-Across all four runs Qt reached 169 of the 172 reference dispatch points.
+On December 26 across all four runs Qt reached 171 of the 172 reference dispatch points.
 SelectWindow (A91F) has an adapter. Qt already has the dialog in front
 after ShowWindow and did not call it. Combining the runs counts
 each API once and sums the hits. The first PC is the first occurrence
@@ -341,9 +341,8 @@ The first ls run covered 129 entries. The checkbox and nested drawing
 trace brought it to 144. The grep run added 12 entries, including
 TEKey, clipping and text drawing. Selecting /tmp/lines added the
 auto-pop ADEA form of Pack3. It counts as one trap word for both
-DITL 4000 and 4003. New File uses A9EA, selector 3 and DITL 4006. All runs lack routes for
-getdomainname (#100) and _gettimeofday (#136).
-All completed despite these gaps. Qt also recorded
+DITL 4000 and 4003. New File uses A9EA, selector 3 and DITL 4006. The December 26 replay includes
+getdomainname (#100) and _gettimeofday (#136). Qt also recorded
 fork, wait, utssys and sigblock outside the Q800 census.
 The observer filters by address space and code address, so syscall
 counts across exec and child processes are not directly comparable.
@@ -457,3 +456,57 @@ standalone destination. The private devel server serves screenshots and a copy
 at ~/storage/work/aux311-coverage/site/index.html on port 8311. Refresh
 that file after regenerating. Keep the reference disk, Apple sources,
 Ghidra output and raw logs outside the served directory and out of Git.
+
+## UNIX command sweep
+
+Run on a trusted, disposable Q800 raw image. The [probe](../../tools/aux311/commands.py)
+executes programs including administrative tools inside the UNIX runtime.
+Each path gets a new process, read-only base, private unsaved overlay,
+closed stdin, no arguments and at most 160 turns of 512 slices. A host
+timeout is separate from guest status −1 (still running or waiting).
+Keep the JSON lines private. The harness discards guest output.
+
+```sh
+cmake --build build --target executor_aux_tests
+python3 -B tools/aux311/commands.py build/executor/tests/executor_aux_tests "$raw" >"$private/commands.jsonl"
+```
+
+On December 26, 753 paths in /FILES were described as binary or shell
+executables. Another 122 came from execute bits on files and links in
+nine command directories, including 68 under /usr/bin/X11. The count
+includes aliases and non-UNIX files. Apple sh runs scripts and may
+reject an incompatible format before an exec succeeds.
+
+* Of 875 paths, 305 exited zero, 551 returned another status and 19
+  reached the turn limit or blocked. None hit the host timeout.
+* 136 paths reached the default unsupported syscall case. The largest
+  groups were socket (38), setreuid (26) and alarm (19). This misses
+  unsupported options within partial handlers. XmacII failed to create
+  listening sockets and ended with guest status 139 during cleanup.
+* On /FILES alone that count fell from 180 to 117. The initial run
+  reached getdomainname on 97 paths. With a fixed name of executor,
+  newaliases stopped resolving its own host and exited 71. Reading the
+  mounted guest's /etc/HOSTNAME restored its five aliases on raw UFS,
+  including after Chromium reload in both builds. The in.rwhod daemon
+  now reaches the turn limit. Socket calls still fail.
+* Check command output separately. Running /bin/df on the root reported
+  Function not implemented (statfs, 117) and exited zero. /bin/ps reported
+  no mem. X clients had no display. This sweep does not exercise dialogs,
+  supply useful input to every tool or establish networking support.
+
+### Identity and clock reference
+
+In CommandShell on an isolated Q800 snapshot, hostname and uname -n
+printed aux, domainname printed none, hostid printed 0 and groups printed
+root. Executor reads the first host and domain fields at mount. Without
+the guest file it uses executor and none. The fixed root group and host
+ID do not implement identity changes.
+
+A guest cc probe on Apple 3.1.1 filled buffers with sentinels. Short
+hostname and domain reads copied the prefix without a trailing NUL.
+getgroups with zero slots returned EINVAL, and one or two slots gave one
+32-bit zero. Syscall 136 wrote a timeval and left the second argument
+alone. A null timeval gave EFAULT. Slot 168 accepted two null pointers
+and wrote both records when supplied. The Q800 reported 480 minutes west
+and DST 0. Executor uses UTC (0, 0). Aux68k.Ext2DeveloperImage checks
+these contracts with guest cc and the original utilities.

@@ -6,7 +6,9 @@ Handoff, 2026-12-26. See [the latest handover](AUX-Handover.md),
 
 ## Decision and first action
 
-Start with [silent command truncation](AUX-Ext2-Times.md#browser-automation-limit).
+For Finder compare [the UNIX root and space queries](AUX-Finder-Replay.md#unix-startup)
+with the mounted tree. For UNIX commands, start with [df and statfs](AUX-Coverage.md#unix-command-sweep).
+Keep [silent command truncation](AUX-Ext2-Times.md#browser-automation-limit) separate.
 [Working directory replacement](AUX-Ext2-Directory-Replacement.md#working-directory-discrepancy)
 now leaves relative lookups returning ENOENT on the displaced directory.
 The [Finder drag fix](AUX-Finder-Drag.md#executor-result-2026-12-26)
@@ -178,17 +180,17 @@ issue separate. The ROM machine remains an optional hardware investigation.
 
 ## Kernel work remaining
 
-The [inventory](AUX-Coverage.md) and runtime dispatch agree on 58 of
-148 installed syscall slots with handlers. 90 lack routes. This count
+The [inventory](AUX-Coverage.md) and runtime dispatch agree on 64 of
+148 installed syscall slots with handlers. 84 lack routes. This count
 excludes ioctl, whose request families are counted separately. It includes
 partial handlers and counts aliases as separate slots. The four Q800
-Commando workloads used 20 slots. The two missing routes in that sample
-were getdomainname (100) and _gettimeofday (136).
+Commando workloads used 20 slots. All 20 have routes after the
+[UNIX command sweep](AUX-Coverage.md#unix-command-sweep).
 
 | Area | Current boundary | Useful acceptance test |
 |---|---|---|
 | Signals, job control and child lifetime | Guest kill, SIGHUP, SIGCLD, PTY SIGINT and integer sigcleanup cover the measured jobs. No waitpid, general sessions or foreground group switching. The initial task exiting ends the job. | Compare a background reader competing for the same PTY on Q800. |
-| Blocking I/O and time | Blocking pipe writers park and resume. Select handles read readiness with zero or infinite timeout. No general timers, alarm or gettimeofday. | Check SIGPIPE on early reader exit, write readiness, read timeout and alarm interruption. |
+| Blocking I/O and time | Blocking pipe writers park and resume. Select handles read readiness with zero or infinite timeout. Both gettimeofday calls use UTC. No general timers or alarm. | Check SIGPIPE on early reader exit, write readiness, read timeout and alarm interruption. |
 | UNIX file semantics | [Block overlays](AUX311.md#mount-the-q800-disk) persist. [Hard links](AUX-Ext2-Links.md) work on ext2 regular files. [Symbolic links and readlink](AUX-Ext2-Symlinks.md) work on mounted ext2. [Directory moves](AUX-Ext2-Directory-Rename.md) support unused destinations and [empty directories](AUX-Ext2-Directory-Replacement.md). Missing final symlink moves, truncate by length, fsync, locking and filesystem statistics. [Guest utimes](AUX-Ext2-Times.md) works on ext2. | Save via temporary file and rename, reopen after reset, then compile, link and run a small C program from the mounted tools. |
 | Identity and access | Fixed root identity. [Modes and ownership](AUX-Ext2-Metadata.md) persist on ext2. No permission enforcement or user or group switching. | Compare file creation, umask and access checks as two users on Q800. |
 | Address spaces and IPC | Fork copies pages. Per-task mappings and heap growth are bounded. Only the Toolbox low-memory shared segment is modeled. Message queues and semaphore services are absent. | Measure the first failing allocation in a compiler workload. Test two processes sharing a segment and a semaphore. |
@@ -204,20 +206,20 @@ Snapshot from the Q800 disk on 2026-12-21. Each number is an installed
 slot without a runtime case. Some names are kernel entry points, some
 slots are aliases and some network entries point to `netdown` on this
 kernel. Check the guest wrapper and reference behaviour before adding a
-handler. This list excludes missing behaviour inside the 58 routed slots,
+handler. This list excludes missing behaviour inside the 64 routed slots,
 including signal delivery, nonblocking pipe writes and timed select.
 
 | Area | Count | Slot and name |
 |---|---:|---|
 | Signals, process groups and waiting | 7 | `29 pause`, `132 sigpause`, `133 sigstack`, `147 setpgid`, `148 getcterm`, `149 sigpending`, `151 waitpid` |
-| Clocks, alarms and accounting | 12 | `25 stime`, `27 alarm`, `43 times`, `44 profil`, `51 sysacct`, `134 getitimer`, `135 setitimer`, `136 _gettimeofday`, `137 _settimeofday`, `138 adjtime`, `168 gettimeofday`, `169 settimeofday` |
+| Clocks, alarms and accounting | 10 | `25 stime`, `27 alarm`, `43 times`, `44 profil`, `51 sysacct`, `134 getitimer`, `135 setitimer`, `137 _settimeofday`, `138 adjtime`, `169 settimeofday` |
 | Names, metadata and permissions | 6 | `14 mknod`, `18 ostat`, `28 ofstat`, `160 chnod`, `164 fsetxinfo`, `165 setxinfo` |
 | File data, locking and async I/O | 12 | `36 sync`, `45 lock`, `56 locking`, `105 flock`, `106 readv`, `114 truncate`, `115 ftruncate`, `116 fsync`, `153 asioread`, `154 asiowrite`, `155 asiowait`, `170 fexpand` |
 | Filesystems and mounts | 6 | `22 unmount`, `61 chroot`, `117 statfs`, `118 fstatfs`, `141 mount`, `142 umount` |
-| User and group identity | 6 | `23 setuid`, `46 setgid`, `88 setregid`, `89 setreuid`, `102 getgroups`, `103 setgroups` |
+| User and group identity | 5 | `23 setuid`, `46 setgid`, `88 setregid`, `89 setreuid`, `103 setgroups` |
 | IPC and semaphores | 4 | `49 msgsys`, `53 semsys`, `156 sema_acq`, `157 sema_rel` |
 | Sockets | 17 | `70 accept`, `71 bind`, `72 connect`, `75 getpeername`, `76 getsockname`, `77 getsockopt`, `78 listen`, `79 recv`, `80 recvfrom`, `81 recvmsg`, `83 send`, `84 sendmsg`, `85 sendto`, `90 setsockopt`, `91 shutdown`, `92 socket`, `93 socketpair` |
-| Host identity and AppleTalk | 7 | `73 gethostid`, `74 gethostname`, `86 sethostid`, `87 sethostname`, `100 getdomainname`, `101 setdomainname`, `167 atp_control` |
+| Host identity and AppleTalk | 4 | `86 sethostid`, `87 sethostname`, `101 setdomainname`, `167 atp_control` |
 | Memory and hardware | 5 | `55 phys`, `66 sysslotmanager`, `67 swapmmumode`, `158 _memlock`, `159 _memunlock` |
 | Process control and system services | 8 | `26 ptrace`, `34 nice`, `38 sysm68k`, `50 sysm68k`, `64 reboot`, `65 powerdown`, `152 fidop`, `161 csop` |
 
@@ -258,7 +260,7 @@ both Qt and WASM as these paths become reachable.
 | Open difference | When to revisit and what to verify |
 |---|---|
 | TRAP #15 compatibility flags | Before relying on signal or compatibility modes, compare #127 and #128. Apple starts at 0x403, sets 0x41f and returns the old flags. Executor starts at zero and returns zero on set. Identify which bits affect the workload. |
-| Startup environment | getdomainname (#100) is unsupported. The private replay omits /etc/passwd, .aux_prefs and the System file. Trace #100 output and compare home, preferences and System discovery with a clean test account if behavior diverges. Keep real account data out of fixtures. |
+| Startup environment | getdomainname (#100) reads the mounted domain or returns none. The private replay omits /etc/passwd, .aux_prefs and the System file. Trace #100 output and compare home, preferences and System discovery with a clean test account if behavior diverges. Keep real account data out of fixtures. |
 | Low memory and UI ownership | tLOW is private. Fork snapshots guest RAM and leaves the Mac owner with the parent. For H2, trace timer and event callbacks into COFF. Switch to Finder and back during a busy UNIX task and verify A5, heap, event delivery and cleanup. Test fork and exec from an attached process before supporting hybrid children. |
 | Timers and events | AUX_ATTACHTIMER refreshes ticks at CPU run boundaries. BEGINAPPLICATION supplies a private suspend notification. OSDispatch 0013/0011 round-trip a UNIX PID. The archive identifies Mac PID lookup and a foreground request. Foreground switching and keyboard delivery work. Verify timer callbacks, suspend/resume and masks against QEMU. |
 | CommandShell startup | TRAP #15 setregid (#88) at 100003a2 returns ENOSYS before MaxApplZone. The three A08B initialization calls pass. The menu bar is installed. STR 1003 and the defaults terminal work. The PTY prompt works. Exit and Command-N passed. See [job cleanup](AUX-Handover.md#background-jobs-and-vi). |

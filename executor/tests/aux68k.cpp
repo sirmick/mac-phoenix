@@ -267,6 +267,30 @@ TEST(Aux68k, Ext2DeveloperImage)
         ASSERT_TRUE(volume->sync());
         EXPECT_EQ(saved, fs::file_size(changes));
     }
+    shell("hostname; domainname; hostid; groups; uname -n", "executor\nnone\n0\nroot\nexecutor\n");
+    shell("cc probe.c -o identity && ./identity; echo identity=$?", "identity=0", R"(
+extern int errno;
+main(){
+    char name[10];
+    int g[2],t[4],now;
+    memset(name,88,10);
+    if(gethostname(name,3) || strncmp(name,"exeX",4) || getdomainname(name,5) ||
+       strcmp(name,"none") || name[5]!=88)return 1;
+    if(gethostname(0,0) || getdomainname(0,1)!=-1 || errno!=14)return 2;
+    g[0]=g[1]=77;
+    if(getgroups(0,g)!=-1 || errno!=22 || g[0]!=77 ||
+       getgroups(2,g)!=1 || g[0] || g[1]!=77)return 3;
+    now=time(0);
+    t[2]=t[3]=77;
+    if(syscall(136,t,t+2) || t[0]<now || t[1]<0 || t[1]>=1000000 ||
+       t[2]!=77 || t[3]!=77 || syscall(136,0,0)!=-1 || errno!=14)return 4;
+    if(syscall(168,0,0) || syscall(168,t,t+2) || t[0]<now || t[0]>time(0) ||
+       t[1]<0 || t[1]>=1000000 || t[2] || t[3])return 5;
+    return 0;
+}
+)");
+    shell("echo 'auxhost01 lab' >/etc/HOSTNAME", "");
+    shell("hostname; domainname; uname -n; rm /etc/HOSTNAME", "auxhost01\nlab\nauxhost0\n");
     shell("echo test >clock && ln clock aliasclock && ln -s clock symclock && "
           "chmod 640 clock && chown 123 clock && chgrp 45 clock", "");
     shell("cc probe.c -o times && ./times; echo times=$?", "times=0", R"(
@@ -2387,6 +2411,25 @@ int main(int argc, char **argv)
         if (fpuSlice(false) != 0) return 1;
         return fpuSlice(true);
     }
+#ifndef __EMSCRIPTEN__
+    // tools/aux311/commands.py runs each trusted guest program in its
+    // own process. Never parse a catalogue path as shell source.
+    if (argc == 5 && std::string(argv[1]) == "--probe-command")
+    {
+        Runtime r;
+        if (!r.mount(argv[2], argv[3]).empty() ||
+            !r.start({"/bin/sh", "-c", "exec \"$0\"", argv[4]}).empty())
+            return 1;
+        r.input("", true);
+        for (int i = 0; i < 160 && r.runnable(); ++i)
+        {
+            r.run(256, 512);
+            r.output();
+        }
+        std::printf("%d\n", r.status());
+        return 0;
+    }
+#endif
     testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
 }
