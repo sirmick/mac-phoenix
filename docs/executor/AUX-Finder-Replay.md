@@ -86,3 +86,34 @@ The separate UNIX integration gap remains. Executor has no advertised
 `a/ux` version or Finder mount of the UNIX tree here. UNIX path sharing,
 mode behavior and launching CommandShell from this Finder are blocked.
 Calculator tests only classic app switching.
+
+## UNIX startup
+
+On December 26 the [Q800 observer](../../tools/aux311/finder_trace.gdb)
+followed the same Finder A5 through the first space display after selectors
+39 (effective UID), 25 (root volume reference) and 38 (home directory ID).
+The selector names come from the installed aux.h. At the handler the
+return PC precedes a four-byte parameter pointer and a two-byte selector.
+The four-byte result was at entry SP + 10 on return.
+
+| Selector | Finder return PC | Observed result |
+|---|---|---|
+| 41, filesystem type | f4e652 | 3 for directories 2, 737 and 706 on volume −1 |
+| 45, folder synchronization | f5309a | 0 for directories 737 and 2 |
+| 29, free bytes | f62b84 | 0x34353c00 on directory 2 |
+| 31, used bytes | f62b96 | 0x1f644c00 on directory 2 |
+
+The byte counts belong to this snapshot. The observer stops after 31.
+A longer observation did not catch selector 27 before timeout.
+
+In a separate Qt debugger experiment, answering Gestalt and returning
+the observed values reached Finder's event loop. It then called 27
+(trim the filesystem cache) with a null parameter. Assuming success for
+27 and returning zero for 45 let it draw the desktop. Volume −1 was
+Executor's startup disk. Its root and children were unrelated to UNIX
+directory IDs. No simulated responses are installed in the product.
+
+The next check is a read-only File Manager view of the mounted UNIX tree
+with its own actual volume reference. Compare the root, tmp and a
+shell-created file against CommandShell before enabling writes. Space
+queries should agree with UNIX statfs on that same mount.
