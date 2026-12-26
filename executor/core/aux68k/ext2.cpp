@@ -84,6 +84,15 @@ struct Volume final : WritableVolume
 #endif
     }
 
+    Space space() const override
+    {
+        // Allocation updates the in-memory superblock before a checkpoint.
+        auto sb = &disk.device.fs->sb;
+        return {unit, uint32_t(ext4_sb_get_blocks_cnt(sb)), uint32_t(ext4_sb_get_free_blocks_cnt(sb)),
+                ext4_get32(sb, reserved_blocks_count_lo), ext4_get32(sb, inodes_count),
+                ext4_get32(sb, free_inodes_count)};
+    }
+
     bool sync() override
     {
         if (!dirty && !atimeDirty) return true;

@@ -7,7 +7,7 @@ Handoff, 2026-12-26. See [the latest handover](AUX-Handover.md),
 ## Decision and first action
 
 For Finder compare [the UNIX root and space queries](AUX-Finder-Replay.md#unix-startup)
-with the mounted tree. For UNIX commands, start with [df and statfs](AUX-Coverage.md#unix-command-sweep).
+with the [mounted filesystem counts](AUX-Coverage.md#filesystem-space).
 Keep [silent command truncation](AUX-Ext2-Times.md#browser-automation-limit) separate.
 [Working directory replacement](AUX-Ext2-Directory-Replacement.md#working-directory-discrepancy)
 now leaves relative lookups returning ENOENT on the displaced directory.
@@ -180,8 +180,8 @@ issue separate. The ROM machine remains an optional hardware investigation.
 
 ## Kernel work remaining
 
-The [inventory](AUX-Coverage.md) and runtime dispatch agree on 64 of
-148 installed syscall slots with handlers. 84 lack routes. This count
+The [inventory](AUX-Coverage.md) and runtime dispatch agree on 66 of
+148 installed syscall slots with handlers. 82 lack routes. This count
 excludes ioctl, whose request families are counted separately. It includes
 partial handlers and counts aliases as separate slots. The four Q800
 Commando workloads used 20 slots. All 20 have routes after the
@@ -191,7 +191,7 @@ Commando workloads used 20 slots. All 20 have routes after the
 |---|---|---|
 | Signals, job control and child lifetime | Guest kill, SIGHUP, SIGCLD, PTY SIGINT and integer sigcleanup cover the measured jobs. No waitpid, general sessions or foreground group switching. The initial task exiting ends the job. | Compare a background reader competing for the same PTY on Q800. |
 | Blocking I/O and time | Blocking pipe writers park and resume. Select handles read readiness with zero or infinite timeout. Both gettimeofday calls use UTC. No general timers or alarm. | Check SIGPIPE on early reader exit, write readiness, read timeout and alarm interruption. |
-| UNIX file semantics | [Block overlays](AUX311.md#mount-the-q800-disk) persist. [Hard links](AUX-Ext2-Links.md) work on ext2 regular files. [Symbolic links and readlink](AUX-Ext2-Symlinks.md) work on mounted ext2. [Directory moves](AUX-Ext2-Directory-Rename.md) support unused destinations and [empty directories](AUX-Ext2-Directory-Replacement.md). Missing final symlink moves, truncate by length, fsync, locking and filesystem statistics. [Guest utimes](AUX-Ext2-Times.md) works on ext2. | Save via temporary file and rename, reopen after reset, then compile, link and run a small C program from the mounted tools. |
+| UNIX file semantics | [Block overlays](AUX311.md#mount-the-q800-disk) persist. [Hard links](AUX-Ext2-Links.md) work on ext2 regular files. [Symbolic links and readlink](AUX-Ext2-Symlinks.md) work on mounted ext2. [Directory moves](AUX-Ext2-Directory-Rename.md) support unused destinations and [empty directories](AUX-Ext2-Directory-Replacement.md). Missing final symlink moves, truncate by length, fsync and locking. [Filesystem statistics](AUX-Coverage.md#filesystem-space) cover the mounted root. [Guest utimes](AUX-Ext2-Times.md) works on ext2. | Save via temporary file and rename, reopen after reset, then compile, link and run a small C program from the mounted tools. |
 | Identity and access | Fixed root identity. [Modes and ownership](AUX-Ext2-Metadata.md) persist on ext2. No permission enforcement or user or group switching. | Compare file creation, umask and access checks as two users on Q800. |
 | Address spaces and IPC | Fork copies pages. Per-task mappings and heap growth are bounded. Only the Toolbox low-memory shared segment is modeled. Message queues and semaphore services are absent. | Measure the first failing allocation in a compiler workload. Test two processes sharing a segment and a semaphore. |
 | Sockets and devices | No socket family, local socket pairs, general device drivers or network stack. PTYs and uinter0 implement selected operations. | Start with socketpair and select. An X client also needs a functioning X server and the separate Macintosh communications path. |
@@ -206,7 +206,7 @@ Snapshot from the Q800 disk on 2026-12-21. Each number is an installed
 slot without a runtime case. Some names are kernel entry points, some
 slots are aliases and some network entries point to `netdown` on this
 kernel. Check the guest wrapper and reference behaviour before adding a
-handler. This list excludes missing behaviour inside the 64 routed slots,
+handler. This list excludes missing behaviour inside the 66 routed slots,
 including signal delivery, nonblocking pipe writes and timed select.
 
 | Area | Count | Slot and name |
@@ -215,7 +215,7 @@ including signal delivery, nonblocking pipe writes and timed select.
 | Clocks, alarms and accounting | 10 | `25 stime`, `27 alarm`, `43 times`, `44 profil`, `51 sysacct`, `134 getitimer`, `135 setitimer`, `137 _settimeofday`, `138 adjtime`, `169 settimeofday` |
 | Names, metadata and permissions | 6 | `14 mknod`, `18 ostat`, `28 ofstat`, `160 chnod`, `164 fsetxinfo`, `165 setxinfo` |
 | File data, locking and async I/O | 12 | `36 sync`, `45 lock`, `56 locking`, `105 flock`, `106 readv`, `114 truncate`, `115 ftruncate`, `116 fsync`, `153 asioread`, `154 asiowrite`, `155 asiowait`, `170 fexpand` |
-| Filesystems and mounts | 6 | `22 unmount`, `61 chroot`, `117 statfs`, `118 fstatfs`, `141 mount`, `142 umount` |
+| Filesystems and mounts | 4 | `22 unmount`, `61 chroot`, `141 mount`, `142 umount` |
 | User and group identity | 5 | `23 setuid`, `46 setgid`, `88 setregid`, `89 setreuid`, `103 setgroups` |
 | IPC and semaphores | 4 | `49 msgsys`, `53 semsys`, `156 sema_acq`, `157 sema_rel` |
 | Sockets | 17 | `70 accept`, `71 bind`, `72 connect`, `75 getpeername`, `76 getsockname`, `77 getsockopt`, `78 listen`, `79 recv`, `80 recvfrom`, `81 recvmsg`, `83 send`, `84 sendmsg`, `85 sendto`, `90 setsockopt`, `91 shutdown`, `92 socket`, `93 socketpair` |

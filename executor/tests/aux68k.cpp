@@ -74,7 +74,13 @@ std::string ufsFixture()
     put(image, sb + 24, 16);
     put(image, sb + 28, 0xfffffff0);
     put(image, sb + 36, 280);
+    put(image, sb + 40, 16); // usable fragments
     put(image, sb + 44, 1);
+    put(image, sb + 60, 5); // reserved percentage
+    put(image, sb + 152, 264);
+    put(image, base + 264 * 1024 + 4, 1); // one free block
+    put(image, base + 264 * 1024 + 8, 1915); // free inodes
+    put(image, base + 264 * 1024 + 12, 3); // plus three fragments
     put(image, sb + 48, 8192);
     put(image, sb + 52, 1024);
     put(image, sb + 184, 1920);
@@ -267,6 +273,23 @@ TEST(Aux68k, Ext2DeveloperImage)
         ASSERT_TRUE(volume->sync());
         EXPECT_EQ(saved, fs::file_size(changes));
     }
+    shell("df -t /tmp", "i-nodes");
+    shell("cc probe.c -o space && ./space; echo space=$?", "space=0", R"(
+extern int errno;
+main(){
+    int a[17],b[17],f;
+    a[16]=b[16]=77;
+    if(statfs("/",a) || a[0] || a[1]!=4096 || a[2]<=a[3] || a[3]<a[4] ||
+       a[5]<=a[6] || a[16]!=77)return 1;
+    if(statfs("absent",0)!=-1 || errno!=2 || fstatfs(-1,0)!=-1 || errno!=9 ||
+       statfs("/",0)!=-1 || errno!=14)return 2;
+    f=creat("space.tmp",0600);
+    if(f<0 || write(f,"a",1)!=1 || fstatfs(f,b) || b[16]!=77 ||
+       b[3]!=a[3]-1 || b[4]!=a[4]-1 || b[6]!=a[6]-1)return 3;
+    if(close(f) || unlink("space.tmp") || statfs(".",b) || memcmp(a,b,64))return 4;
+    return 0;
+}
+)");
     shell("hostname; domainname; hostid; groups; uname -n", "executor\nnone\n0\nroot\nexecutor\n");
     shell("cc probe.c -o identity && ./identity; echo identity=$?", "identity=0", R"(
 extern int errno;
@@ -1187,6 +1210,26 @@ TEST(Aux68k, UfsOverlay)
         run(r, "/alias", 42);
         ASSERT_EQ("", r.sync());
         EXPECT_FALSE(fs::exists(changes));
+        // Both calls write exactly 64 bytes. The probe itself takes one
+        // private 8 KiB block and one overlay file on this tiny volume.
+        ASSERT_TRUE(r.put("/space", program({
+            0x21fc, 0x2f6f, 0x6c64, 0x2000, // "/old"
+            0x307c, 0x2000, 0x223c, 0, 0x2100, 0x7075, 0x4e4f, // statfs
+            0x91c8, 0x223c, 0, 0x2140, 0x7076, 0x4e4f, // fstatfs(stdin)
+            0x307c, 1, 0x223c, 0, 0x2100, 0x327c, 128, 0x7004, 0x4e4f,
+            0x91c8, 0x7001, 0x4e4f
+        })));
+        run(r, "/space", 0);
+        std::string space(64, 0);
+        put(space, 4, 1024);
+        put(space, 8, 16);
+        put(space, 12, 3);
+        put(space, 16, 2);
+        put(space, 20, 1920);
+        put(space, 24, 1914);
+        put(space, 28, 0x1f00);
+        put(space, 32, 3);
+        EXPECT_EQ(space + space, r.output());
         noMetadata(r);
         // stat("/old") and fstat(open("/old")) must expose the same
         // st_mtime, first from UFS and then from the replacement file.

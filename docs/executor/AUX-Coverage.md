@@ -323,10 +323,10 @@ Filtering also updates the URL. CSV export applies to the visible APIs.
 | OSDispatch | 2 / 80 | 2 / 2 |
 | HFSDispatch sync | 2 / 47 | 2 / 2 |
 | HFSDispatch async | 0 / 42 | — |
-| UNIX syscall slots | 64 / 148 | 20 / 20 |
+| UNIX syscall slots | 66 / 148 | 20 / 20 |
 | uinter0 | 6 / 67 | 5 / 5 |
 | Other ioctl requests | 10 / 10 | 1 / 1 |
-| **Total** | **319 / 1,315 (24.3%)** | **172 / 172 (100%)** |
+| **Total** | **321 / 1,315 (24.4%)** | **172 / 172 (100%)** |
 
 On the individual Q800 workloads, Qt reached 142/144 entries with
 routes for ls -a and 149/151 for grep et. Redirection added 15 entries.
@@ -489,7 +489,7 @@ reject an incompatible format before an exec succeeds.
   mounted guest's /etc/HOSTNAME restored its five aliases on raw UFS,
   including after Chromium reload in both builds. The in.rwhod daemon
   now reaches the turn limit. Socket calls still fail.
-* Check command output separately. Running /bin/df on the root reported
+* Check command output separately. Before [statfs](#filesystem-space), /bin/df on the root reported
   Function not implemented (statfs, 117) and exited zero. /bin/ps reported
   no mem. X clients had no display. This sweep does not exercise dialogs,
   supply useful input to every tool or establish networking support.
@@ -510,3 +510,38 @@ alone. A null timeval gave EFAULT. Slot 168 accepted two null pointers
 and wrote both records when supplied. The Q800 reported 480 minutes west
 and DST 0. Executor uses UTC (0, 0). Aux68k.Ext2DeveloperImage checks
 these contracts with guest cc and the original utilities.
+
+### Filesystem space
+
+Run `df -B /tmp` and `df -t /` in a mounted shell. The first prints KiB,
+the second 512-byte units and inode counts. The Q800 root session sees
+the reserve in df. The 64-byte statfs record also reports the smaller
+non-root allowance. On Apple 3.1.1 a null output gave EFAULT for /,
+ENOENT for a missing path and EBADF for descriptor −1. fstatfs on
+CommandShell stdin and a pipe returned the root filesystem.
+
+| December 26 measurement | Total KiB | Free KiB | Free inodes |
+|---|---:|---:|---:|
+| Q800 after boot, before compiling probes | 1,369,698 | 855,371 | 669,575 |
+| Executor, unchanged raw UFS | 1,369,698 | 855,365 | 669,577 |
+| Executor, private ext2 developer image | 1,048,576 | 851,648 | 56,552 |
+
+The raw superblock's aggregate counters are stale. All 357 summary
+records agreed with the individual cylinder groups. Free space is the
+sum of 106,598 free 8 KiB blocks and 2,581 free 1 KiB fragments. The
+file overlay charges one block per private block, including overwrites,
+and estimates inode use from overlay entries. Hiding a base file cannot
+release its backing space. These figures do not enforce a quota.
+
+Ext2 uses live superblock counters in 4 KiB units. When /etc/mtab is
+absent, read-only opens get a single /dev/aux root entry in memory.
+An existing guest file takes precedence. No mount table is written.
+
+On both images an 8 KiB copy reduced free space by 8 KiB. A fresh mount
+kept the lower count and removing the copy restored the baseline.
+The 875-path sweep changed only for df. It still exited zero and now
+printed a valid row, leaving 135 paths hitting an unsupported syscall.
+The browser replay checks total, used and free on both sides of reload.
+
+All eight Chromium replays passed on both WASM builds, each with raw
+UFS and ext2 using server and browser-local storage.

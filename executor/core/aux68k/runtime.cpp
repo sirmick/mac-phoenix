@@ -625,6 +625,36 @@ struct Runtime::State : FileTree
         return result;
     }
 
+    uint16_t rootDevice() const { return base ? 0x1f00 : 1; }
+
+    int statfs(Machine &m, uint32_t addr)
+    {
+        if (!base && !volume) return notImplemented;
+        if (!m.valid(addr, 64)) return badAddress;
+        Space s;
+        if (volume)
+            s = volume->space();
+        else
+        {
+            if (!base->space(s)) return -5;
+            // The overlay owns private 8 KiB blocks, including copies of
+            // base data. Removing a base path cannot free its backing store.
+            s.free -= std::min<uint64_t>(s.free, *used * (RegularFile::block / s.unit));
+            // The initial /, /tmp and /dev entries cost no overlay inodes.
+            s.freeFiles -= std::min<size_t>(s.freeFiles, fs.size() + directories.size() - 3);
+        }
+        // A/UX sys/vfs.h: seven longs, fsid, four spares and two names.
+        // The ext2 driver presents the same single UNIX root to A/UX.
+        uint32_t fields[16] = {0, s.unit, s.blocks, s.free, s.free - std::min(s.free, s.reserved),
+                               s.files, s.freeFiles, rootDevice(), 3};
+        for (auto word : fields)
+        {
+            m.mem.write32(addr, word);
+            addr += 4;
+        }
+        return 0;
+    }
+
     int stat(Machine &m, uint32_t addr, const Fd &fd, bool extended)
     {
         if (!fd) return badFd;
@@ -649,7 +679,7 @@ struct Runtime::State : FileTree
                         : fd->kind == regular                           ? 0100755
                         : fd->kind == pipeRead || fd->kind == pipeWrite ? 0010600
                                                                         : 0020600;
-        mem.write16(addr, 1);
+        mem.write16(addr, rootDevice());
         mem.write16(addr + 2, fd->ino);
         mem.write16(addr + 4, info.mode ? info.mode : mode);
         mem.write16(addr + 6, info.links);
@@ -709,6 +739,14 @@ struct Runtime::State : FileTree
             return 0;
         }
         auto node = lower(name);
+        // Older developer images have no mount table. The guest df
+        // reads it even with an explicit path. Prefer any real entry.
+        if (volume && node.kind == Ufs::missing && name == "/etc/mtab" && flags == 0)
+        {
+            fd = std::make_shared<File>(regular, flags);
+            fd->data = std::make_shared<std::string>("/dev/aux / 4.2 rw,dev=0001 1 1\n");
+            return 0;
+        }
         bool dir = volume ? node.kind == Ufs::directory : isDir(name);
         if (!dir && node.kind == Ufs::error) return -5;
         if (volume && (flags & 0x500) == 0x500 && node.kind != Ufs::missing) return -17;
@@ -850,6 +888,7 @@ struct Runtime::State : FileTree
             case 108:
             case 109:
             case 111:
+            case 117:
             case 125:
             case 163:
             case 166:
@@ -1291,6 +1330,8 @@ struct Runtime::State : FileTree
                 int err = openFile(path, 0, object);
                 return done(err ? err : stat(m, b, object, nr >= 162));
             }
+            case 118: // fstatfs
+                return done(fd ? statfs(m, b) : badFd);
             case 124:
             case 162: return done(stat(m, b, fd, nr == 162));
             case 19:
@@ -1330,8 +1371,16 @@ struct Runtime::State : FileTree
                 fs[path] = target;
                 return done(0);
             }
-            case 33: return done(ptyNumber(path) >= 0 || hasFile(path) || isDir(path) || path == "/dev/null" ||
-                                 path == "/dev/console" ? 0 : noEntry);
+            case 33: // access
+            case 117: // statfs
+            {
+                auto node = lower(path);
+                if (node.kind == Ufs::error) return done(-5);
+                if (node.kind == Ufs::missing && !fs.count(path) && !isDir(path) &&
+                    ptyNumber(path) < 0 && path != "/dev/null" && path != "/dev/console" &&
+                    !(volume && path == "/etc/mtab")) return done(noEntry);
+                return done(nr == 33 ? 0 : statfs(m, b));
+            }
             case 37: // kill, confined to guest tasks in this invocation
             {
                 if (b >= p.signals.size() || (a == 1 && b == 9)) return done(invalid);

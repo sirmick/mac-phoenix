@@ -59,6 +59,11 @@ try {
             (await indexedDB.databases()).some(d => d.name === 'executor-aux-ufs'));
         assert.equal(db, local && !ext2);
         if (reload) assert.equal(transfers.filter(m => m === 'GET').length, local ? 0 : 2);
+        // df can exit zero after a failed statfs. Require a root row
+        // with consistent KiB counts, both on first mount and on reload.
+        const report = await shell(page, 'df -B /tmp');
+        const row = report.match(/^\S+\s+(\d+)\s+(\d+)\s+(\d+)\s+\d+%\s+\/\s*$/m);
+        assert(row && +row[1] > 0 && +row[1] === +row[2] + +row[3], report);
         if (flags.includes('--gcc')) {
             // A private ext2 copy containing the native bootstrap output.
             const cmd = reload ? 'cd /tmp/bootstrap && ./web; echo web=$?' :

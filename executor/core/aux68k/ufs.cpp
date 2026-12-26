@@ -51,6 +51,9 @@ bool Ufs::open(const std::string &image)
         uint64_t fragments = be32(sb + 36);
         if (!groups || groups != (fragments + 4095) / 4096 || fragments * fragment > length) return false;
         length = fragments * fragment;
+        dataFragments = be32(sb + 40);
+        minFree = be32(sb + 60);
+        summary = be32(sb + 152);
         // Identify the partition and its superblock, including the UFS fsid.
         fingerprint = start ^ length;
         for (unsigned char b : sb) fingerprint = (fingerprint ^ b) * 1099511628211ULL;
@@ -60,6 +63,33 @@ bool Ufs::open(const std::string &image)
         return list && list->count(".") && list->at(".") == 2;
     }
     return false;
+}
+
+bool Ufs::space(Space &out)
+{
+    // The Q800 superblock still has its creation-time free counts.
+    // fs_csaddr points to one csum per group, in fragment units.
+    if (!dataFragments || dataFragments > length / fragment || !summary || minFree > 100)
+        return false;
+    uint64_t free = 0, files = 0;
+    char buf[block];
+    for (uint32_t i = 0; i < groups;)
+    {
+        auto n = std::min(groups - i, block / 16);
+        if (!fetch(uint64_t(summary) * fragment + i * 16, buf, n * 16)) return false;
+        for (unsigned j = 0; j < n; ++j)
+        {
+            auto p = buf + j * 16;
+            free += uint64_t(be32(p + 4)) * (block / fragment) + be32(p + 12);
+            files += be32(p + 8);
+        }
+        i += n;
+    }
+    if (free > dataFragments || files > inodeCount()) return false;
+    auto reserved = (uint64_t(dataFragments) * minFree + 99) / 100;
+    out = {fragment, dataFragments, uint32_t(free), uint32_t(reserved),
+           uint32_t(inodeCount()), uint32_t(files)};
+    return true;
 }
 
 Ufs::Node Ufs::inode(uint32_t number, char *out)

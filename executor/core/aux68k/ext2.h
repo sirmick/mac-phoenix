@@ -33,6 +33,7 @@ struct WritableVolume
     struct DirectoryMove { uint32_t ino = 0, parent = 0; };
     virtual int rename(const std::string &from, const std::string &to, const Ufs::Node &dst,
                        std::string *hold, DirectoryMove &moved) = 0;
+    virtual Space space() const = 0;
     virtual bool sync() = 0;
 };
 
