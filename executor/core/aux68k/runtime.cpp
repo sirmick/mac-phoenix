@@ -160,7 +160,7 @@ struct Process
     std::unique_ptr<Machine> machine;
     std::array<Fd, 64> files{};
     std::bitset<64> cloexec;
-    std::string cwd = "/";
+    std::string cwd = "/"; // empty after the working directory is unlinked
     int exitStatus = -1;
     unsigned pipeWritten = 0; // prefix already queued by a parked write or writev
     uint32_t mask = 022, compat = 0, blocked = 0, pending = 0;
@@ -263,6 +263,7 @@ int volumePath(WritableVolume &volume, std::string pending, const std::string &c
     if (pending.empty()) return noEntry;
     if (!validPath(pending)) return -83;
     path = pending.front() == '/' ? "/" : cwd;
+    if (path.empty()) return noEntry;
     unsigned hops = 0;
     size_t start = 0;
     while (start < pending.size())
@@ -532,8 +533,11 @@ struct Runtime::State : FileTree
         std::set<File *> open;
         std::shared_ptr<WritableVolume::Metadata> info;
 
-        void detach()
+        void detach(std::list<Process> &tasks, const std::string &path)
         {
+            // A reused name must never redirect relative writes to a new tree.
+            for (auto &task : tasks)
+                if (task.cwd == path) task.cwd.clear();
             for (auto f : open)
             {
                 f->removedDir = info;
@@ -1114,18 +1118,12 @@ struct Runtime::State : FileTree
                 auto open = it == readers.end() ? nullptr : it->second.lock();
                 WritableVolume::DirectoryMove moved;
                 DirectoryRemoval removal;
-                bool busy = false;
-                if (dst.kind == Ufs::directory && path != to)
-                {
-                    // A path-based cwd must not silently switch to another tree.
-                    for (auto &task : tasks)
-                        if (task.exitStatus < 0 && task.cwd == to) busy = true;
-                    if (!snapshotDirectory(dst.number, removal)) return done(-5);
-                }
-                int err = volume->rename(path, to, dst, busy, open ? &open->held : nullptr, moved);
+                if (dst.kind == Ufs::directory && path != to && !snapshotDirectory(dst.number, removal))
+                    return done(-5);
+                int err = volume->rename(path, to, dst, open ? &open->held : nullptr, moved);
                 if (!err && moved.ino)
                 {
-                    removal.detach();
+                    removal.detach(tasks, to);
                     directoryMoved(path, to, moved);
                 }
                 return done(err);
@@ -1182,7 +1180,7 @@ struct Runtime::State : FileTree
                     DirectoryRemoval removal;
                     if (!snapshotDirectory(node.number, removal)) return done(-5);
                     if (int err = volume->remove(path, true, nullptr)) return done(err);
-                    removal.detach();
+                    removal.detach(tasks, path);
                     return done(0);
                 }
                 if (node.kind == Ufs::directory && !base->entries(node)) return done(-5);

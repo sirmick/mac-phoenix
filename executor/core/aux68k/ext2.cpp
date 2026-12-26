@@ -352,7 +352,7 @@ struct Volume final : WritableVolume
         return -5;
     }
 
-    int rename(const std::string &from, const std::string &to, const Ufs::Node &dst, bool busy,
+    int rename(const std::string &from, const std::string &to, const Ufs::Node &dst,
                std::string *hold, DirectoryMove &moved) override
     {
         // Use the exact destination checked for open descriptions.
@@ -371,7 +371,6 @@ struct Volume final : WritableVolume
                 std::set<std::string> contents;
                 if (!list(to, contents)) return -5;
                 if (!contents.empty()) return -86;
-                if (busy) return -16;
             }
             else if (dst.kind != Ufs::missing) return -102;
         }

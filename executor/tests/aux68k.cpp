@@ -660,6 +660,8 @@ main(){
     if(!fails(symlink("target","s"),2) || !fails(lstat("/tmp/d",&a),2))return 23;
     if(!fails(creat("file",0600),2) || !fails(mkdir("child",0700),2) ||
        !fails(link("/tmp/sub/data","alias"),2) || !fails(rename("/tmp/sub/data","moved"),2))return 24;
+    if(mkdir("/tmp/d",0700) || !fails(stat(".",&a),2) || !fails(creat("leak",0600),2) ||
+       rmdir("/tmp/d"))return 25;
     return 0;
 }
 )");
@@ -815,8 +817,6 @@ int n;
     if(!fails(rename("s",to),86) || stat(keep,&s) || stat("s/k",&s) ||
        s.st_ino!=child.st_ino || stat(to,&s) || s.st_ino!=victim.st_ino ||
        fstat(a,&s) || s.st_nlink!=2 || read(a,buf,512)!=512 || unlink(keep))return 3;
-    if(chdir(to) || !fails(rename(n==1?"../s":"../../s","../t"),16) ||
-       stat(".",&s) || s.st_ino!=victim.st_ino || chdir(n==1?"..":"../.."))return 4;
     b=open(to,0);
     if(b<0 || read(d,buf,512)!=512 || chdir("s") ||
        rename("../s",n==1?"../t":"../p/t"))return 5;
@@ -839,6 +839,30 @@ int n;
 )");
     shell("test -f same/t/k && test -f cross/p/t/k && test ! -d same/s && test ! -d cross/s && "
           "test -d same/again && test -d cross/again && echo replaced", "replaced");
+    shell("cc probe.c -o displace && ./displace && ./displace child; echo cwd=$?", "cwd=0", R"(
+#include <sys/types.h>
+#include <sys/stat.h>
+extern int errno;
+#define missing(name) (stat(name,&s)==-1 && errno==2)
+main(n)
+int n;
+{
+    struct stat old,s;
+    int pid,status,d;
+    if(mkdir("in",0700) || mkdir("out",0700) || close(creat("in/k",0600)) ||
+       chdir("out") || stat(".",&old))return 1;
+    if(n>1){
+        d=open(".",0);
+        if(d<0 || (pid=fork())<0)return 2;
+        if(!pid)exit(chdir("/tmp") || rename("in","out"));
+        if(wait(&status)!=pid || status)return 3;
+        if(fstat(d,&s) || s.st_ino!=old.st_ino || s.st_nlink)return 4;
+    }else if(rename("/tmp/in","/tmp/out"))return 5;
+    if(!missing(".") || !missing("k") || creat("leak",0600)!=-1 || errno!=2 ||
+       stat("/tmp/out/k",&s) || chdir("/tmp/out") || stat("k",&s) || !missing("leak"))return 6;
+    return unlink("k") || chdir("/tmp") || rmdir("out");
+}
+)");
     shell("echo 'int main(){return 42;}' >main.c; echo 'sum: main.c; cc main.c -o sum' >makefile; "
           "make && ./sum; echo first=$?", "first=42");
     std::this_thread::sleep_for(std::chrono::milliseconds(1100));

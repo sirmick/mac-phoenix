@@ -1,15 +1,17 @@
 # A/UX 3.1.1 on Executor — next milestones
 
-Handoff, 2026-12-22. See [the latest handover](AUX-Handover.md),
+Handoff, 2026-12-26. See [the latest handover](AUX-Handover.md),
 [Builds, tests, runtime limits](AUX311.md) and
 [reference machine and historical ROM work](../cpu/AUX311.md).
 
 ## Decision and first action
 
-Start with the [measured Finder drag failure](AUX-Finder-Drag.md).
-The [handover](AUX-Handover.md#next-session) separates that classic
-Macintosh path from the remaining UNIX volume integration, directory
-lifetime and browser automation issues.
+Start with [silent command truncation](AUX-Ext2-Times.md#browser-automation-limit).
+[Working directory replacement](AUX-Ext2-Directory-Replacement.md#working-directory-discrepancy)
+now leaves relative lookups returning ENOENT on the displaced directory.
+The [Finder drag fix](AUX-Finder-Drag.md#executor-result-2026-12-26)
+covers classic volumes. See the [handover](AUX-Handover.md#next-session)
+for the separate UNIX volume and browser automation issues.
 
 [CommandShell child exit and interrupts](AUX-Handover.md#commandshell-lifetime) passed on Qt and both WASM builds.
 The [Finder 00004d76 regression](AUX-Hybrid.md#qt-launch-stress) now passes.

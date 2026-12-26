@@ -121,7 +121,7 @@ times (#43). They completed these builds without those calls.
 
 ## Next session
 
-Checkpoint, 2026-12-22. The original Finder runs in classic mode.
+Checkpoint, 2026-12-26. The original Finder runs in classic mode.
 The ext2 driver is opt-in, and the UNIX runtime covers 58 of 148
 inventoried syscall slots including partial handlers. The reference
 remains Apple's Q800 kernel. Product builds do not include Apple media.
@@ -137,22 +137,21 @@ The per-test short hashes in the A/UX notes
 refer to the local development history. The publication branch groups
 those changes and excludes private workspace transcripts.
 
-1. Reproduce the [Finder drag failure](AUX-Finder-Drag.md) using the
-   [original Finder fixture](AUX-Finder.md). Try OSDispatch selector 4
-   returning the calling process's existing layer. Verify folder and
-   Trash moves and a responsive Finder afterwards. Do not advertise
-   A/UX Gestalt until the UNIX volume and startup selectors are ready.
-2. Address the measured [working directory discrepancy](AUX-Ext2-Directory-Replacement.md#working-directory-discrepancy).
-   Apple permits replacing a live working directory and subsequent relative
-   stat fails with ENOENT. Executor currently returns EBUSY. Keep late write failures and moves of final
-   symlinks separate. The [directory block fix](AUX-Ext2-Directory-Blocks.md)
-   only establishes getdirentries behavior at aligned offsets.
-3. The [Terminal identification fix](AUX-Terminal-TTY.md) lets plain sh
-   prompt after launch from Finder. The packaged shell still uses a
-   temporary tree. Use mounted CommandShell for the persistent ext2
-   development environment. The [browser automation limit](AUX-Ext2-Times.md#browser-automation-limit)
-   can silently truncate long commands. Test explicit rejection before
-   execution or full delivery using end markers and UTF-8 boundaries.
+The [Finder drag fix](AUX-Finder-Drag.md#executor-result-2026-12-26)
+covers classic volumes. Keep A/UX Gestalt disabled until the UNIX volume
+and startup selectors are ready.
+
+[Working directory replacement](AUX-Ext2-Directory-Replacement.md#working-directory-discrepancy)
+now permits the move. Relative access from the displaced directory
+fails with ENOENT until an absolute chdir. Late write failures and
+moves of final symlinks remain separate.
+
+The [Terminal identification fix](AUX-Terminal-TTY.md) lets plain sh
+prompt after launch from Finder. The packaged shell still uses a
+temporary tree. Use mounted CommandShell for the persistent ext2
+development environment. The [browser automation limit](AUX-Ext2-Times.md#browser-automation-limit)
+can silently truncate long commands. Test explicit rejection before
+execution or full delivery using end markers and UTF-8 boundaries.
 
 
 [Private ext2 provisioning and frontend checks](AUX311.md#private-ext2-developer-image)

@@ -31,7 +31,7 @@ struct WritableVolume
     virtual bool setMetadata(uint32_t ino, int mode, uint16_t uid, uint16_t gid) = 0;
     // A successful directory move also changes cwd paths and open listings.
     struct DirectoryMove { uint32_t ino = 0, parent = 0; };
-    virtual int rename(const std::string &from, const std::string &to, const Ufs::Node &dst, bool busy,
+    virtual int rename(const std::string &from, const std::string &to, const Ufs::Node &dst,
                        std::string *hold, DirectoryMove &moved) = 0;
     virtual bool sync() = 0;
 };

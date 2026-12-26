@@ -47,8 +47,7 @@ The normal merged copy passed all five e2fsck -fn checks (9135 files,
 The Q800 probe used short stat inode fields and inferred the same-parent
 link count from a later listing. Relative lookup after rename, inode
 reuse, nonzero offsets, metadata isolation and remount were tested here
-on Executor only. Executor returns EBUSY for an empty target used as a
-live cwd so relative paths cannot silently enter a different tree.
+on Executor only.
 Final symlink moves remain unsupported.
 
 ## Working directory discrepancy
@@ -61,11 +60,26 @@ path. Relative stat of dot and of the incoming child returned ENOENT for
 the process left in the displaced directory. An extra descriptor retained
 the old inode with zero links.
 
-The same guest probes on Executor returned EBUSY (16), leaving both
-trees unchanged. Keep this restriction until a displaced working directory
-can be represented independently of the replacement. Do not redirect
-relative operations to the incoming tree. Cross-parent replacement of a
-live working directory and lookup of its parent remain unmeasured.
+Executor previously returned EBUSY (16). After a successful rename
+or rmdir the runtime now clears the absolute working path of each
+process left in the unlinked directory. Relative paths return ENOENT
+even if another directory takes the name. Absolute paths still work,
+including chdir to rejoin the tree. The source and its descendants
+continue to follow a move.
+
+The native Ext2DeveloperImage test builds displace with guest cc. The
+caller replaces its own cwd without an open descriptor, then a child
+replaces its parent's cwd with a descriptor open. Both check relative
+stat and creat, absolute access and recovery by chdir. The descriptor
+keeps the old inode with zero links. A separate rmdir test recreates
+the old path before trying a relative write. Apple behavior for lookup
+of .. and cross-parent replacement of a live cwd remains unmeasured.
+
+On 2026-12-26 the Aux68k selection passed 33 native, 30 single-thread
+WASM and 32 threaded WASM tests. A temporary copy of tab_aux_ufs.mjs
+also compiled and ran the same displace source in Chromium with server
+storage on both builds. Both invocations completed and the shell printed
+the final marker. The permanent probe lives in executor/tests/aux68k.cpp.
 
 ## Independent verification
 
